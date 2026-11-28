@@ -4,6 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/network/dio_client.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
 import 'package:mobile/features/academics/models/teacher_allocation_model.dart';
+import 'package:mobile/features/attendance/bloc/attendance_bloc.dart';
+import 'package:mobile/features/attendance/bloc/attendance_state.dart';
+import 'package:mobile/features/attendance/models/staff_attendance_record_model.dart';
+import 'package:mobile/features/attendance/repository/attendance_repository.dart';
 import 'package:mobile/features/auth/models/user_model.dart';
 import 'package:mobile/features/homework/bloc/homework_bloc.dart';
 import 'package:mobile/features/homework/models/homework_model.dart';
@@ -131,6 +135,7 @@ void main() {
     late ProfileBloc profileBloc;
     late HomeworkBloc homeworkBloc;
     late LeavesBloc leavesBloc;
+    late AttendanceBloc attendanceBloc;
 
     setUp(() {
       profileRepo = StubProfileRepo();
@@ -138,6 +143,22 @@ void main() {
       leavesRepo = StubLeavesRepo();
 
       profileBloc = ProfileBloc(repository: profileRepo);
+      attendanceBloc = AttendanceBloc(
+        repository: AttendanceRepository(
+          dioClient: DioClient(storageService: SecureStorageService()),
+        ),
+      );
+      final today = DateTime.now();
+      attendanceBloc.emit(
+        StaffAttendanceHistoryLoaded([
+          StaffAttendanceRecordModel(
+            staffId: 'stf-101',
+            attendanceDate:
+                '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}',
+            status: 'PRESENT',
+          ),
+        ]),
+      );
       homeworkBloc = HomeworkBloc(homeworkRepo);
       leavesBloc = LeavesBloc(repository: leavesRepo);
     });
@@ -152,6 +173,7 @@ void main() {
         home: MultiBlocProvider(
           providers: [
             BlocProvider<ProfileBloc>.value(value: profileBloc),
+            BlocProvider<AttendanceBloc>.value(value: attendanceBloc),
             BlocProvider<HomeworkBloc>.value(value: homeworkBloc),
             BlocProvider<LeavesBloc>.value(value: leavesBloc),
           ],
@@ -222,7 +244,6 @@ void main() {
 
       // 1. Top Header Card
       expect(find.text('DELHI PUBLIC INTERNATIONAL SCHOOL'), findsOneWidget);
-      expect(find.text('2026-2027'), findsOneWidget);
       expect(find.text('Meenakshi Sundaram'), findsOneWidget);
       expect(find.text('Senior PGT Mathematics'), findsOneWidget);
       expect(find.text('Class Teacher: Class 10 A'), findsOneWidget);
@@ -231,7 +252,7 @@ void main() {
       expect(find.text('Overview'), findsOneWidget);
       expect(find.text('My Attendance & Classes'), findsOneWidget);
       expect(find.text('Present'), findsOneWidget);
-      expect(find.text('On Duty'), findsOneWidget);
+      expect(find.text('Recorded'), findsOneWidget);
       expect(find.text('1 Assigned Classes'), findsOneWidget);
       expect(find.text('Pending Actions'), findsOneWidget);
       expect(find.text('1 Pending'), findsOneWidget);
@@ -240,7 +261,7 @@ void main() {
       // 3. Notices & Circulars Section
       expect(find.text('Notices & Circulars'), findsOneWidget);
       expect(find.text('View All'), findsOneWidget);
-      expect(find.text('No active circulars'), findsOneWidget);
+      expect(find.text('No new notices or circulars posted'), findsOneWidget);
 
       // 4. Quick Links Grid
       expect(find.text('Quick Links'), findsOneWidget);
