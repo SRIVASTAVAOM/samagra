@@ -3125,11 +3125,31 @@ export default function StudentsDirectoryPage() {
             {/* CSV Preview Table */}
             {csvPreview.length > 0 && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                    Preview Data ({csvPreview.length} rows detected)
-                  </span>
-                  <span className="text-xs text-slate-500">Showing first 5 preview rows</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                      Preview Data ({csvPreview.length} rows detected)
+                    </span>
+                    <span className="ml-2 text-xs text-slate-500">Showing first 5 preview rows</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBulkUpload}
+                    disabled={bulkUploading || csvPreview.length === 0}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition cursor-pointer flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {bulkUploading ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Enrolling Students...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        <span>Upload &amp; Enroll All {csvPreview.length} Students</span>
+                      </>
+                    )}
+                  </button>
                 </div>
                 <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-72">
                   <table className="w-full text-left text-xs border-collapse">
@@ -4040,7 +4060,11 @@ export default function StudentsDirectoryPage() {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50/50">
+            <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+              <span className="text-[11px] text-slate-500">
+                {csvPreview.length === 0 ? 'Select a valid CSV file with student rows to enable Import.' : `${csvPreview.length} student(s) ready to import`}
+              </span>
+              <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsBulkModalOpen(false)}
@@ -4066,6 +4090,7 @@ export default function StudentsDirectoryPage() {
                   </>
                 )}
               </button>
+              </div>
             </div>
           </div>
         </div>
