@@ -6,6 +6,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/school_header_badge.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../../../academics/models/classmate_birthday_model.dart';
+import '../../../../core/widgets/dashboard_notices_empty_state.dart';
+import '../../../../core/widgets/dashboard_quick_link_card.dart';
 import '../../../academics/models/teacher_allocation_model.dart';
 import '../../../academics/repository/academics_repository.dart';
 import '../../../auth/models/user_model.dart';
@@ -16,6 +18,8 @@ import '../../../profiles/bloc/profile_bloc.dart';
 import '../../../profiles/bloc/profile_event.dart';
 import '../../../profiles/bloc/profile_state.dart';
 import '../../../profiles/models/staff_profile_model.dart';
+import '../../../attendance/bloc/attendance_bloc.dart';
+import '../../../attendance/bloc/attendance_state.dart';
 import '../../../student/models/student_features_model.dart';
 import '../../../student/repository/student_features_repository.dart';
 
@@ -149,6 +153,17 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     } catch (_) {}
   }
 
+  String? _todayAttendanceStatus(AttendanceState state) {
+    if (state is! StaffAttendanceHistoryLoaded) return null;
+    final today = DateTime.now();
+    final todayKey =
+        '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    for (final record in state.records) {
+      if (record.attendanceDate.startsWith(todayKey)) return record.status;
+    }
+    return 'NOT_LOGGED';
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ProfileBloc, ProfileState>(
@@ -157,7 +172,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         final availableCatalog = _getAvailableCatalog(profile);
 
         return Scaffold(
-          backgroundColor: AppColors.scaffoldBackground,
+          backgroundColor: const Color(0xFFF4F8FF),
           body: RefreshIndicator(
             onRefresh: () async {
               context.read<ProfileBloc>().add(LoadStaffProfileEvent());
@@ -191,14 +206,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   ],
 
                   // BLOCK 3: Notices / Circulars Preview Box
-                  _buildNoticesHeader(context),
-                  const SizedBox(height: 10),
                   _buildNoticesSection(context),
                   const SizedBox(height: 20),
 
                   // BLOCK 4: Quick Links Dynamic SaaS Grid
-                  _buildQuickLinksHeader(availableCatalog),
-                  const SizedBox(height: 10),
                   _buildQuickLinksSection(context, profile, availableCatalog),
                   const SizedBox(height: 24),
 
@@ -225,9 +236,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         ? '${profile.firstName} ${profile.lastName}'.trim()
         : widget.user.displayName;
 
-    final designation = (profile?.designation != null && profile!.designation!.trim().isNotEmpty)
-        ? profile.designation!
-        : 'Faculty / Subject Teacher';
+    final designation = profile?.designation?.trim();
 
     final isClassTeacher = widget.allocations?.homeroom != null || profile?.isClassTeacher == true;
     final homeroomInfo = widget.allocations?.homeroom != null
@@ -235,19 +244,16 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         : null;
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: AppColors.headerGradient,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.indigo500.withValues(alpha: 0.25),
-          width: 1.0,
-        ),
+        border: Border.all(color: const Color(0xFFE3ECF8)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x1F0F172A),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+            color: Color(0x080F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
         ],
       ),
@@ -264,7 +270,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     const Icon(
                       Icons.account_balance_outlined,
                       size: 14,
-                      color: AppColors.indigo300,
+                      color: Color(0xFF1677F2),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -294,29 +300,30 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 Text(
                   teacherName,
                   style: const TextStyle(
-                    fontSize: 19,
+                    fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                    color: Color(0xFF14233F),
                     letterSpacing: -0.3,
                   ),
                 ),
-                const SizedBox(height: 3),
-                // Designation Subtitle
-                Text(
-                  designation,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.slate300,
+                if (designation != null && designation.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    designation,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF64748B),
+                    ),
                   ),
-                ),
+                ],
                 if (isClassTeacher) ...[
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: AppColors.indigo500.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: AppColors.indigo400.withValues(alpha: 0.4)),
+                      color: const Color(0xFFEAF3FF),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFD8E9FF)),
                     ),
                     child: Text(
                       homeroomInfo != null
@@ -325,7 +332,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.indigo100,
+                        color: Color(0xFF1677F2),
                       ),
                     ),
                   ),
@@ -422,33 +429,66 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                     ),
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: const Color(0xFFA7F3D0)),
-                                  ),
-                                  child: const Text(
-                                    'On Duty',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF047857),
-                                    ),
-                                  ),
+                                BlocBuilder<AttendanceBloc, AttendanceState>(
+                                  builder: (context, attendanceState) {
+                                    final status =
+                                        _todayAttendanceStatus(attendanceState);
+                                    final isPresent = status == 'PRESENT';
+                                    final isAbsent = status == 'ABSENT';
+                                    final color = isPresent
+                                        ? AppColors.success
+                                        : isAbsent
+                                            ? AppColors.error
+                                            : AppColors.secondaryText;
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: color.withValues(alpha: 0.22),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        isPresent
+                                            ? 'Recorded'
+                                            : isAbsent
+                                                ? 'Absent'
+                                                : 'No record',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: color,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),
                             const SizedBox(height: 8),
-                            const Text(
-                              'Present',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primaryText,
-                                letterSpacing: -0.5,
-                              ),
+                            BlocBuilder<AttendanceBloc, AttendanceState>(
+                              builder: (context, attendanceState) {
+                                final status =
+                                    _todayAttendanceStatus(attendanceState);
+                                final label = status == 'PRESENT'
+                                    ? 'Present'
+                                    : status == 'ABSENT'
+                                        ? 'Absent'
+                                        : 'Not Logged';
+                                return Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primaryText,
+                                    letterSpacing: -0.5,
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -667,34 +707,54 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
   // --- 3. NOTICES / CIRCULARS PREVIEW BOX ---
   Widget _buildNoticesHeader(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        const Text(
-          'Notices & Circulars',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: AppColors.primaryText,
-            letterSpacing: -0.1,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.campaign_outlined,
+            size: 18,
+            color: Color(0xFF1677F2),
           ),
-        ),
-        InkWell(
-          onTap: () => _openNoticesModal(context),
-          borderRadius: BorderRadius.circular(4),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          const SizedBox(width: 8),
+          const Expanded(
             child: Text(
-              'View All',
+              'Notices & Circulars',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF2563EB),
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF14233F),
+                letterSpacing: -0.1,
               ),
             ),
           ),
-        ),
-      ],
+          InkWell(
+            onTap: () => _openNoticesModal(context),
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'View All',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1677F2),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: Color(0xFF1677F2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -703,33 +763,23 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
     if (notices.isEmpty) {
       return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x080F172A),
+              blurRadius: 8,
+              offset: Offset(0, 2),
+            ),
+          ],
         ),
-        child: const Column(
+        child: Column(
           children: [
-            Icon(Icons.campaign_outlined, size: 28, color: AppColors.secondaryText),
-            SizedBox(height: 8),
-            Text(
-              'No active circulars',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primaryText,
-              ),
-            ),
-            SizedBox(height: 2),
-            Text(
-              'School announcements and circulars will appear here.',
-              style: TextStyle(
-                fontSize: 11,
-                color: AppColors.secondaryText,
-              ),
-            ),
+            _buildNoticesHeader(context),
+            const Divider(color: AppColors.border, height: 1),
+            const DashboardNoticesEmptyState(),
           ],
         ),
       );
@@ -740,18 +790,32 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: previewList.length,
-        separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
-        itemBuilder: (context, idx) {
-          final notice = previewList[idx];
-          return _buildNoticeItem(context, notice);
-        },
+      child: Column(
+        children: [
+          _buildNoticesHeader(context),
+          const Divider(color: AppColors.border, height: 1),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: previewList.length,
+            separatorBuilder: (context, index) =>
+                const Divider(height: 1, color: AppColors.border),
+            itemBuilder: (context, idx) {
+              final notice = previewList[idx];
+              return _buildNoticeItem(context, notice);
+            },
+          ),
+        ],
       ),
     );
   }
@@ -909,14 +973,20 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text(
-          'Quick Links',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: AppColors.primaryText,
-            letterSpacing: -0.1,
-          ),
+        const Row(
+          children: [
+            Icon(Icons.grid_view_rounded, size: 16, color: Color(0xFF1677F2)),
+            SizedBox(width: 8),
+            Text(
+              'Quick Links',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF14233F),
+                letterSpacing: -0.1,
+              ),
+            ),
+          ],
         ),
         InkWell(
           key: const Key('customize_quick_links_btn'),
@@ -927,14 +997,14 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: const [
-                Icon(Icons.tune_rounded, size: 14, color: AppColors.primaryAccent),
+                Icon(Icons.tune_rounded, size: 14, color: Color(0xFF1677F2)),
                 SizedBox(width: 4),
                 Text(
                   'Customize',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryAccent,
+                    color: Color(0xFF1677F2),
                   ),
                 ),
               ],
@@ -1095,79 +1165,54 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
     final totalTileCount = activeItems.length + 1;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth > 500 ? 4 : 3;
-
-        return GridView.builder(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE3ECF8)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          _buildQuickLinksHeader(availableCatalog),
+          const SizedBox(height: 12),
+          GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: totalTileCount,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
+            crossAxisCount: 3,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
-            childAspectRatio: 1.05,
+            childAspectRatio: 1.15,
           ),
           itemBuilder: (context, idx) {
             if (idx < activeItems.length) {
               final entry = activeItems[idx];
-              return Material(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  onTap: () {
-                    try {
-                      entry.item.onTap(context);
-                    } catch (_) {}
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border, width: 1.0),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppColors.indigo50,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.indigo100),
-                          ),
-                          child: Icon(
-                            entry.item.icon,
-                            size: 20,
-                            color: AppColors.primaryAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          entry.label,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.primaryText,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              return DashboardQuickLinkCard(
+                label: entry.label,
+                icon: entry.item.icon,
+                colorIndex: idx,
+                onTap: () {
+                  try {
+                    entry.item.onTap(context);
+                  } catch (_) {}
+                },
               );
             }
             // Last tile is "+ Add Menu"
             return _buildAddMenuCard(context, availableCatalog);
           },
-        );
-      },
+          ),
+        ],
+      ),
     );
   }
 
@@ -1176,7 +1221,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     List<({_TeacherMenuItem item, String label})> availableCatalog,
   ) {
     return Material(
-      color: AppColors.scaffoldBackground,
+      color: const Color(0xFFEEF5FF),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         key: const Key('add_menu_tile'),
@@ -1187,7 +1232,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: AppColors.primaryAccent.withValues(alpha: 0.35),
+              color: const Color(0xFF1677F2).withValues(alpha: 0.12),
               width: 1.2,
             ),
           ),
@@ -1202,13 +1247,13 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   color: AppColors.surface,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: AppColors.primaryAccent.withValues(alpha: 0.35),
+                    color: const Color(0xFF1677F2).withValues(alpha: 0.16),
                   ),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
                   size: 22,
-                  color: AppColors.primaryAccent,
+                  color: Color(0xFF1677F2),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1220,7 +1265,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryAccent,
+                  color: Color(0xFF1677F2),
                 ),
               ),
             ],

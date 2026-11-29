@@ -44,6 +44,7 @@ class MockMaterialsRepository implements MaterialsRepository {
     required String subjectId,
     required String title,
     String? description,
+    String? materialType,
     required String fileName,
     required int fileSizeBytes,
     required String contentType,

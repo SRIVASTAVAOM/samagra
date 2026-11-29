@@ -6,6 +6,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../../../../core/widgets/school_header_badge.dart';
 import '../../../../core/widgets/samagra_back_button.dart';
+import '../../../../core/widgets/dashboard_notices_empty_state.dart';
+import '../../../../core/widgets/dashboard_quick_link_card.dart';
 import '../../../academics/bloc/exams_bloc.dart';
 import '../../../academics/repositories/exams_repository.dart';
 import '../../../academics/views/exams_list_view.dart';
@@ -936,8 +938,10 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     final double outstanding = feeOverview?.totalOutstanding ?? 0.0;
     final bool isFeeDue = outstanding > 0.0;
 
-    return RefreshIndicator(
-      color: AppColors.primaryAccent,
+    return ColoredBox(
+      color: const Color(0xFFF4F8FF),
+      child: RefreshIndicator(
+      color: Color(0xFF1677F2),
       backgroundColor: AppColors.surface,
       onRefresh: () async {
         await _fetchInitialData();
@@ -987,6 +991,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 ],
               ),
             ),
+      ),
     );
   }
 
@@ -1101,23 +1106,26 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       ).hasMatch(s.trim());
     }
 
-    String resolveClass(String? raw) {
-      if (raw == null || raw.trim().isEmpty || isUuid(raw)) return 'Grade 10';
+    String? resolveClass(String? raw) {
+      if (raw == null || raw.trim().isEmpty || isUuid(raw)) return null;
       return raw.trim();
     }
 
-    String resolveSection(String? raw) {
-      if (raw == null || raw.trim().isEmpty || isUuid(raw)) return 'Section A';
+    String? resolveSection(String? raw) {
+      if (raw == null || raw.trim().isEmpty || isUuid(raw)) return null;
       return raw.trim();
     }
 
-    final cls = resolveClass(profile?.className);
-    final sec = resolveSection(profile?.sectionName);
-    String classSubtitle = '$cls • $sec';
+    final classDetails = [
+      resolveClass(profile?.className),
+      resolveSection(profile?.sectionName),
+    ].whereType<String>().toList();
+    String classSubtitle = classDetails.join(' • ');
     if (profile?.rollNumber != null &&
         profile!.rollNumber!.trim().isNotEmpty &&
         !isUuid(profile.rollNumber)) {
-      classSubtitle += ' • Roll #${profile.rollNumber}';
+      if (classSubtitle.isNotEmpty) classSubtitle += ' • ';
+      classSubtitle += 'Roll #${profile.rollNumber}';
     }
 
     final profileAvatarUrl = profile?.avatarUrl?.trim();
@@ -1131,17 +1139,14 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
     return Container(
       decoration: BoxDecoration(
-        gradient: AppColors.headerGradient,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.indigo500.withValues(alpha: 0.25),
-          width: 1.0,
-        ),
+        border: Border.all(color: const Color(0xFFE3ECF8)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x1F0F172A),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+            color: Color(0x080F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
         ],
       ),
@@ -1715,18 +1720,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           ),
           const Divider(color: AppColors.border, height: 1),
           if (displayNotices.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-              child: Center(
-                child: Text(
-                  'No new notices or circulars posted',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.secondaryText,
-                  ),
-                ),
-              ),
-            )
+            const DashboardNoticesEmptyState()
           else
             ListView.separated(
               shrinkWrap: true,
@@ -2086,7 +2080,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
               crossAxisCount: 3,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
-              childAspectRatio: 0.95,
+              childAspectRatio: 1.15,
             ),
             itemBuilder: (context, index) {
               if (index < activeItems.length) {
@@ -2096,6 +2090,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                   label: entry.label,
                   icon: entry.item.icon,
                   onTap: () => entry.item.onTap(context),
+                  colorIndex: index,
                 );
               }
               // Last tile is "+ Add Menu"
@@ -2112,7 +2107,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     List<({_StudentMenuItem item, String label})> availableCatalog,
   ) {
     return Material(
-      color: AppColors.scaffoldBackground,
+      color: const Color(0xFFEEF5FF),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         key: const Key('add_menu_tile'),
@@ -2123,8 +2118,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: AppColors.primaryAccent.withValues(alpha: 0.35),
-              width: 1.2,
+              color: const Color(0xFF1677F2).withValues(alpha: 0.12),
             ),
           ),
           child: Column(
@@ -2138,13 +2132,13 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                   color: AppColors.surface,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: AppColors.primaryAccent.withValues(alpha: 0.35),
+                    color: const Color(0xFF1677F2).withValues(alpha: 0.16),
                   ),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
                   size: 22,
-                  color: AppColors.primaryAccent,
+                  color: Color(0xFF1677F2),
                 ),
               ),
               const SizedBox(height: 6),
@@ -2156,7 +2150,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryAccent,
+                  color: Color(0xFF1677F2),
                 ),
               ),
             ],
@@ -2416,49 +2410,13 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     required String label,
     required IconData icon,
     required VoidCallback onTap,
+    required int colorIndex,
   }) {
-    return Material(
-      color: AppColors.scaffoldBackground,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.indigo50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.indigo100),
-                ),
-                child: Icon(icon, size: 19, color: AppColors.primaryAccent),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primaryText,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return DashboardQuickLinkCard(
+      label: label,
+      icon: icon,
+      onTap: onTap,
+      colorIndex: colorIndex,
     );
   }
 
