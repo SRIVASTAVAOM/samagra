@@ -11,10 +11,51 @@ import {
   BookOpen,
   GraduationCap,
   BarChart2,
+  Home,
+  Users,
 } from 'lucide-react';
 import { api, setSession } from '@/lib/api';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import './AdminLogin.css';
+
+interface FeatureCardItem {
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  iconColor: string;
+  iconBg: string;
+  title: string;
+  desc: string;
+}
+
+const FEATURE_CARDS: FeatureCardItem[] = [
+  {
+    icon: School,
+    iconColor: '#4f46e5',
+    iconBg: '#eef2ff',
+    title: 'Multi-Tenant ERP',
+    desc: 'Isolated school workspaces, custom branding, and unified administration.',
+  },
+  {
+    icon: BookOpen,
+    iconColor: '#0284c7',
+    iconBg: '#e0f2fe',
+    title: 'Academics & Roster',
+    desc: 'Class-section mapping, timetables, attendance, and study materials.',
+  },
+  {
+    icon: GraduationCap,
+    iconColor: '#16a34a',
+    iconBg: '#dcfce7',
+    title: 'Exams & Report Cards',
+    desc: 'Marks entry, greensheets, and automated student result publishing.',
+  },
+  {
+    icon: BarChart2,
+    iconColor: '#d97706',
+    iconBg: '#fef3c7',
+    title: 'Fees & Analytics',
+    desc: 'Real-time fee collection, defaulters tracking, and command center KPIs.',
+  },
+];
 
 // ─── Dynamic Subdomain & Multi-Tenant School Branding ───────────────────────
 interface SchoolLoginBranding {
