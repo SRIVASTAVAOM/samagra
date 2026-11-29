@@ -31,6 +31,19 @@ class AcademicMaterialsView extends StatefulWidget {
     this.onBack,
   });
 
+  static void showAttachmentViewer(BuildContext context, String url, String? name) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(name ?? 'Study Material'),
+        content: SelectableText(url),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   @override
   State<AcademicMaterialsView> createState() => _AcademicMaterialsViewState();
 }

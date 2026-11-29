@@ -244,16 +244,19 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         : null;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: AppColors.headerGradient,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE3ECF8)),
+        border: Border.all(
+          color: AppColors.indigo500.withValues(alpha: 0.25),
+          width: 1.0,
+        ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
+            color: Color(0x1F0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
         ],
       ),
@@ -270,7 +273,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     const Icon(
                       Icons.account_balance_outlined,
                       size: 14,
-                      color: Color(0xFF1677F2),
+                      color: AppColors.indigo300,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -300,9 +303,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 Text(
                   teacherName,
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 19,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF14233F),
+                    color: Colors.white,
                     letterSpacing: -0.3,
                   ),
                 ),
@@ -312,7 +315,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     designation,
                     style: const TextStyle(
                       fontSize: 13,
-                      color: Color(0xFF64748B),
+                      color: AppColors.slate300,
                     ),
                   ),
                 ],
@@ -321,9 +324,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEAF3FF),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFD8E9FF)),
+                      color: AppColors.indigo500.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: AppColors.indigo400.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       homeroomInfo != null
@@ -332,7 +337,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1677F2),
+                        color: AppColors.indigo100,
                       ),
                     ),
                   ),
@@ -1221,7 +1226,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     List<({_TeacherMenuItem item, String label})> availableCatalog,
   ) {
     return Material(
-      color: const Color(0xFFEEF5FF),
+      color: AppColors.scaffoldBackground,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         key: const Key('add_menu_tile'),
@@ -1232,7 +1237,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: const Color(0xFF1677F2).withValues(alpha: 0.12),
+              color: AppColors.primaryAccent.withValues(alpha: 0.35),
               width: 1.2,
             ),
           ),
@@ -1244,16 +1249,16 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: AppColors.indigo50,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: const Color(0xFF1677F2).withValues(alpha: 0.16),
+                    color: AppColors.indigo100,
                   ),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
                   size: 22,
-                  color: Color(0xFF1677F2),
+                  color: AppColors.primaryAccent,
                 ),
               ),
               const SizedBox(height: 8),
@@ -1265,7 +1270,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF1677F2),
+                  color: AppColors.primaryAccent,
                 ),
               ),
             ],

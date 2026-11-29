@@ -22,7 +22,7 @@ import '../../../homework/presentation/student_homework_view.dart';
 import '../../../leaves/bloc/leaves_bloc.dart';
 import '../../../leaves/presentation/student_leave_view.dart';
 import '../../../materials/bloc/materials_bloc.dart';
-import '../../../materials/presentation/academic_materials_view.dart';
+import '../../../materials/presentation/study_materials_flow.dart';
 import '../../../profiles/bloc/profile_bloc.dart';
 import '../../../profiles/bloc/profile_state.dart';
 import '../../../profiles/models/student_profile_model.dart';
@@ -38,6 +38,7 @@ import '../../../academics/bloc/academics_event.dart';
 import '../../../academics/bloc/academics_state.dart';
 import '../../../academics/presentation/student_roster_view.dart';
 import '../../../academics/presentation/subject_teachers_view.dart';
+import '../../../academics/models/subject_model.dart';
 import '../../../curriculum/presentation/curriculum_view.dart';
 import '../../../curriculum/bloc/curriculum_bloc.dart';
 import '../../../academics/repository/academics_repository.dart';
@@ -363,16 +364,14 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       return;
     }
 
-    String subjectId = '';
-    String? subjectName;
+    List<SubjectModel> subjects = [];
+    String? subjectsError;
     try {
       final repo = context.read<AcademicsRepository>();
-      final subjects = await repo.getSubjects(classId: widget.user.classId);
-      if (subjects.isNotEmpty) {
-        subjectId = subjects.first.id;
-        subjectName = subjects.first.name;
-      }
-    } catch (_) {}
+      subjects = await repo.getSubjects(classId: widget.user.classId);
+    } catch (error) {
+      subjectsError = 'Unable to load subjects: $error';
+    }
 
     if (!context.mounted) return;
     MaterialsBloc? bloc;
@@ -380,10 +379,18 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       bloc = context.read<MaterialsBloc>();
     } catch (_) {}
 
-    Widget content = AcademicMaterialsView(
-      classId: widget.user.classId ?? '',
-      subjectId: subjectId,
-      subjectName: subjectName,
+    Widget content = Scaffold(
+      appBar: AppBar(
+        leading: const SamagraBackButton(),
+        title: const Text('Study Materials'),
+      ),
+      body: StudyMaterialsFlowView(
+        classId: widget.user.classId ?? '',
+        sectionId: widget.user.sectionId,
+        subjects: subjects,
+        subjectsError: subjectsError,
+        showBackButton: false,
+      ),
     );
     if (bloc != null) {
       content = BlocProvider<MaterialsBloc>.value(value: bloc, child: content);
@@ -1139,14 +1146,17 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: AppColors.headerGradient,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE3ECF8)),
+        border: Border.all(
+          color: AppColors.indigo500.withValues(alpha: 0.25),
+          width: 1.0,
+        ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
+            color: Color(0x1F0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
         ],
       ),
@@ -2107,7 +2117,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     List<({_StudentMenuItem item, String label})> availableCatalog,
   ) {
     return Material(
-      color: const Color(0xFFEEF5FF),
+      color: AppColors.scaffoldBackground,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         key: const Key('add_menu_tile'),
@@ -2118,7 +2128,8 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: const Color(0xFF1677F2).withValues(alpha: 0.12),
+              color: AppColors.primaryAccent.withValues(alpha: 0.35),
+              width: 1.2,
             ),
           ),
           child: Column(
@@ -2129,16 +2140,16 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: AppColors.indigo50,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: const Color(0xFF1677F2).withValues(alpha: 0.16),
+                    color: AppColors.indigo100,
                   ),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
                   size: 22,
-                  color: Color(0xFF1677F2),
+                  color: AppColors.primaryAccent,
                 ),
               ),
               const SizedBox(height: 6),
@@ -2150,7 +2161,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF1677F2),
+                  color: AppColors.primaryAccent,
                 ),
               ),
             ],

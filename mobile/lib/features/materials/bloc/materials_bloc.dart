@@ -64,7 +64,15 @@ class MaterialUploading extends MaterialsState {
 
 class MaterialsLoaded extends MaterialsState {
   final List<AcademicMaterialModel> materials;
-  const MaterialsLoaded(this.materials);
+  final String? classId;
+  final String? subjectId;
+  final String? sectionId;
+  const MaterialsLoaded(
+    this.materials, {
+    this.classId,
+    this.subjectId,
+    this.sectionId,
+  });
 }
 
 class MaterialOperationSuccess extends MaterialsState {
@@ -76,7 +84,9 @@ class MaterialOperationSuccess extends MaterialsState {
 
 class MaterialsError extends MaterialsState {
   final String message;
-  const MaterialsError(this.message);
+  final String? classId;
+  final String? subjectId;
+  const MaterialsError(this.message, {this.classId, this.subjectId});
 }
 
 // --- BLoC ---

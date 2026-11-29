@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 
 class DashboardQuickLinkCard extends StatelessWidget {
   final String label;
@@ -14,73 +15,45 @@ class DashboardQuickLinkCard extends StatelessWidget {
     required this.colorIndex,
   });
 
-  static const _backgrounds = [
-    Color(0xFFEEF5FF),
-    Color(0xFFECF8F0),
-    Color(0xFFF3EFFF),
-    Color(0xFFFFF3E9),
-    Color(0xFFFFEFF4),
-    Color(0xFFEAF9FC),
-  ];
-
-  static const _accents = [
-    Color(0xFF1677F2),
-    Color(0xFF16A765),
-    Color(0xFF8B5CF6),
-    Color(0xFFF59E0B),
-    Color(0xFFE84D8A),
-    Color(0xFF24AFCB),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    final paletteIndex = colorIndex % _backgrounds.length;
-    final background = _backgrounds[paletteIndex];
-    final accent = _accents[paletteIndex];
-
     return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(13),
+      color: AppColors.scaffoldBackground,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: accent.withValues(alpha: 0.08)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x080F172A),
-                blurRadius: 6,
-                offset: Offset(0, 2),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 34,
-                height: 34,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.indigo50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.indigo100),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 19, color: accent),
+                child: Icon(icon, size: 19, color: AppColors.primaryAccent),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 6),
               Text(
                 label,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 10,
+                  fontSize: 11,
                   height: 1.15,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF14233F),
+                  color: AppColors.primaryText,
                 ),
               ),
             ],
