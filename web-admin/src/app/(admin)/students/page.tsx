@@ -520,6 +520,10 @@ export default function StudentsDirectoryPage() {
           return values;
         };
 
+        if (lines.length < 2) {
+          throw new Error('CSV file must include a header row and at least one student data row.');
+        }
+
         const headers = parseRow(lines[0]).map((h) =>
           h.trim().toLowerCase().replace(/['"]/g, '').replace(/[\s\.\-_]+/g, '_').replace(/^_+|_+$/g, '')
         );
@@ -628,7 +632,7 @@ export default function StudentsDirectoryPage() {
         }
 
         if (parsed.length === 0) {
-          throw new Error('No valid student rows found in the CSV file.');
+          throw new Error('No valid student rows found in the CSV file. Check that rows use comma (,) or semicolon (;) delimiters and at least 2 columns.');
         }
 
         setCsvPreview(parsed);
