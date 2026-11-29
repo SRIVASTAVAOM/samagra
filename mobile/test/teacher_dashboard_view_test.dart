@@ -411,6 +411,7 @@ void main() {
                 BlocProvider<ProfileBloc>.value(value: profileBloc),
                 BlocProvider<HomeworkBloc>.value(value: homeworkBloc),
                 BlocProvider<LeavesBloc>.value(value: leavesBloc),
+                BlocProvider<AttendanceBloc>.value(value: attendanceBloc),
               ],
               child: TeacherDashboardView(
                 user: user,
