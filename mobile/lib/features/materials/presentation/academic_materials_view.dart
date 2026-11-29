@@ -27,6 +27,14 @@ class AcademicMaterialsView extends StatefulWidget {
     this.onBack,
   });
 
+  static void showAttachmentViewer(
+    BuildContext context,
+    String url,
+    String? name,
+  ) {
+    _AcademicMaterialsViewState.showAttachmentViewer(context, url, name);
+  }
+
   @override
   State<AcademicMaterialsView> createState() => _AcademicMaterialsViewState();
 }
@@ -120,7 +128,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                 if (state is MaterialOperationSuccess) {
                   if (state.downloadUrl != null &&
                       state.downloadUrl!.isNotEmpty) {
-                    _showAttachmentViewer(
+                    AcademicMaterialsView.showAttachmentViewer(
                       context,
                       state.downloadUrl!,
                       state.fileName,
@@ -383,7 +391,11 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
     );
   }
 
-  void _showAttachmentViewer(BuildContext context, String url, String? name) {
+  static void showAttachmentViewer(
+    BuildContext context,
+    String url,
+    String? name,
+  ) {
     final lowerName = (name ?? url).toLowerCase();
     final isPdf = lowerName.endsWith('.pdf');
     final isImage =

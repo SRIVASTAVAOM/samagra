@@ -8,6 +8,7 @@ class AcademicMaterialModel {
   final String subjectId;
   final String? subjectName;
   final String? subjectCode;
+  final String? materialType;
   final String uploadedByStaffId;
   final String? teacherName;
   final String title;
@@ -29,6 +30,7 @@ class AcademicMaterialModel {
     required this.subjectId,
     this.subjectName,
     this.subjectCode,
+    this.materialType,
     required this.uploadedByStaffId,
     this.teacherName,
     required this.title,
@@ -60,6 +62,8 @@ class AcademicMaterialModel {
       subjectId: json['subject_id'] as String? ?? '',
       subjectName: json['subject_name'] as String?,
       subjectCode: json['subject_code'] as String?,
+      materialType:
+          json['material_type'] as String? ?? json['materialType'] as String?,
       uploadedByStaffId: json['uploaded_by_staff_id'] as String? ?? '',
       teacherName: json['teacher_name'] as String?,
       title: json['title'] as String? ?? '',
@@ -84,6 +88,7 @@ class AcademicMaterialModel {
       'subject_id': subjectId,
       'subject_name': subjectName,
       'subject_code': subjectCode,
+      'material_type': materialType,
       'uploaded_by_staff_id': uploadedByStaffId,
       'teacher_name': teacherName,
       'title': title,

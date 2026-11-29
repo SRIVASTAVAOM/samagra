@@ -30,7 +30,7 @@ import '../../leaves/bloc/leaves_event.dart';
 import '../../leaves/presentation/student_leave_view.dart';
 import '../../leaves/repository/leaves_repository.dart';
 import '../../materials/bloc/materials_bloc.dart';
-import '../../materials/presentation/academic_materials_view.dart';
+import '../../materials/presentation/study_materials_flow.dart';
 import '../../materials/repository/materials_repository.dart';
 import '../../profiles/bloc/profile_bloc.dart';
 import '../../profiles/bloc/profile_event.dart';
@@ -72,10 +72,12 @@ class _StudentShellState extends State<StudentShell> {
   List<SubjectModel> _subjects = [];
   SubjectModel? _selectedSubject;
   bool _loadingSubjects = false;
+  String? _subjectsError;
   bool _handlingSystemBack = false;
   final PageStorageBucket _pageStorageBucket = PageStorageBucket();
   CurriculumBloc? _curriculumBloc;
-  MaterialsBloc? _materialsBloc;
+  final GlobalKey<StudyMaterialsFlowViewState> _materialsFlowKey =
+      GlobalKey<StudyMaterialsFlowViewState>();
 
   @override
   void initState() {
@@ -88,7 +90,10 @@ class _StudentShellState extends State<StudentShell> {
   Future<void> _fetchSubjects() async {
     if (!mounted) return;
     try {
-      setState(() => _loadingSubjects = true);
+      setState(() {
+        _loadingSubjects = true;
+        _subjectsError = null;
+      });
       final repo = context.read<AcademicsRepository>();
       final subjects = await repo.getSubjects();
       if (mounted) {
@@ -98,20 +103,25 @@ class _StudentShellState extends State<StudentShell> {
             _selectedSubject = subjects.first;
           }
           _loadingSubjects = false;
+          _subjectsError = null;
         });
 
-        // Immediately dispatch events so Materials and Syllabus are pre-loaded
+        // Keep syllabus ready for the selected subject.
         if (subjects.isNotEmpty) {
           final classId = widget.user.classId ?? '';
           final firstSubId = subjects.first.id;
           if (classId.isNotEmpty) {
-            _materialsBloc?.add(LoadClassMaterialsEvent(classId, firstSubId));
             _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, firstSubId));
           }
         }
       }
-    } catch (_) {
-      if (mounted) setState(() => _loadingSubjects = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadingSubjects = false;
+          _subjectsError = 'Unable to load subjects: $error';
+        });
+      }
     }
   }
 
@@ -143,9 +153,7 @@ class _StudentShellState extends State<StudentShell> {
         _selectedSubject?.id ??
         (_subjects.isNotEmpty ? _subjects.first.id : '');
     if (tabIndex == 2 && classId.isNotEmpty && subjectId.isNotEmpty) {
-      if (academicSubTab == 1) {
-        _materialsBloc?.add(LoadClassMaterialsEvent(classId, subjectId));
-      } else if (academicSubTab == 2) {
+      if (academicSubTab == 2) {
         _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, subjectId));
       }
     }
@@ -234,16 +242,7 @@ class _StudentShellState extends State<StudentShell> {
         ),
         BlocProvider(
           create: (ctx) {
-            final bloc = MaterialsBloc(ctx.read<MaterialsRepository>());
-            _materialsBloc = bloc;
-            final classId = widget.user.classId ?? '';
-            final subjectId =
-                _selectedSubject?.id ??
-                (_subjects.isNotEmpty ? _subjects.first.id : '');
-            if (classId.isNotEmpty && subjectId.isNotEmpty) {
-              bloc.add(LoadClassMaterialsEvent(classId, subjectId));
-            }
-            return bloc;
+            return MaterialsBloc(ctx.read<MaterialsRepository>());
           },
         ),
         BlocProvider(
@@ -270,7 +269,11 @@ class _StudentShellState extends State<StudentShell> {
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop && !Navigator.of(context).canPop()) {
-                _navigateBack();
+                final materialsCanNavigateBack =
+                    _selectedIndex == 2 &&
+                    _academicSubTab == 1 &&
+                    (_materialsFlowKey.currentState?.canNavigateBack ?? false);
+                if (!materialsCanNavigateBack) _navigateBack();
               }
             },
             child: Scaffold(
@@ -505,13 +508,6 @@ class _StudentShellState extends State<StudentShell> {
                   isSelected: _academicSubTab == 1,
                   onTap: () {
                     _navigateToAcademicSubTab(1);
-                    final classId = widget.user.classId ?? '';
-                    final subjectId = _selectedSubject?.id ?? '';
-                    if (classId.isNotEmpty && subjectId.isNotEmpty) {
-                      context.read<MaterialsBloc>().add(
-                        LoadClassMaterialsEvent(classId, subjectId),
-                      );
-                    }
                   },
                 ),
                 const SizedBox(width: 8),
@@ -606,24 +602,21 @@ class _StudentShellState extends State<StudentShell> {
                 return const StudentHomeworkView();
               }
               if (_academicSubTab == 1) {
-                final classId = widget.user.classId ?? '';
-                final currentSub =
-                    _selectedSubject ??
-                    (_subjects.isNotEmpty ? _subjects.first : null);
-                return Column(
-                  children: [
-                    _buildSubjectSelectorChips(context, isMaterials: true),
-                    Expanded(
-                      child: AcademicMaterialsView(
-                        key: ValueKey('mat-$classId-${currentSub?.id}'),
-                        classId: classId,
-                        subjectId: currentSub?.id ?? '',
-                        subjectName: currentSub?.name,
-                        showBackButton: _canNavigateBack,
-                        onBack: _navigateBack,
-                      ),
-                    ),
-                  ],
+                return StudyMaterialsFlowView(
+                  key: _materialsFlowKey,
+                  classId: widget.user.classId ?? '',
+                  sectionId: widget.user.sectionId,
+                  subjects: _subjects,
+                  subjectsLoading: _loadingSubjects,
+                  subjectsError: _subjectsError,
+                  onRetrySubjects: _fetchSubjects,
+                  onSubjectSelected: (subject) {
+                    if (_selectedSubject?.id != subject.id) {
+                      setState(() => _selectedSubject = subject);
+                    }
+                  },
+                  showBackButton: _canNavigateBack,
+                  onBack: _navigateBack,
                 );
               }
               if (_academicSubTab == 2) {

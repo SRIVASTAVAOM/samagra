@@ -18,7 +18,7 @@ import '../../../homework/presentation/student_homework_view.dart';
 import '../../../leaves/bloc/leaves_bloc.dart';
 import '../../../leaves/presentation/student_leave_view.dart';
 import '../../../materials/bloc/materials_bloc.dart';
-import '../../../materials/presentation/academic_materials_view.dart';
+import '../../../materials/presentation/study_materials_flow.dart';
 import '../../../profiles/bloc/profile_bloc.dart';
 import '../../../profiles/bloc/profile_state.dart';
 import '../../../profiles/models/student_profile_model.dart';
@@ -30,6 +30,7 @@ import '../../models/student_features_model.dart';
 import '../../repository/student_features_repository.dart';
 import '../../../academics/presentation/student_roster_view.dart';
 import '../../../academics/presentation/subject_teachers_view.dart';
+import '../../../academics/models/subject_model.dart';
 import '../../../curriculum/presentation/curriculum_view.dart';
 import '../../../curriculum/bloc/curriculum_bloc.dart';
 import '../../../academics/repository/academics_repository.dart';
@@ -329,16 +330,14 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       return;
     }
 
-    String subjectId = '';
-    String? subjectName;
+    List<SubjectModel> subjects = [];
+    String? subjectsError;
     try {
       final repo = context.read<AcademicsRepository>();
-      final subjects = await repo.getSubjects();
-      if (subjects.isNotEmpty) {
-        subjectId = subjects.first.id;
-        subjectName = subjects.first.name;
-      }
-    } catch (_) {}
+      subjects = await repo.getSubjects();
+    } catch (error) {
+      subjectsError = 'Unable to load subjects: $error';
+    }
 
     if (!context.mounted) return;
     MaterialsBloc? bloc;
@@ -351,10 +350,11 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
         leading: const SamagraBackButton(),
         title: const Text('Study Materials'),
       ),
-      body: AcademicMaterialsView(
+      body: StudyMaterialsFlowView(
         classId: widget.user.classId ?? '',
-        subjectId: subjectId,
-        subjectName: subjectName,
+        sectionId: widget.user.sectionId,
+        subjects: subjects,
+        subjectsError: subjectsError,
         showBackButton: false,
       ),
     );

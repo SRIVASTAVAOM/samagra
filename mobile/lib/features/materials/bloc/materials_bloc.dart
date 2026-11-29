@@ -62,7 +62,10 @@ class MaterialUploading extends MaterialsState {
 
 class MaterialsLoaded extends MaterialsState {
   final List<AcademicMaterialModel> materials;
-  const MaterialsLoaded(this.materials);
+  final String? classId;
+  final String? subjectId;
+
+  const MaterialsLoaded(this.materials, {this.classId, this.subjectId});
 }
 
 class MaterialOperationSuccess extends MaterialsState {
@@ -74,7 +77,10 @@ class MaterialOperationSuccess extends MaterialsState {
 
 class MaterialsError extends MaterialsState {
   final String message;
-  const MaterialsError(this.message);
+  final String? classId;
+  final String? subjectId;
+
+  const MaterialsError(this.message, {this.classId, this.subjectId});
 }
 
 // --- BLoC ---
@@ -98,9 +104,21 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         event.subjectId,
         sectionId: event.sectionId,
       );
-      emit(MaterialsLoaded(list));
+      emit(
+        MaterialsLoaded(
+          list,
+          classId: event.classId,
+          subjectId: event.subjectId,
+        ),
+      );
     } catch (e) {
-      emit(MaterialsError(e.toString()));
+      emit(
+        MaterialsError(
+          e.toString(),
+          classId: event.classId,
+          subjectId: event.subjectId,
+        ),
+      );
     }
   }
 
@@ -142,9 +160,21 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         event.subjectId,
         sectionId: event.sectionId,
       );
-      emit(MaterialsLoaded(list));
+      emit(
+        MaterialsLoaded(
+          list,
+          classId: event.classId,
+          subjectId: event.subjectId,
+        ),
+      );
     } catch (e) {
-      emit(MaterialsError(e.toString()));
+      emit(
+        MaterialsError(
+          e.toString(),
+          classId: event.classId,
+          subjectId: event.subjectId,
+        ),
+      );
     }
   }
 
