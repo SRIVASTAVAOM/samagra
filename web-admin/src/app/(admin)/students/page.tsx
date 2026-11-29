@@ -475,6 +475,7 @@ export default function StudentsDirectoryPage() {
   const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     setCsvFileName(file.name);
     setBulkError(null);
     setBulkSuccess(null);
@@ -484,7 +485,7 @@ export default function StudentsDirectoryPage() {
       try {
         const text = evt.target?.result as string;
         if (!text) throw new Error('File is empty');
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        const lines = text.split(/\r\n|\r|\n/).filter((l) => l.trim().length > 0);
         if (lines.length < 2) {
           throw new Error('CSV must contain a header row and at least 1 data row.');
         }
