@@ -21,6 +21,7 @@ import {
   MessageSquare,
   Globe,
   FolderOpen,
+  GitBranch,
 } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 
@@ -39,6 +40,7 @@ const navSections: NavSection[] = [
     items: [
       { name: 'Student list',       href: '/students',                  icon: Users         },
       { name: 'Subject master',     href: '/subjects',                  icon: Library       },
+      { name: 'Teacher Allocations', href: '/academics/allocations',     icon: GitBranch     },
       { name: 'Timetable',          href: '/timetable',                 icon: CalendarDays  },
       { name: 'Report cards',       href: '/reports/greensheet',        icon: FileSpreadsheet },
       { name: 'Student attendance', href: '/attendance/students',       icon: UserCheck     },

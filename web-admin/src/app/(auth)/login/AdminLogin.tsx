@@ -27,10 +27,34 @@ const SCHOOL_ABBR    = 'LA';   // shown in the avatar when no logo is uploaded
 // ─────────────────────────────────────────────────────────────────────────────
 
 const FEATURE_CARDS = [
-  { icon: Users,      iconColor: '#1b2f5c', iconBg: '#e3e8f1', title: 'Unified Access',    desc: 'One login for all roles.'     },
-  { icon: ShieldCheck,iconColor: '#16a34a', iconBg: '#dcfce7', title: 'Secure & Reliable', desc: 'Your data is always safe.'    },
-  { icon: TrendingUp, iconColor: '#d4480a', iconBg: '#ffe6d5', title: 'Smart Insights',    desc: 'AI-powered decisions.'        },
-  { icon: Bell,       iconColor: '#d97706', iconBg: '#fef3c7', title: 'Real-time Updates', desc: 'Stay informed, always.'       },
+  {
+    icon: Users,
+    iconColor: '#2563eb',
+    iconBg: '#dbeafe',
+    title: 'Unified Access',
+    desc: 'One login for all roles.',
+  },
+  {
+    icon: ShieldCheck,
+    iconColor: '#16a34a',
+    iconBg: '#dcfce7',
+    title: 'Secure & Reliable',
+    desc: 'Your data is always safe.',
+  },
+  {
+    icon: TrendingUp,
+    iconColor: '#7c3aed',
+    iconBg: '#ede9fe',
+    title: 'Smart Insights',
+    desc: 'AI-powered decisions.',
+  },
+  {
+    icon: Bell,
+    iconColor: '#d97706',
+    iconBg: '#fef3c7',
+    title: 'Real-time Updates',
+    desc: 'Stay informed, always.',
+  },
 ];
 
 const BG_ICONS = [

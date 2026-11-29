@@ -28,6 +28,7 @@ import {
   SectionSummary,
   ClassItem,
 } from '@/lib/types';
+import { sameTimetableAssignments } from '@/lib/timetable-utils.mjs';
 import { TeacherWiseTimetable } from '@/components/timetable/TeacherWiseTimetable';
 import { SubstitutionsManager } from '@/components/timetable/SubstitutionsManager';
 
@@ -199,8 +200,11 @@ export default function MasterTimetablePage() {
 
   const [gridData, setGridData] = useState<TimetableGridResponse | null>(null);
   const [slots, setSlots] = useState<TimetableSlotEntry[]>([]);
+  const [loadedGridKey, setLoadedGridKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const gridRequestIdRef = useRef(0);
+  const savingRef = useRef(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'class' | 'teacher' | 'substitutions'>('class');
 
@@ -324,6 +328,16 @@ export default function MasterTimetablePage() {
     return cls ? cls.sections : [];
   }, [classOptions, selectedClassId]);
 
+  const hasValidCurrentSection = classOptions.some(
+    (cls) => cls.id === selectedClassId && cls.sections.some((section) => section.id === selectedSectionId)
+  );
+  const selectedGridKey = JSON.stringify([selectedClassId, selectedSectionId]);
+  const hasCurrentGrid =
+    loadedGridKey === selectedGridKey &&
+    gridData?.class_id === selectedClassId &&
+    gridData?.section_id === selectedSectionId;
+  const currentSlots = useMemo(() => (hasCurrentGrid ? slots : []), [hasCurrentGrid, slots]);
+
   // Automatically select first class and section when options load
   useEffect(() => {
     if (classOptions.length > 0) {
@@ -343,25 +357,58 @@ export default function MasterTimetablePage() {
 
   // 2. Fetch Timetable Grid when Class/Section changes
   const fetchGrid = async () => {
-    if (!selectedClassId || !selectedSectionId) return;
+    const classId = selectedClassId;
+    const sectionId = selectedSectionId;
+    const requestId = ++gridRequestIdRef.current;
+    if (!classId || !sectionId || !hasValidCurrentSection) {
+      setLoadedGridKey(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoadedGridKey(null);
     setLoading(true);
     setMessage(null);
     try {
-      const data = await api.admin.getTimetableGrid(selectedClassId, selectedSectionId);
+      const data = await api.admin.getTimetableGrid(classId, sectionId);
+      if (requestId !== gridRequestIdRef.current) return;
+      if (
+        data?.class_id !== classId ||
+        data?.section_id !== sectionId ||
+        !Array.isArray(data.slots)
+      ) {
+        throw new Error('The timetable response did not contain the selected class, section, and slots.');
+      }
       setGridData(data);
-      setSlots(data.slots || []);
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to load timetable grid' });
+      setSlots(data.slots);
+      setLoadedGridKey(JSON.stringify([classId, sectionId]));
+    } catch (err: unknown) {
+      if (requestId === gridRequestIdRef.current) {
+        setMessage({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Failed to load timetable grid',
+        });
+      }
     } finally {
-      setLoading(false);
+      if (requestId === gridRequestIdRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (selectedClassId && selectedSectionId) {
+    if (selectedClassId && selectedSectionId && hasValidCurrentSection) {
       fetchGrid();
+    } else {
+      gridRequestIdRef.current += 1;
+      setLoadedGridKey(null);
+      setLoading(false);
+      if (selectedClassId) {
+        setMessage({
+          type: 'error',
+          text: 'No existing section ID is available for this class, so its timetable cannot be loaded or saved.',
+        });
+      }
     }
-  }, [selectedClassId, selectedSectionId]);
+  }, [selectedClassId, selectedSectionId, hasValidCurrentSection]);
 
   // Matrix Map lookup: day -> period -> slots[]
   const matrixMap = useMemo(() => {
@@ -372,18 +419,18 @@ export default function MasterTimetablePage() {
         map[d][p] = [];
       }
     }
-    for (const slot of slots) {
+    for (const slot of currentSlots) {
       if (map[slot.day_of_week] && map[slot.day_of_week][slot.period_number]) {
         map[slot.day_of_week][slot.period_number].push(slot);
       }
     }
     return map;
-  }, [slots]);
+  }, [currentSlots]);
 
   // Legend data: one entry per subject present in the grid, with its colour and period count.
   const subjectLegend = useMemo(() => {
     const counts = new Map<string, { id: string; label: string; count: number }>();
-    for (const slot of slots) {
+    for (const slot of currentSlots) {
       if (!slot.subject_id) continue;
       const existing = counts.get(slot.subject_id);
       if (existing) {
@@ -399,7 +446,7 @@ export default function MasterTimetablePage() {
     return Array.from(counts.values())
       .sort((a, b) => a.label.localeCompare(b.label))
       .map((item, i) => ({ ...item, color: SUBJECT_COLORS[i % SUBJECT_COLORS.length] }));
-  }, [slots]);
+  }, [currentSlots]);
 
   const colorBySubject = useMemo(
     () => Object.fromEntries(subjectLegend.map((s) => [s.id, s.color])) as Record<string, string>,
@@ -407,8 +454,8 @@ export default function MasterTimetablePage() {
   );
 
   const assignedPeriods = useMemo(
-    () => new Set(slots.map((s) => `${s.day_of_week}-${s.period_number}`)).size,
-    [slots]
+    () => new Set(currentSlots.map((s) => `${s.day_of_week}-${s.period_number}`)).size,
+    [currentSlots]
   );
 
   const hoveredDay = hoverCell ? DAYS.find((d) => d.id === hoverCell.day) : undefined;
@@ -417,6 +464,10 @@ export default function MasterTimetablePage() {
 
   // Open Cell Editor
   const handleOpenEditor = (day: number, period: number) => {
+    if (!hasCurrentGrid || !selectedClassId || !selectedSectionId || loading || saving) {
+      setMessage({ type: 'error', text: 'Load a valid class and section timetable before editing periods.' });
+      return;
+    }
     const existing = matrixMap[day]?.[period] || [];
     setEditingCell({ day, period });
     if (existing.length > 0) {
@@ -462,10 +513,14 @@ export default function MasterTimetablePage() {
   // Save changes from Cell Modal to local slots state
   const handleSaveCellSlots = () => {
     if (!editingCell) return;
+    if (!hasCurrentGrid || !selectedSectionId) {
+      setMessage({ type: 'error', text: 'The selected class and section timetable is not loaded.' });
+      return;
+    }
     const { day, period } = editingCell;
 
     // Filter out existing slots for this day & period
-    const remaining = slots.filter(
+    const remaining = currentSlots.filter(
       (s) => !(s.day_of_week === day && s.period_number === period)
     );
 
@@ -479,37 +534,89 @@ export default function MasterTimetablePage() {
   // Clear slots for selected cell
   const handleClearCellSlots = () => {
     if (!editingCell) return;
+    if (!hasCurrentGrid || !selectedSectionId) {
+      setMessage({ type: 'error', text: 'The selected class and section timetable is not loaded.' });
+      return;
+    }
     const { day, period } = editingCell;
-    setSlots(slots.filter((s) => !(s.day_of_week === day && s.period_number === period)));
+    setSlots(currentSlots.filter((s) => !(s.day_of_week === day && s.period_number === period)));
     setEditingCell(null);
   };
 
   // Save Master Grid to backend
   const handleSaveGrid = async () => {
-    if (!selectedClassId || !selectedSectionId) return;
+    const classId = selectedClassId;
+    const sectionId = selectedSectionId;
+    if (!classId || !sectionId || !hasValidCurrentSection) {
+      setMessage({
+        type: 'error',
+        text: 'A valid class and section ID are required before saving the timetable.',
+      });
+      return;
+    }
+    if (!hasCurrentGrid) {
+      setMessage({ type: 'error', text: 'Wait for the selected class and section timetable to load before saving.' });
+      return;
+    }
+    if (savingRef.current) return;
+
+    const payloadSlots = currentSlots.map((slot) => ({
+      day_of_week: slot.day_of_week,
+      period_number: slot.period_number,
+      start_time: slot.start_time,
+      end_time: slot.end_time,
+      subject_id: slot.subject_id,
+      teacher_id: slot.teacher_id,
+      room_number: slot.room_number || null,
+    }));
+    if (payloadSlots.some((slot) => !slot.subject_id || !slot.teacher_id)) {
+      setMessage({
+        type: 'error',
+        text: 'Every timetable assignment must have a subject and an assigned teacher.',
+      });
+      return;
+    }
+
+    savingRef.current = true;
     setSaving(true);
     setMessage(null);
+    const requestId = ++gridRequestIdRef.current;
+    let saveRequestSucceeded = false;
     try {
-      const res = await api.admin.saveTimetableGrid({
-        class_id: selectedClassId,
-        section_id: selectedSectionId,
+      await api.admin.saveTimetableGrid({
+        class_id: classId,
+        section_id: sectionId,
         academic_year_id: gridData?.academic_year_id,
-        slots: slots.map((s) => ({
-          day_of_week: s.day_of_week,
-          period_number: s.period_number,
-          start_time: s.start_time,
-          end_time: s.end_time,
-          subject_id: s.subject_id,
-          teacher_id: s.teacher_id || '91b53941-cf62-421f-827c-3f412f84ee1b', // fallback teacher profile if unassigned
-          room_number: s.room_number || null,
-        })),
+        slots: payloadSlots,
       });
-      setGridData(res);
-      setSlots(res.slots || []);
-      setMessage({ type: 'success', text: 'Master timetable grid committed to database successfully!' });
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || 'Failed to commit master timetable grid' });
+      saveRequestSucceeded = true;
+
+      const persistedGrid = await api.admin.getTimetableGrid(classId, sectionId);
+      if (
+        persistedGrid?.class_id !== classId ||
+        persistedGrid?.section_id !== sectionId ||
+        !Array.isArray(persistedGrid.slots) ||
+        !sameTimetableAssignments(payloadSlots, persistedGrid.slots)
+      ) {
+        throw new Error('The saved timetable could not be verified from the server response.');
+      }
+
+      if (requestId === gridRequestIdRef.current) {
+        setGridData(persistedGrid);
+        setSlots(persistedGrid.slots);
+        setLoadedGridKey(JSON.stringify([classId, sectionId]));
+      }
+      setMessage({ type: 'success', text: 'Master timetable grid saved and verified from the server.' });
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : 'Unknown error';
+      setMessage({
+        type: 'error',
+        text: saveRequestSucceeded
+          ? `The save request was accepted, but persistence verification failed: ${detail}`
+          : detail || 'Failed to commit master timetable grid',
+      });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

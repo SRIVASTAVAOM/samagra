@@ -665,7 +665,6 @@ export default function SubjectMasterPage() {
                     return (
                       <label
                         key={c.id}
-                        onClick={() => handleToggleClass(c.id)}
                         className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer border transition select-none ${
                           checked
                             ? 'bg-indigo-50 border-indigo-200 text-indigo-900 font-semibold'
@@ -675,7 +674,7 @@ export default function SubjectMasterPage() {
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => {}}
+                          onChange={() => handleToggleClass(c.id)}
                           className="rounded text-indigo-600 focus:ring-indigo-500 pointer-events-none"
                         />
                         <span className="truncate">{c.name}</span>

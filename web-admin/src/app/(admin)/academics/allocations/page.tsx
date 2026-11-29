@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -44,8 +44,8 @@ interface SubjectAllocationItem {
 interface SectionAllocationItem {
   class_id: string;
   class_name: string;
-  section_id: string;
-  section_name: string;
+  section_id: string | null;
+  section_name: string | null;
   class_teacher: {
     staff_id: string;
     staff_name: string;
@@ -59,7 +59,8 @@ export default function AcademicAllocationsPage() {
   const [allocations, setAllocations] = useState<SectionAllocationItem[]>([]);
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [savingSectionId, setSavingSectionId] = useState<string | null>(null);
+  const [savingSectionIds, setSavingSectionIds] = useState<Set<string>>(new Set());
+  const savingSectionsRef = useRef(new Set<string>());
   const [selectedClassFilter, setSelectedClassFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -78,8 +79,39 @@ export default function AcademicAllocationsPage() {
       setLoading(true);
       setErrorToast(null);
       const res = await api.admin.getAcademicAllocations();
-      const fetchedAllocations: SectionAllocationItem[] = res.allocations || [];
+      let fetchedAllocations: SectionAllocationItem[] = res.allocations || [];
       const fetchedTeachers: TeacherItem[] = res.teachers || [];
+
+      if (fetchedAllocations.some((allocation) => !allocation.section_id)) {
+        try {
+          const classes = await api.academics.getClasses();
+          fetchedAllocations = fetchedAllocations.map((allocation) => {
+            if (allocation.section_id) return allocation;
+
+            const matchingClasses = classes.filter(
+              (classItem) => (classItem.class_id || classItem.id) === allocation.class_id
+            );
+            if (matchingClasses.length !== 1) return allocation;
+
+            const sections = Array.from(
+              new Map(
+                (matchingClasses[0].sections || [])
+                  .filter((section) => section.id)
+                  .map((section) => [section.id, section])
+              ).values()
+            );
+            if (sections.length !== 1) return allocation;
+
+            return {
+              ...allocation,
+              section_id: sections[0].id,
+              section_name: allocation.section_name || sections[0].name,
+            };
+          });
+        } catch (classesError: any) {
+          setErrorToast(classesError?.message || 'Failed to load class and section data');
+        }
+      }
 
       setAllocations(fetchedAllocations);
       setTeachers(fetchedTeachers);
@@ -131,7 +163,7 @@ export default function AcademicAllocationsPage() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesClass = sec.class_name.toLowerCase().includes(q);
-        const matchesSection = sec.section_name.toLowerCase().includes(q);
+        const matchesSection = sec.section_name?.toLowerCase().includes(q) || false;
         const matchesCT = sec.class_teacher?.staff_name.toLowerCase().includes(q);
         const matchesSubjects = sec.subjects.some(
           (s) =>
@@ -147,7 +179,7 @@ export default function AcademicAllocationsPage() {
   }, [allocations, selectedClassFilter, searchQuery]);
 
   // Handle Class Teacher change in draft
-  const handleClassTeacherChange = (classId: string, sectionId: string, teacherId: string) => {
+  const handleClassTeacherChange = (classId: string, sectionId: string | null, teacherId: string) => {
     const key = `${classId}_${sectionId}`;
     setDraftState((prev) => ({
       ...prev,
@@ -162,7 +194,7 @@ export default function AcademicAllocationsPage() {
   // Handle Subject Teacher change in draft
   const handleSubjectTeacherChange = (
     classId: string,
-    sectionId: string,
+    sectionId: string | null,
     subjectId: string,
     teacherId: string
   ) => {
@@ -184,10 +216,15 @@ export default function AcademicAllocationsPage() {
   const handleSaveSection = async (sec: SectionAllocationItem) => {
     const key = `${sec.class_id}_${sec.section_id}`;
     const draft = draftState[key];
-    if (!draft) return;
+    if (!draft || savingSectionsRef.current.has(key)) return;
+    if (!sec.class_id || !sec.section_id) {
+      setErrorToast(`Cannot save allocations for ${sec.class_name}: a valid section ID is unavailable.`);
+      return;
+    }
 
+    savingSectionsRef.current.add(key);
+    setSavingSectionIds((prev) => new Set(prev).add(key));
     try {
-      setSavingSectionId(sec.section_id);
       setErrorToast(null);
 
       const subjectAllocations = Object.entries(draft.subject_teachers).map(
@@ -204,12 +241,54 @@ export default function AcademicAllocationsPage() {
         subject_allocations: subjectAllocations,
       });
 
+      const getTeacherAssignment = (
+        teacherId: string,
+        existingAssignment: SectionAllocationItem['class_teacher']
+      ) => {
+        if (!teacherId) return null;
+        const teacher = teachers.find((item) => item.id === teacherId);
+        if (!teacher) {
+          return existingAssignment?.staff_id === teacherId ? existingAssignment : null;
+        }
+        return {
+          staff_id: teacher.id,
+          staff_name: teacher.name,
+          employee_code: teacher.employee_code,
+        };
+      };
+
+      setAllocations((prev) =>
+        prev.map((allocation) => {
+          if (allocation.class_id !== sec.class_id || allocation.section_id !== sec.section_id) {
+            return allocation;
+          }
+
+          return {
+            ...allocation,
+            class_teacher: getTeacherAssignment(draft.class_teacher_id, allocation.class_teacher),
+            subjects: allocation.subjects.map((subject) => {
+              const teacherId = draft.subject_teachers[subject.subject_id];
+              return teacherId === undefined
+                ? subject
+                : {
+                    ...subject,
+                    assigned_teacher: getTeacherAssignment(teacherId, subject.assigned_teacher),
+                  };
+            }),
+          };
+        })
+      );
+
       showSuccess(`Allocations saved for ${sec.class_name} - ${sec.section_name}!`);
-      await loadData();
     } catch (err: any) {
       setErrorToast(err?.message || 'Failed to save allocations');
     } finally {
-      setSavingSectionId(null);
+      savingSectionsRef.current.delete(key);
+      setSavingSectionIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -348,7 +427,7 @@ export default function AcademicAllocationsPage() {
               class_teacher_id: sec.class_teacher?.staff_id || '',
               subject_teachers: {},
             };
-            const isSaving = savingSectionId === sec.section_id;
+            const isSaving = savingSectionIds.has(draftKey);
 
             return (
               <div
