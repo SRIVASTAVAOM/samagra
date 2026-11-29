@@ -3122,6 +3122,37 @@ export default function StudentsDirectoryPage() {
               </div>
             )}
 
+            {csvFileName && csvPreview.length === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-xs font-semibold text-slate-600">
+                  {bulkError ? 'Fix CSV errors above to enable upload.' : `Loaded ${csvFileName} — waiting for valid student rows.`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCsvPreview([]);
+                      setCsvFileName('');
+                      setBulkError(null);
+                      setBulkSuccess(null);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition cursor-pointer"
+                  >
+                    Clear File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBulkUpload}
+                    disabled
+                    className="px-5 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow-md flex items-center gap-2 opacity-50 cursor-not-allowed"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Upload &amp; Enroll Students</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* CSV Preview Table */}
             {csvPreview.length > 0 && (
               <div className="space-y-3">
