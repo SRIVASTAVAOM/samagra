@@ -641,6 +641,7 @@ export default function StudentsDirectoryPage() {
         setBulkError(err?.message || 'Failed to parse CSV file');
       }
     };
+    reader.readAsText(file);
   };
 
   const handleExecuteBulkUpload = async () => {
