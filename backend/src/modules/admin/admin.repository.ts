@@ -3183,6 +3183,7 @@ export class AdminRepository {
 
       let createdCount = 0;
       let updatedCount = 0;
+      const passwordHashCache = new Map<string, string>();
       const classBreakdown: { [key: string]: number } = {};
 
       let rowIdx = 0;
@@ -3451,7 +3452,11 @@ export class AdminRepository {
           }
           updatedCount++;
         } else {
-          const passwordHash = await bcrypt.hash(password, 10);
+          let passwordHash = passwordHashCache.get(password);
+          if (!passwordHash) {
+            passwordHash = await bcrypt.hash(password, 10);
+            passwordHashCache.set(password, passwordHash);
+          }
           const userInsert = await client.query(
             `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
              VALUES ($1, $2, $3, $4, $5, TRUE)
