@@ -63,124 +63,152 @@ class _StudentFeesViewState extends State<StudentFeesView> {
         border: Border(bottom: BorderSide(color: Color(0xFFE3ECF8))),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          // Fee Structure & Dues Tab
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() => _activeSubTab = 0);
-                context.read<StudentFeaturesBloc>().add(const LoadStudentFeesEvent());
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  gradient: _activeSubTab == 0
-                      ? const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF0284C7), Color(0xFF00B4D8)],
-                        )
-                      : null,
-                  color: _activeSubTab == 0 ? null : AppColors.surface,
-                  border: _activeSubTab == 0
-                      ? null
-                      : Border.all(color: const Color(0xFFE3ECF8), width: 1.5),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 680;
+          final buttonHeight = compact ? 72.0 : 48.0;
+          final structureButton = _buildFeeTabButton(
+            title: 'Fee Structure & Dues',
+            icon: Icons.receipt_long_outlined,
+            isSelected: _activeSubTab == 0,
+            vertical: compact,
+            height: buttonHeight,
+            onTap: () {
+              setState(() => _activeSubTab = 0);
+              context
+                  .read<StudentFeaturesBloc>()
+                  .add(const LoadStudentFeesEvent());
+            },
+          );
+          final receiptsButton = _buildFeeTabButton(
+            title: 'Fee Receipts',
+            icon: Icons.description_outlined,
+            isSelected: _activeSubTab == 1,
+            height: buttonHeight,
+            onTap: () {
+              setState(() => _activeSubTab = 1);
+              context
+                  .read<StudentFeaturesBloc>()
+                  .add(const LoadStudentReceiptsEvent());
+            },
+          );
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                structureButton,
+                const SizedBox(height: 8),
+                Row(
                   children: [
-                    Icon(
-                      Icons.receipt_long_outlined,
-                      size: 18,
-                      color: _activeSubTab == 0 ? Colors.white : AppColors.primaryAccent,
-                    ),
+                    Expanded(child: receiptsButton),
                     const SizedBox(width: 8),
-                    Text(
-                      'Fee Structure & Dues',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            _activeSubTab == 0 ? Colors.white : AppColors.primaryText,
-                      ),
-                    ),
+                    _buildRefreshButton(buttonHeight),
                   ],
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
+              ],
+            );
+          }
 
-          // Fee Receipts Tab
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() => _activeSubTab = 1);
-                context
-                    .read<StudentFeaturesBloc>()
-                    .add(const LoadStudentReceiptsEvent());
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  gradient: _activeSubTab == 1
-                      ? const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF0284C7), Color(0xFF00B4D8)],
-                        )
-                      : null,
-                  color: _activeSubTab == 1 ? null : AppColors.surface,
-                  border: _activeSubTab == 1
-                      ? null
-                      : Border.all(color: const Color(0xFFE3ECF8), width: 1.5),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.description_outlined,
-                      size: 18,
-                      color: _activeSubTab == 1 ? Colors.white : AppColors.primaryAccent,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Fee Receipts',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            _activeSubTab == 1 ? Colors.white : AppColors.primaryText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
+          return Row(
+            children: [
+              Expanded(child: structureButton),
+              const SizedBox(width: 8),
+              Expanded(child: receiptsButton),
+              const SizedBox(width: 8),
+              _buildRefreshButton(buttonHeight),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
-          // Refresh Button
-          InkWell(
-            onTap: _refreshCurrentTab,
+  Widget _buildRefreshButton(double height) {
+    return SizedBox(
+      width: 48,
+      height: height,
+      child: InkWell(
+        onTap: _refreshCurrentTab,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE3ECF8), width: 1.5),
-              ),
-              child: Icon(
-                Icons.refresh_rounded,
-                size: 20,
-                color: AppColors.primaryAccent,
-              ),
-            ),
+            border: Border.all(color: const Color(0xFFE3ECF8), width: 1.5),
           ),
-        ],
+          child: const Icon(
+            Icons.refresh_rounded,
+            size: 20,
+            color: AppColors.primaryAccent,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeeTabButton({
+    required String title,
+    required IconData icon,
+    required bool isSelected,
+    bool vertical = false,
+    required double height,
+    required VoidCallback onTap,
+  }) {
+    final foregroundColor = isSelected ? Colors.white : AppColors.primaryText;
+    final iconColor = isSelected ? Colors.white : AppColors.primaryAccent;
+    final label = Text(
+      title,
+      textAlign: TextAlign.center,
+      maxLines: vertical ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: foregroundColor,
+      ),
+    );
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        height: height,
+        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(
+          horizontal: vertical ? 4 : 8,
+          vertical: vertical ? 4 : 0,
+        ),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          gradient: isSelected
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF0284C7), Color(0xFF00B4D8)],
+                )
+              : null,
+          color: isSelected ? null : AppColors.surface,
+          border: isSelected
+              ? null
+              : Border.all(color: const Color(0xFFE3ECF8), width: 1.5),
+        ),
+        child: vertical
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: iconColor),
+                  const SizedBox(height: 3),
+                  label,
+                ],
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 18, color: iconColor),
+                  const SizedBox(width: 8),
+                  Flexible(child: label),
+                ],
+              ),
       ),
     );
   }
@@ -355,12 +383,15 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  '₹${_formatAmount(overview.totalDues)}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0284C7),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '₹${_formatAmount(overview.totalDues)}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0284C7),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -401,12 +432,15 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  '₹${_formatAmount(overview.totalPaid)}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF16A765),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '₹${_formatAmount(overview.totalPaid)}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF16A765),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -447,12 +481,15 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  '₹${_formatAmount(overview.totalOutstanding)}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFE53935),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '₹${_formatAmount(overview.totalOutstanding)}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFE53935),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -559,126 +596,216 @@ class _StudentFeesViewState extends State<StudentFeesView> {
       statusTextColor = const Color(0xFFF59E0B);
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE3ECF8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+    final amount = Text(
+      '₹${_formatAmount(installment.amount)}',
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: AppColors.primaryText,
       ),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Icon
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.description_outlined,
-              size: 24,
-              color: iconColor,
-            ),
-          ),
-          const SizedBox(width: 12),
+    );
+    final statusBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: statusBgColor,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: statusTextColor,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
 
-          // Center Content
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  installment.feeTitle,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryText,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    if (installment.dueDate.isNotEmpty) ...[
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        size: 12,
-                        color: AppColors.secondaryText,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        installment.dueDate,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.secondaryText,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    Icon(
-                      Icons.check_circle_outline,
-                      size: 12,
-                      color: AppColors.secondaryText,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Paid: ₹${_formatAmount(installment.amountPaid)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.secondaryText,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 520;
 
-          // Right Side: Amount & Status
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '₹${_formatAmount(installment.amount)}',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primaryText,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusBgColor,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  status,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: statusTextColor,
-                    letterSpacing: 0.3,
-                  ),
-                ),
+        return Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE3ECF8)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
-        ],
-      ),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment:
+                compact ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.description_outlined,
+                  size: 24,
+                  color: iconColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      installment.feeTitle,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    if (compact) ...[
+                      if (installment.dueDate.isNotEmpty) ...[
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today_outlined,
+                              size: 12,
+                              color: AppColors.secondaryText,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                installment.dueDate,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.secondaryText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 12,
+                            color: AppColors.secondaryText,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'Paid: ₹${_formatAmount(installment.amountPaid)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: amount,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          statusBadge,
+                        ],
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          if (installment.dueDate.isNotEmpty) ...[
+                            Icon(
+                              Icons.calendar_today_outlined,
+                              size: 12,
+                              color: AppColors.secondaryText,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                installment.dueDate,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.secondaryText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 12,
+                            color: AppColors.secondaryText,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'Paid: ₹${_formatAmount(installment.amountPaid)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 104,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: amount,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: statusBadge,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
