@@ -48,4 +48,4 @@ flutter run
 - **Super Admin Portal:** Multi-tenant school onboarding and subscription lifecycle.
 - **School Admin Dashboard:** Student & teacher management, 12-month fee matrix, class allocation, digital receipts.
 - **Teacher Workspace:** Quick attendance, homework publishing, grades, and timetables.
-- **Student & Parent App:** Real-time attendance, fee receipts, notices, and exam cards.
+- **Student & Parent App:** Real-time attendance, fee receipts, notices, and exam card.
