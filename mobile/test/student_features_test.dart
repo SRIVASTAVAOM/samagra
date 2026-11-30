@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mobile/core/network/dio_client.dart';
@@ -337,6 +338,122 @@ void main() {
       expect(find.text('₹10000'), findsOneWidget);
 
       bloc.close();
+    });
+
+    testWidgets('StudentFeesView remains usable at mobile widths', (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      repo.feeOverview = const FeeOverviewModel(
+        totalDues: 125000,
+        totalPaid: 25000,
+        totalOutstanding: 100000,
+        fees: [
+          FeeItemModel(
+            id: 'fee-1',
+            feeTitle: 'Annual tuition and learning materials - Term One',
+            dueDate: '2026-12-31',
+            amount: 125000,
+            amountPaid: 25000,
+            status: 'PENDING',
+          ),
+        ],
+      );
+      repo.receipts = const [
+        FeeReceiptModel(
+          id: 'receipt-1',
+          receiptNumber: 'SAMAGRA-RECEIPT-2026-000001',
+          amountPaid: 25000,
+          paymentMode: 'CASH',
+          paymentDate: '2026-10-10',
+        ),
+      ];
+
+      final bloc = StudentFeaturesBloc(repository: repo);
+      addTearDown(bloc.close);
+
+      for (final width in [320.0, 375.0, 430.0, 600.0, 720.0]) {
+        tester.view
+          ..physicalSize = Size(width, 800)
+          ..devicePixelRatio = 1;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BlocProvider<StudentFeaturesBloc>.value(
+              value: bloc,
+              child: const Scaffold(body: StudentFeesView()),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text('Fee Structure & Dues'), findsOneWidget);
+        expect(find.text('Fee Receipts'), findsOneWidget);
+        expect(find.text('Fee Installments & Heads'), findsOneWidget);
+        expect(find.text('Annual tuition and learning materials - Term One'),
+            findsOneWidget);
+        expect(find.text('PENDING'), findsOneWidget);
+        final structureLabel = tester.renderObject<RenderParagraph>(
+          find.text('Fee Structure & Dues'),
+        );
+        expect(
+          structureLabel.didExceedMaxLines,
+          isFalse,
+          reason: 'Fee Structure & Dues is clipped at $width logical pixels',
+        );
+        final structureButton = find.ancestor(
+          of: find.text('Fee Structure & Dues'),
+          matching: find.byType(GestureDetector),
+        ).first;
+        final receiptsButton = find.ancestor(
+          of: find.text('Fee Receipts'),
+          matching: find.byType(GestureDetector),
+        ).first;
+        final refreshButton = find.ancestor(
+          of: find.byIcon(Icons.refresh_rounded),
+          matching: find.byType(InkWell),
+        ).first;
+        expect(
+          tester.getSize(structureButton).height,
+          tester.getSize(receiptsButton).height,
+        );
+        expect(
+          tester.getSize(structureButton).height,
+          tester.getSize(refreshButton).height,
+        );
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Fee structure overflows at $width logical pixels',
+        );
+
+        await tester.tap(find.text('Fee Receipts'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          find.text('SAMAGRA-RECEIPT-2026-000001'),
+          findsOneWidget,
+        );
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Fee receipts overflow at $width logical pixels',
+        );
+
+        await tester.tap(find.byIcon(Icons.refresh_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Fee Structure & Dues'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets('SchoolContactView renders institutional contact details', (tester) async {
