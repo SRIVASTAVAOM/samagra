@@ -2,7 +2,7 @@ services:
   - type: web
     name: school-erp-backend
     runtime: node
-    region: oregon
+    region: singapore
     plan: free
     rootDir: backend
     buildCommand: npm install --include=dev && npm run build
@@ -33,4 +33,4 @@ databases:
     databaseName: school_erp_db
     user: school_admin
     plan: free
-    region: oregon
+    region: singapore
