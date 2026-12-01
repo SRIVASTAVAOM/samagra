@@ -40,6 +40,22 @@ const titleMap: Record<string, { title: string; subtitle: string }> = {
     title: 'Subject Master',
     subtitle: 'Manage curriculum subjects, class affiliations, and faculty allocations',
   },
+  '/fees': {
+    title: 'Fees',
+    subtitle: 'Collect fees and issue receipts',
+  },
+  '/fees/receipts': {
+    title: 'Fees',
+    subtitle: 'Receipts, cheques, online payments and refunds',
+  },
+  '/fees/reports': {
+    title: 'Fees',
+    subtitle: 'Collection, dues and defaulter reports',
+  },
+  '/fees/setup': {
+    title: 'Fees',
+    subtitle: 'Billing months, fee structure, concessions and transport',
+  },
   '/leaves/staff': {
     title: 'Teacher Leaves & Approvals',
     subtitle: 'Review teacher leave applications and approve or reject with remarks',

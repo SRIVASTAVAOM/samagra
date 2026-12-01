@@ -602,7 +602,10 @@ export class AdminRepository {
       ...staffBirthdaysRes.rows,
     ];
 
-    // Dynamic filters for Class & Section
+    // Dynamic filters for Class & Section (ids are interpolated below, so only well-formed UUIDs are accepted)
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (filterClassId && filterClassId !== 'ALL' && !UUID_RE.test(filterClassId)) filterClassId = undefined;
+    if (filterSectionId && filterSectionId !== 'ALL' && !UUID_RE.test(filterSectionId)) filterSectionId = undefined;
     const classFilterReceipts = filterClassId && filterClassId !== 'ALL'
       ? `AND fr.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')`
       : '';
@@ -669,9 +672,9 @@ export class AdminRepository {
          payment_mode,
          COALESCE(SUM(amount_paid), 0)::float AS total_amount,
          COUNT(*)::int AS count
-       FROM fee_receipts fr
+       FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1 
-         AND (fr.payment_date = $2 OR fr.created_at::date = $2::date)
+         AND fr.payment_date = $2::date
          ${classFilterReceipts}
          ${sectionFilterReceipts}
        GROUP BY payment_mode;`,
@@ -684,7 +687,7 @@ export class AdminRepository {
       `SELECT 
          COALESCE(SUM(amount), 0)::float AS total_created,
          COUNT(*)::int AS created_count
-       FROM student_fees sf
+       FROM v_fee_due_lines sf
        WHERE sf.school_id = $1 
          AND (sf.created_at::date = $2::date OR sf.due_date = $2::date)
          ${classFilterFees}
@@ -718,7 +721,7 @@ export class AdminRepository {
          payment_mode,
          COALESCE(SUM(amount_paid), 0)::float AS total_amount,
          COUNT(*)::int AS count
-       FROM fee_receipts fr
+       FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1 
          AND EXTRACT(MONTH FROM fr.payment_date) = $2
          AND EXTRACT(YEAR FROM fr.payment_date) = $3
@@ -734,7 +737,7 @@ export class AdminRepository {
       `SELECT 
          COALESCE(SUM(amount), 0)::float AS total_created,
          COUNT(*)::int AS created_count
-       FROM student_fees sf
+       FROM v_fee_due_lines sf
        WHERE sf.school_id = $1 
          AND (
            (EXTRACT(MONTH FROM sf.due_date) = $2 AND EXTRACT(YEAR FROM sf.due_date) = $3)
@@ -777,7 +780,7 @@ export class AdminRepository {
          COALESCE(SUM(GREATEST(0, sf.amount - sf.amount_paid)), 0)::float AS pending_amount,
          COUNT(DISTINCT CASE WHEN sf.status != 'PAID' THEN sf.student_id END)::int AS defaulters_count,
          COUNT(sf.id)::int AS total_heads
-       FROM student_fees sf
+       FROM v_fee_due_lines sf
        WHERE sf.school_id = $1
          ${classFilterFees}
          ${sectionFilterFees}
@@ -810,7 +813,7 @@ export class AdminRepository {
          EXTRACT(MONTH FROM fr.payment_date)::int AS pay_month,
          COALESCE(SUM(fr.amount_paid), 0)::float AS collected_amount,
          COUNT(fr.id)::int AS receipts_count
-       FROM fee_receipts fr
+       FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1
          ${classFilterReceipts}
          ${sectionFilterReceipts}
@@ -880,7 +883,7 @@ export class AdminRepository {
          payment_mode,
          COALESCE(SUM(amount_paid), 0)::float AS total_amount,
          COUNT(*)::int AS count
-       FROM fee_receipts fr
+       FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1
          ${classFilterReceipts}
          ${sectionFilterReceipts}
@@ -894,7 +897,7 @@ export class AdminRepository {
       `SELECT 
          COALESCE(SUM(amount), 0)::float AS total_fee,
          COALESCE(SUM(amount_paid), 0)::float AS paid_fee
-       FROM student_fees sf
+       FROM v_fee_due_lines sf
        WHERE sf.school_id = $1
          ${classFilterFees}
          ${sectionFilterFees};`,
@@ -957,7 +960,7 @@ export class AdminRepository {
            CONCAT('Fee collected for ', sp.first_name, ' ', sp.last_name, ' (₹', fr.amount_paid::int, ')') AS activity,
            'Admin' AS user,
            fr.created_at
-         FROM fee_receipts fr
+         FROM v_fee_receipt_list fr
          JOIN student_profiles sp ON fr.student_id = sp.id
          WHERE fr.school_id = $1
 
@@ -1734,7 +1737,7 @@ export class AdminRepository {
           student_id,
           SUM(amount) AS total_dues,
           SUM(amount_paid) AS total_paid
-        FROM student_fees
+        FROM v_fee_due_lines
         GROUP BY student_id
       ) fee ON fee.student_id = sp.id
       WHERE u.school_id = $1
@@ -4083,14 +4086,14 @@ export class AdminRepository {
         COALESCE(SUM(amount), 0)::int AS total_fees,
         COALESCE(SUM(amount_paid), 0)::int AS paid_fees,
         COALESCE(SUM(amount - amount_paid), 0)::int AS due_fees
-      FROM student_fees
+      FROM v_fee_due_lines
       WHERE student_id = $1;
     `;
     const { rows: feeRows } = await pool.query(feeQuery, [studentId]);
 
     const receiptsQuery = `
       SELECT receipt_number, amount_paid, payment_mode, payment_date
-      FROM fee_receipts
+      FROM v_fee_receipt_list
       WHERE student_id = $1
       ORDER BY payment_date DESC LIMIT 5;
     `;

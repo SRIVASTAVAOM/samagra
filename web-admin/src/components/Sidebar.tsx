@@ -20,11 +20,11 @@ import {
   Megaphone,
   Bell,
   MessageSquare,
-  Globe,
   FolderOpen,
   Building2,
   SlidersHorizontal,
-  ShieldCheck,
+  Wallet,
+  BarChart3,
 } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
@@ -34,26 +34,18 @@ type NavSection = { title: string; items: NavItem[]; };
 
 const superAdminSections: NavSection[] = [
   {
-    title: 'Platform HQ',
+    title: 'Platform',
     items: [
-      { name: 'SaaS Command Center', href: '/super-admin', icon: LayoutDashboard, badge: 'Live' },
-      { name: 'Schools Directory', href: '/super-admin', icon: Building2, badge: 'Tenants' },
-    ],
-  },
-  {
-    title: 'Governance & Rules',
-    items: [
-      { name: 'Brand & Modules Engine', href: '/super-admin', icon: SlidersHorizontal },
-      { name: 'Platform Audit & Logs', href: '/super-admin', icon: ShieldCheck, badge: 'Secured' },
+      { name: 'Schools', href: '/super-admin', icon: Building2 },
     ],
   },
 ];
 
 const navSections: NavSection[] = [
   {
-    title: 'Core ERP',
+    title: 'Overview',
     items: [
-      { name: 'Dashboard', href: '/dashboard',              icon: LayoutDashboard, badge: 'Live' },
+      { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     ],
   },
   {
@@ -62,7 +54,7 @@ const navSections: NavSection[] = [
       { name: 'Student Directory',       href: '/students',                  icon: Users         },
       { name: 'Subject Master',          href: '/subjects',                  icon: Library       },
       { name: 'Teacher Allocations',     href: '/academics/allocations',     icon: UserCog       },
-      { name: 'Class Timetable',         href: '/timetable',                 icon: CalendarDays, badge: 'Sync' },
+      { name: 'Class Timetable',         href: '/timetable',                 icon: CalendarDays  },
       { name: 'Report Cards',            href: '/reports/greensheet',        icon: FileSpreadsheet },
       { name: 'Student Attendance',      href: '/attendance/students',       icon: UserCheck     },
       { name: 'Homework & Assignments',  href: '/homework',                  icon: BookOpen      },
@@ -78,13 +70,16 @@ const navSections: NavSection[] = [
     ],
   },
   {
-    title: 'Finance & Accounts',
+    title: 'Fees',
     items: [
-      { name: 'Fee Counter & Accounts', href: '/fees', icon: Receipt },
+      { name: 'Fee Collection',      href: '/fees',          icon: Receipt       },
+      { name: 'Receipts & Cheques',  href: '/fees/receipts', icon: Wallet        },
+      { name: 'Fee Reports',         href: '/fees/reports',  icon: BarChart3     },
+      { name: 'Fee Setup',           href: '/fees/setup',    icon: SlidersHorizontal },
     ],
   },
   {
-    title: 'Communication & Alerts',
+    title: 'Communication',
     items: [
       { name: 'Notices & Circulars', href: '/notices',       icon: Megaphone    },
       { name: 'Push Notifications',  href: '/notifications', icon: Bell         },
@@ -93,6 +88,17 @@ const navSections: NavSection[] = [
     ],
   },
 ];
+
+/** The menu item for a path is the one with the longest matching href, so /fees/setup does not also light up /fees. */
+function activeHref(pathname: string, sections: NavSection[]): string | null {
+  let best: string | null = null;
+  for (const s of sections) for (const i of s.items) {
+    if (pathname === i.href || pathname.startsWith(i.href + '/')) {
+      if (!best || i.href.length > best.length) best = i.href;
+    }
+  }
+  return best;
+}
 
 type SidebarProps = { open?: boolean; onClose?: () => void; };
 
@@ -118,6 +124,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
     }
     return navSections;
   }, [isSuperAdmin]);
+  const currentHref = activeHref(pathname, sectionsToRender);
 
   return (
     <>
@@ -184,8 +191,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               </div>
 
               {section.items.map(item => {
-                const isActive = pathname === item.href
-                  || (item.href !== '/dashboard' && pathname.startsWith(item.href));
+                const isActive = item.href === currentHref;
                 const Icon = item.icon;
 
                 return (

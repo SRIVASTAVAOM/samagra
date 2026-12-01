@@ -12,7 +12,7 @@ import materialsRoutes from './modules/materials/materials.routes';
 import examsRoutes from './modules/exams/exams.routes';
 import testRbacRoutes from './modules/test_rbac/test_rbac.routes';
 import noticeRoutes from './modules/notices/notice.routes';
-import feeRoutes from './modules/fees/fee.routes';
+import feeRoutes, { feeWebhookRouter } from './modules/fees/fee.routes';
 import supportRoutes from './modules/support/support.routes';
 import scheduleRoutes from './modules/schedule/schedule.routes';
 import adminRoutes from './modules/admin/admin.routes';
@@ -25,6 +25,8 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(cors({ origin: '*' }));
+// Payment gateway webhook needs the raw body for signature checks, so it is mounted before the JSON parser
+app.use('/api/v1/fees', feeWebhookRouter);
 app.use(express.json({ limit: '10mb' }));
 
 // Health check endpoint

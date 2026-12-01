@@ -584,35 +584,8 @@ export async function runSeeds(): Promise<void> {
       WHERE NOT EXISTS (SELECT 1 FROM notices WHERE school_id = $1 AND title = 'Grade 10 Science Exhibition & Project Submission');
     `, [schoolId, classId]);
 
-    // 24. Seed Student Fees for Student 1
-    if (std1Res.rows.length > 0) {
-      const s1Id = std1Res.rows[0].id;
-      const feeRes = await client.query(`
-        INSERT INTO student_fees (school_id, student_id, academic_year_id, fee_title, due_date, amount, amount_paid, status)
-        SELECT $1, $2, $3, 'Quarter 1 Tuition & Laboratory Fee', '2026-04-15', 15000.00, 15000.00, 'PAID'
-        WHERE NOT EXISTS (SELECT 1 FROM student_fees WHERE student_id = $2 AND fee_title = 'Quarter 1 Tuition & Laboratory Fee')
-        RETURNING id;
-      `, [schoolId, s1Id, academicYearId]);
-
-      if (feeRes.rows.length > 0) {
-        await client.query(`
-          INSERT INTO fee_receipts (school_id, student_fee_id, student_id, receipt_number, payment_date, amount_paid, payment_mode, transaction_reference, remarks)
-          VALUES 
-            ($1, $2, $3, 'REC-2026-00412', '2026-04-10', 15000.00, 'BANK_TRANSFER', 'HDFC-TXN-882194', 'Paid in full for Quarter 1'),
-            ($1, $2, $3, 'REC-2026-00501', CURRENT_DATE, 18500.00, 'CASH', 'CASH-CNTR-01', 'Term 1 Tuition Fee via Cash Counter'),
-            ($1, $2, $3, 'REC-2026-00502', CURRENT_DATE, 24000.00, 'ONLINE', 'ICICI-NET-491022', 'Annual Lab & Library Fee via Netbanking'),
-            ($1, $2, $3, 'REC-2026-00503', CURRENT_DATE, 12500.00, 'ONLINE', 'UPI-GPAY-983104', 'Term 2 Installment via School Parent App'),
-            ($1, $2, $3, 'REC-2026-00504', CURRENT_DATE, 22000.00, 'CHEQUE', 'CHQ-778192 - SBI', 'Quarterly Composite Fee Cheque deposit')
-          ON CONFLICT (receipt_number) DO NOTHING;
-        `, [schoolId, feeRes.rows[0].id, s1Id]);
-      }
-
-      await client.query(`
-        INSERT INTO student_fees (school_id, student_id, academic_year_id, fee_title, due_date, amount, amount_paid, status)
-        SELECT $1, $2, $3, 'Quarter 2 Tuition Fee', '2026-07-15', 12500.00, 0.00, 'PENDING'
-        WHERE NOT EXISTS (SELECT 1 FROM student_fees WHERE student_id = $2 AND fee_title = 'Quarter 2 Tuition Fee');
-      `, [schoolId, s1Id, academicYearId]);
-    }
+    // 24. Fees: no demo fee records are seeded. Fee setup (billing months, fee heads,
+    //     structure) is done from the Fees screens and dues are generated from it.
 
     // 25. Seed Timetable Slots for Teacher 1
     if (teacherStaff.rows.length > 0 && mathSubjectId && sciSubjectId) {
