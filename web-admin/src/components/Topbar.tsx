@@ -13,8 +13,8 @@ const titleMap: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Institutional SaaS tenants, global licensing, and modular configuration',
   },
   '/dashboard': {
-    title: 'Command Center',
-    subtitle: 'Attendance, homework and fee collection at a glance',
+    title: 'Dashboard',
+    subtitle: 'Today at a glance – attendance, fees, homework and leaves',
   },
   '/timetable': {
     title: 'Master Timetable Builder',

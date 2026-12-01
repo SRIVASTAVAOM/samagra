@@ -53,7 +53,7 @@ const navSections: NavSection[] = [
   {
     title: 'Core ERP',
     items: [
-      { name: 'Command Center', href: '/dashboard',              icon: LayoutDashboard, badge: 'Live' },
+      { name: 'Dashboard', href: '/dashboard',              icon: LayoutDashboard, badge: 'Live' },
     ],
   },
   {
