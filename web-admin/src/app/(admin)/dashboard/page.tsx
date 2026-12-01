@@ -29,16 +29,14 @@ import {
   Megaphone,
   FileSpreadsheet,
   FolderOpen,
-  CalendarCheck2,
   Cake,
   School,
   Wallet,
-  ChevronRight,
+  TrendingUp,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
-import { DashboardSummaryResponse } from '@/lib/types';
-import { DonutChart, CHART_COLORS } from '@/components/dashboard/DashboardCharts';
+import { DashboardSummaryResponse, AcademicMonthFeeSummary } from '@/lib/types';
 
 // Local YYYY-MM-DD (toISOString would give yesterday in IST before 05:30).
 const todayISO = () => {
@@ -57,14 +55,17 @@ const sessionFor = (iso: string) => {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 };
 
-const longDate = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+// Skydash-style palette (light blue, dark blue, purple, coral) on a soft lavender page.
+const SKY = {
+  primary: '#4B49AC',
+  lightBlue: '#7DA0FA',
+  darkBlue: '#4747A1',
+  purple: '#7978E9',
+  coral: '#F3797E',
+  paleBlue: '#98BDFF',
+  text: '#1F1F1F',
+  muted: '#6C7383',
+  page: '#F5F7FF',
 };
 
 const MONTH_OPTIONS = [
@@ -75,34 +76,32 @@ const MONTH_OPTIONS = [
 ] as const;
 
 const QUICK_LINKS = [
-  { label: 'New Admission', href: '/students', icon: UserPlus, tone: 'bg-indigo-50 text-indigo-600' },
-  { label: 'Fee Counter', href: '/fees', icon: Receipt, tone: 'bg-emerald-50 text-emerald-600' },
-  { label: 'Student Attendance', href: '/attendance/students', icon: UserCheck, tone: 'bg-blue-50 text-blue-600' },
-  { label: 'Staff Attendance', href: '/attendance/staff', icon: ClipboardCheck, tone: 'bg-purple-50 text-purple-600' },
-  { label: 'Homework', href: '/homework', icon: BookOpen, tone: 'bg-amber-50 text-amber-600' },
-  { label: 'Timetable', href: '/timetable', icon: CalendarDays, tone: 'bg-blue-50 text-blue-600' },
-  { label: 'Notices', href: '/notices', icon: Megaphone, tone: 'bg-rose-50 text-rose-600' },
-  { label: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, tone: 'bg-emerald-50 text-emerald-600' },
-  { label: 'Study Material', href: '/academics/study-material', icon: FolderOpen, tone: 'bg-amber-50 text-amber-600' },
-  { label: 'Fee Reports', href: '/reports/daily-transactions', icon: Wallet, tone: 'bg-indigo-50 text-indigo-600' },
+  { label: 'New Admission', href: '/students', icon: UserPlus, color: SKY.lightBlue },
+  { label: 'Fee Counter', href: '/fees', icon: Receipt, color: SKY.darkBlue },
+  { label: 'Student Attendance', href: '/attendance/students', icon: UserCheck, color: SKY.purple },
+  { label: 'Staff Attendance', href: '/attendance/staff', icon: ClipboardCheck, color: SKY.coral },
+  { label: 'Homework', href: '/homework', icon: BookOpen, color: '#57B657' },
+  { label: 'Timetable', href: '/timetable', icon: CalendarDays, color: SKY.lightBlue },
+  { label: 'Notices', href: '/notices', icon: Megaphone, color: '#FFC100' },
+  { label: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, color: SKY.purple },
+  { label: 'Study Material', href: '/academics/study-material', icon: FolderOpen, color: SKY.coral },
+  { label: 'Fee Reports', href: '/reports/daily-transactions', icon: Wallet, color: SKY.darkBlue },
 ];
 
-const selectCls =
-  'w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg hover:border-slate-300 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/15 font-medium text-slate-800 cursor-pointer transition';
+const inputCls =
+  'w-full text-xs px-3 py-2 bg-white border border-[#E3E6F5] rounded-lg hover:border-[#C9CCF0] focus:outline-none focus:border-[#7978E9] focus:ring-4 focus:ring-[#7978E9]/15 font-medium text-[#1F1F1F] cursor-pointer transition';
 
-function Panel({
+function Card({
   title,
   subtitle,
-  icon: Icon,
   action,
   children,
   className = '',
-  bodyClassName = 'p-4 sm:p-5',
+  bodyClassName = 'px-5 pb-5',
   id,
 }: {
-  title: string;
-  subtitle?: string;
-  icon: React.ElementType;
+  title?: string;
+  subtitle?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -110,18 +109,16 @@ function Panel({
   id?: string;
 }) {
   return (
-    <section id={id} className={`bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden ${className}`}>
-      <header className="px-4 sm:px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-1 h-6 rounded-full bg-purple-500 shrink-0" />
-          <Icon className="w-4 h-4 text-indigo-600 shrink-0" />
+    <section id={id} className={`bg-white rounded-[20px] shadow-[0_4px_24px_rgba(75,73,172,0.06)] overflow-hidden ${className}`}>
+      {title && (
+        <header className="px-5 pt-5 pb-3 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="font-semibold text-slate-900 text-sm tracking-tight truncate">{title}</h3>
-            {subtitle && <p className="text-[11px] text-slate-500 truncate">{subtitle}</p>}
+            <h3 className="font-semibold text-[15px] text-[#1F1F1F] truncate">{title}</h3>
+            {subtitle && <p className="text-xs text-[#6C7383] mt-0.5">{subtitle}</p>}
           </div>
-        </div>
-        {action}
-      </header>
+          {action}
+        </header>
+      )}
       <div className={bodyClassName}>{children}</div>
     </section>
   );
@@ -132,7 +129,7 @@ function LinkBtn({ onClick, children }: { onClick: () => void; children: React.R
     <button
       type="button"
       onClick={onClick}
-      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 px-2 py-1 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+      className="text-xs font-semibold text-[#4B49AC] hover:bg-[#4B49AC]/10 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
     >
       {children}
       <ArrowRight className="w-3.5 h-3.5" />
@@ -140,39 +137,142 @@ function LinkBtn({ onClick, children }: { onClick: () => void; children: React.R
   );
 }
 
-function StatTile({
+function ColorStat({
   label,
   value,
   sub,
+  color,
   icon: Icon,
-  accent,
   onClick,
 }: {
   label: string;
   value: React.ReactNode;
-  sub?: React.ReactNode;
+  sub: React.ReactNode;
+  color: string;
   icon: React.ElementType;
-  accent: string; // tailwind classes for the icon chip and left border
   onClick?: () => void;
 }) {
-  const Comp = onClick ? 'button' : 'div';
   return (
-    <Comp
-      type={onClick ? 'button' : undefined}
+    <button
+      type="button"
       onClick={onClick}
-      className={`text-left bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex items-start gap-3 ${
-        onClick ? 'hover:border-indigo-300 hover:shadow-md transition cursor-pointer' : ''
-      }`}
+      style={{ background: color }}
+      className="relative overflow-hidden text-left text-white rounded-[20px] p-4 sm:p-5 min-h-[128px] flex flex-col justify-between hover:brightness-105 hover:-translate-y-0.5 transition cursor-pointer shadow-[0_6px_18px_rgba(75,73,172,0.18)]"
     >
-      <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${accent}`}>
-        <Icon className="w-5 h-5" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
-        <span className="block text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">{value}</span>
-        {sub && <span className="block text-[11px] text-slate-500 mt-0.5">{sub}</span>}
-      </span>
-    </Comp>
+      <Icon className="absolute -right-3 -bottom-3 w-20 h-20 text-white/15" />
+      <span className="text-sm font-medium text-white/90">{label}</span>
+      <span className="text-xl sm:text-[28px] font-bold leading-none tabular-nums my-2 break-all">{value}</span>
+      <span className="text-xs text-white/85">{sub}</span>
+    </button>
+  );
+}
+
+/** Simple illustrated school scene for the welcome card (original artwork). */
+function SchoolScene() {
+  return (
+    <svg viewBox="0 0 400 200" className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMax slice" aria-hidden>
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7DA0FA" />
+          <stop offset="1" stopColor="#C9D8FF" />
+        </linearGradient>
+      </defs>
+      <rect width="400" height="200" fill="url(#sky)" />
+      <circle cx="40" cy="52" r="20" fill="#FFD66B" />
+      <g fill="#ffffff" opacity="0.9">
+        <ellipse cx="110" cy="44" rx="26" ry="9" />
+        <ellipse cx="130" cy="38" rx="18" ry="10" />
+        <ellipse cx="250" cy="28" rx="22" ry="7" />
+        <ellipse cx="266" cy="23" rx="14" ry="8" />
+      </g>
+      <path d="M0 165 Q100 140 200 160 T400 150 V200 H0Z" fill="#8FD18F" />
+      <path d="M0 180 Q120 165 240 178 T400 172 V200 H0Z" fill="#57B657" />
+      {/* building */}
+      <rect x="140" y="88" width="130" height="78" fill="#FFF6EC" />
+      <polygon points="132,90 205,55 278,90" fill="#F3797E" />
+      <rect x="196" y="35" width="2" height="24" fill="#4B49AC" />
+      <polygon points="198,35 216,40 198,45" fill="#FFC100" />
+      <rect x="190" y="126" width="30" height="40" rx="2" fill="#4B49AC" />
+      <g fill="#7978E9">
+        <rect x="152" y="100" width="20" height="16" rx="2" />
+        <rect x="238" y="100" width="20" height="16" rx="2" />
+        <rect x="152" y="130" width="20" height="16" rx="2" />
+        <rect x="238" y="130" width="20" height="16" rx="2" />
+      </g>
+      <circle cx="205" cy="80" r="8" fill="#ffffff" stroke="#4B49AC" strokeWidth="2" />
+      {/* trees */}
+      <rect x="92" y="140" width="5" height="28" fill="#8B5E3C" />
+      <circle cx="94" cy="132" r="17" fill="#3E9E3E" />
+      <rect x="312" y="138" width="5" height="30" fill="#8B5E3C" />
+      <circle cx="314" cy="128" r="19" fill="#3E9E3E" />
+    </svg>
+  );
+}
+
+/** Skydash "Sales report" style grouped bars: collected vs pending per month. */
+function FeeBarChart({ months }: { months: AcademicMonthFeeSummary[] }) {
+  const max = Math.max(1, ...months.map((m) => Math.max(m.collected_amount, m.pending_amount)));
+  return (
+    <div className="flex items-end gap-1.5 sm:gap-3 h-48 pt-2">
+      {months.map((m) => (
+        <div
+          key={m.month_key}
+          className="flex-1 flex flex-col items-center gap-1 min-w-0 h-full"
+          title={`${m.month_name} ${m.year}\nCollected: ${inr(m.collected_amount)}\nPending: ${inr(m.pending_amount)}\nScheduled: ${inr(m.scheduled_amount)}${m.defaulters_count ? `\n${m.defaulters_count} students pending` : ''}`}
+        >
+          <div className="flex-1 w-full flex items-end justify-center gap-0.5 sm:gap-1">
+            <div
+              className="w-1/2 max-w-3 rounded-t-md transition-all duration-500"
+              style={{ height: `${(m.collected_amount / max) * 100}%`, background: SKY.primary, minHeight: m.collected_amount ? 3 : 0 }}
+            />
+            <div
+              className="w-1/2 max-w-3 rounded-t-md transition-all duration-500"
+              style={{ height: `${(m.pending_amount / max) * 100}%`, background: SKY.paleBlue, minHeight: m.pending_amount ? 3 : 0 }}
+            />
+          </div>
+          <span className="text-[10px] text-[#6C7383] font-medium">{m.month_name.slice(0, 3)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Ring chart for the dark "detailed report" card. */
+function Ring({ slices, center, label }: { slices: { value: number; color: string }[]; center: string; label: string }) {
+  const total = slices.reduce((a, s) => a + s.value, 0);
+  const R = 60;
+  const C = 2 * Math.PI * R;
+  let off = 0;
+  return (
+    <svg viewBox="0 0 160 160" className="w-40 h-40" role="img" aria-label={`${label}: ${center}`}>
+      <circle cx="80" cy="80" r={R} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="16" />
+      {total > 0 &&
+        slices.map((s, i) => {
+          const len = (s.value / total) * C;
+          const el = (
+            <circle
+              key={i}
+              cx="80"
+              cy="80"
+              r={R}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="16"
+              strokeDasharray={`${len} ${C - len}`}
+              strokeDashoffset={-off}
+              transform="rotate(-90 80 80)"
+            />
+          );
+          off += len;
+          return el;
+        })}
+      <text x="80" y="80" textAnchor="middle" fontSize="20" fontWeight="700" fill="currentColor">
+        {center}
+      </text>
+      <text x="80" y="98" textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.75">
+        {label}
+      </text>
+    </svg>
   );
 }
 
@@ -463,509 +563,500 @@ export default function DashboardPage() {
 
   const dash = (v: React.ReactNode) => (loading && !data ? '…' : v);
 
+  const modeRows = [
+    { k: 'cash' as const, l: 'Cash', icon: Banknote, color: '#FFC100', mode: 'CASH' },
+    { k: 'online' as const, l: 'Online / Bank', icon: CreditCard, color: SKY.paleBlue, mode: 'ONLINE' },
+    { k: 'cheque' as const, l: 'Cheque / DD', icon: Landmark, color: SKY.coral, mode: 'CHEQUES' },
+    { k: 'upi' as const, l: 'UPI / App', icon: Smartphone, color: '#57B657', mode: 'APP_PAYMENTS' },
+  ];
+  const modesTotal = modeRows.reduce((a, m) => a + (activeModes[m.k]?.amount || 0), 0);
+  const pendingSections = attendance.totalSections - attendance.markedSections;
+
   return (
-    <div className="space-y-5">
-      {/* ================= WELCOME HEADER ================= */}
-      <div className="relative overflow-hidden rounded-xl bg-indigo-600 text-white shadow-sm">
-        <div className="absolute inset-y-0 right-0 w-1/2 bg-linear-to-l from-purple-500/25 to-transparent pointer-events-none" />
-        <div className="relative px-5 py-5 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <span className="w-12 h-12 rounded-xl bg-white/10 ring-1 ring-white/20 flex items-center justify-center shrink-0">
-              <School className="w-6 h-6" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-indigo-200">School Dashboard</p>
-              <h2 className="text-lg sm:text-xl font-bold leading-tight truncate">{branding?.name || 'Your School'}</h2>
-              <p className="text-xs text-indigo-100 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="flex items-center gap-1">
-                  <CalendarDays className="w-3.5 h-3.5" /> {longDate(viewDate)}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/10 ring-1 ring-white/20 font-semibold">
-                  Session {sessionFor(viewDate)}
-                </span>
-                {!isToday && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 font-semibold">
-                    Viewing past date
-                  </span>
+    <div className="space-y-6 text-[#1F1F1F]">
+      {/* ================= WELCOME ================= */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold">Welcome, {branding?.name || 'Admin'}</h2>
+          <p className="text-sm text-[#6C7383] mt-1">
+            {loading && !data ? (
+              'Loading today’s summary…'
+            ) : pendingSections > 0 ? (
+              <>
+                Attendance is still pending in{' '}
+                <button
+                  type="button"
+                  onClick={() => router.push('/attendance/students')}
+                  className="font-semibold text-[#4B49AC] hover:underline cursor-pointer"
+                >
+                  {pendingSections} section{pendingSections === 1 ? '' : 's'}
+                </button>
+                {(data?.kpis?.pending_leaves_count ?? 0) > 0 && (
+                  <> and <span className="font-semibold text-[#4B49AC]">{data?.kpis?.pending_leaves_count} leave requests</span> need approval</>
                 )}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor="dash-date">Date</label>
-            <input
-              id="dash-date"
-              type="date"
-              value={selectedDate}
-              max={todayISO()}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                if (e.target.value) fetchSummary(e.target.value);
-              }}
-              className="text-xs px-3 py-2 rounded-lg bg-white text-slate-800 font-medium border-0 focus:outline-none focus:ring-4 focus:ring-white/30 cursor-pointer"
-            />
-            {!isToday && (
-              <button
-                type="button"
-                onClick={() => fetchSummary(todayISO())}
-                className="text-xs px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 ring-1 ring-white/25 font-semibold transition cursor-pointer"
-              >
-                Today
-              </button>
+                .
+              </>
+            ) : (
+              <>All sections have marked attendance. Everything is on track!</>
             )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+                    <label className="sr-only" htmlFor="dash-date">Date</label>
+          <input
+            id="dash-date"
+            type="date"
+            value={selectedDate}
+            max={todayISO()}
+            onChange={(e) => {
+              setSelectedDate(e.target.value);
+              if (e.target.value) fetchSummary(e.target.value);
+            }}
+            className="text-xs px-3 py-2 rounded-lg bg-white text-[#1F1F1F] font-medium border-0 shadow-[0_2px_10px_rgba(75,73,172,0.08)] focus:outline-none focus:ring-4 focus:ring-[#7978E9]/20 cursor-pointer"
+          />
+          {!isToday && (
             <button
               type="button"
-              onClick={() => fetchSummary()}
-              disabled={loading}
-              title="Refresh"
-              aria-label="Refresh dashboard"
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 ring-1 ring-white/25 transition disabled:opacity-60 cursor-pointer"
+              onClick={() => fetchSummary(todayISO())}
+              className="text-xs px-3 py-2 rounded-lg bg-[#4B49AC] text-white font-semibold hover:bg-[#3f3d99] transition cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Today
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => fetchSummary()}
+            disabled={loading}
+            aria-label="Refresh dashboard"
+            title="Refresh"
+            className="p-2 rounded-lg bg-white text-[#4B49AC] shadow-[0_2px_10px_rgba(75,73,172,0.08)] hover:bg-[#4B49AC] hover:text-white transition disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
       {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-center justify-between gap-3 text-rose-800 text-xs">
+        <div className="p-3 bg-[#F3797E]/10 rounded-xl flex items-center justify-between gap-3 text-[#b8434a] text-xs">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
             {error}
           </span>
-          <button onClick={() => fetchSummary()} className="underline font-semibold hover:text-rose-950 cursor-pointer">
+          <button onClick={() => fetchSummary()} className="underline font-semibold cursor-pointer">
             Retry
           </button>
         </div>
       )}
 
-      {/* ================= KPI STRIP ================= */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <StatTile
-          label="Students"
-          icon={Users}
-          accent="bg-indigo-50 text-indigo-600"
-          value={dash(attendance.total.toLocaleString('en-IN'))}
-          sub={`${attendance.totalSections} sections`}
-          onClick={() => router.push('/students')}
-        />
-        <StatTile
-          label={`Attendance ${isToday ? 'today' : ''}`}
-          icon={UserCheck}
-          accent="bg-emerald-50 text-emerald-600"
-          value={dash(`${attendance.pct}%`)}
-          sub={`${attendance.present} present · ${attendance.absent} absent`}
-          onClick={() => openAttendanceModal('PRESENT')}
-        />
-        <StatTile
-          label="Staff present"
-          icon={GraduationCap}
-          accent="bg-blue-50 text-blue-600"
-          value={dash(`${staff.present}/${staff.total}`)}
-          sub={`${staff.absent} absent`}
-          onClick={handleInspectTeacherDirect}
-        />
-        <StatTile
-          label={`Fee ${isToday ? 'today' : 'on date'}`}
-          icon={IndianRupee}
-          accent="bg-emerald-50 text-emerald-600"
-          value={dash(inr(daily.total))}
-          sub={`${daily.count} receipt${daily.count === 1 ? '' : 's'}`}
-          onClick={() => router.push('/reports/daily-transactions')}
-        />
-        <StatTile
-          label="Pending dues"
-          icon={AlertCircle}
-          accent="bg-rose-50 text-rose-600"
-          value={dash(inr(fee.due))}
-          sub={`${fee.paidPct}% of ${inr(fee.total)} collected`}
-          onClick={() => router.push('/fees')}
-        />
-        <StatTile
-          label="Leave requests"
-          icon={CalendarCheck2}
-          accent="bg-amber-50 text-amber-600"
-          value={dash(data?.kpis?.pending_leaves_count ?? pendingLeaves.length)}
-          sub="awaiting approval"
-          onClick={() => router.push('/leaves/staff')}
-        />
+      {/* ================= HERO + COLOUR STATS ================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="relative overflow-hidden rounded-[20px] min-h-[260px] shadow-[0_4px_24px_rgba(75,73,172,0.10)]">
+          <SchoolScene />
+          <div className="absolute top-5 right-5 text-right text-white drop-shadow-sm">
+            <p className="text-3xl font-bold leading-none flex items-center justify-end gap-2">
+              <School className="w-6 h-6" />
+              {sessionFor(viewDate)}
+            </p>
+            <p className="text-sm font-medium mt-1">Academic session</p>
+          </div>
+          <div className="absolute left-5 bottom-5 right-5 flex flex-wrap gap-2">
+            {[
+              ['Students', attendance.total],
+              ['Staff', staff.total],
+              ['Sections', attendance.totalSections],
+            ].map(([l, v]) => (
+              <span key={l as string} className="px-3 py-1.5 rounded-xl bg-white/90 backdrop-blur text-xs font-semibold text-[#4B49AC] shadow-sm">
+                {l}: <span className="tabular-nums">{dash(Number(v).toLocaleString('en-IN'))}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:gap-6">
+          <ColorStat
+            label={`Attendance ${isToday ? 'today' : 'on date'}`}
+            value={dash(`${attendance.pct}%`)}
+            sub={`${attendance.present} present · ${attendance.absent} absent`}
+            color={SKY.lightBlue}
+            icon={UserCheck}
+            onClick={() => openAttendanceModal('PRESENT')}
+          />
+          <ColorStat
+            label={`Fee collected ${isToday ? 'today' : 'on date'}`}
+            value={dash(inr(daily.total))}
+            sub={`${daily.count} receipt${daily.count === 1 ? '' : 's'}`}
+            color={SKY.darkBlue}
+            icon={IndianRupee}
+            onClick={() => router.push('/reports/daily-transactions')}
+          />
+          <ColorStat
+            label="Staff present"
+            value={dash(`${staff.present}/${staff.total}`)}
+            sub={`${staff.absent} absent today`}
+            color={SKY.purple}
+            icon={GraduationCap}
+            onClick={handleInspectTeacherDirect}
+          />
+          <ColorStat
+            label="Pending dues"
+            value={dash(inr(fee.due))}
+            sub={`${100 - Math.min(100, fee.paidPct)}% of total fee`}
+            color={SKY.coral}
+            icon={AlertCircle}
+            onClick={() => router.push('/fees')}
+          />
+        </div>
       </div>
 
+      {/* ================= ATTENDANCE DETAILS + FEE REPORT ================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card
+          title="Attendance details"
+          subtitle={`${attendance.markedSections} of ${attendance.totalSections} sections marked · ${dayLabel}`}
+          action={<LinkBtn onClick={() => router.push('/attendance/students')}>Mark attendance</LinkBtn>}
+        >
+          <div className="grid grid-cols-3 gap-3 mb-5">
+            {[
+              { l: 'Present', v: attendance.present, c: '#57B657', tab: 'PRESENT' as const },
+              { l: 'Absent', v: attendance.absent, c: SKY.coral, tab: 'ABSENT' as const },
+              { l: 'Not marked', v: attendance.notMarked, c: SKY.muted, tab: null },
+            ].map((x) => (
+              <button
+                key={x.l}
+                type="button"
+                disabled={!x.tab}
+                onClick={() => x.tab && openAttendanceModal(x.tab)}
+                className="text-left rounded-xl p-3 bg-[#F5F7FF] enabled:hover:bg-[#ECEFFF] enabled:cursor-pointer transition"
+              >
+                <span className="block text-xs text-[#6C7383]">{x.l}</span>
+                <span className="block text-2xl font-bold tabular-nums mt-1" style={{ color: x.c }}>
+                  {dash(x.v.toLocaleString('en-IN'))}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="space-y-3.5">
+            {[
+              { l: 'Students present', v: attendance.pct, c: '#57B657' },
+              {
+                l: 'Sections marked',
+                v: attendance.totalSections ? Math.round((attendance.markedSections / attendance.totalSections) * 100) : 0,
+                c: SKY.lightBlue,
+              },
+              {
+                l: 'Homework given',
+                v: attendance.totalSections ? Math.round((homeworkGiven / attendance.totalSections) * 100) : 0,
+                c: SKY.purple,
+              },
+              { l: 'Staff present', v: staff.total ? Math.round((staff.present / staff.total) * 100) : 0, c: SKY.darkBlue },
+            ].map((b) => (
+              <div key={b.l}>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-[#6C7383] font-medium">{b.l}</span>
+                  <span className="font-semibold tabular-nums">{b.v}%</span>
+                </div>
+                <div className="h-2 bg-[#F0F1FA] rounded-full overflow-hidden">
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${b.v}%`, background: b.c }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card
+          title="Fee report"
+          subtitle={`Session ${sessionFor(viewDate)} · month-wise collected vs pending`}
+          action={<LinkBtn onClick={() => router.push('/fees')}>Fee counter</LinkBtn>}
+        >
+          <div className="flex flex-wrap items-end gap-x-8 gap-y-2 mb-2">
+            <div>
+              <p className="text-xs text-[#6C7383]">Total collected</p>
+              <p className="text-2xl font-bold tabular-nums">{dash(inr(fee.paid))}</p>
+            </div>
+            <div>
+              <p className="text-xs text-[#6C7383]">Total fee</p>
+              <p className="text-lg font-semibold tabular-nums text-[#6C7383]">{dash(inr(fee.total))}</p>
+            </div>
+            <div className="ml-auto flex items-center gap-4 text-xs text-[#6C7383]">
+              <span className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded" style={{ background: SKY.primary }} /> Collected
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded" style={{ background: SKY.paleBlue }} /> Pending
+              </span>
+            </div>
+          </div>
+          {monthlyMatrix.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-xs text-[#6C7383] bg-[#F5F7FF] rounded-xl">
+              {loading ? 'Loading…' : 'No fee schedule found for this session'}
+            </div>
+          ) : (
+            <FeeBarChart months={monthlyMatrix} />
+          )}
+        </Card>
+      </div>
+
+      {/* ================= DETAILED FEE REPORT (dark card) ================= */}
+      <section className="rounded-[20px] text-white p-5 sm:p-6 shadow-[0_8px_30px_rgba(75,73,172,0.30)]" style={{ background: SKY.primary }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div>
+            <h3 className="text-lg font-semibold">Detailed fee collection</h3>
+            <p className="text-xs text-white/70">Payment-mode wise collection · filter by class, section and month</p>
+          </div>
+          <div className="inline-flex p-1 bg-white/10 rounded-xl text-xs">
+            {(
+              [
+                ['TODAY', dayLabel],
+                ['MONTHLY', monthly.label],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setActiveFeeView(k)}
+                className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition cursor-pointer ${
+                  activeFeeView === k ? 'bg-white text-[#4B49AC]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-3 space-y-4">
+            <div>
+              <p className="text-xs text-white/70">{activeFeeView === 'TODAY' ? `Collected ${dayLabel === 'Today' ? 'today' : `on ${dayLabel}`}` : `Collected in ${monthly.label}`}</p>
+              <p className="text-3xl font-bold tabular-nums">
+                {dash(inr(activeFeeView === 'TODAY' ? daily.total : monthly.total))}
+              </p>
+              <p className="text-xs text-white/70 mt-1">
+                {activeFeeView === 'TODAY' ? daily.count : monthly.count} receipts
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { v: selectedClass, set: (x: string) => { setSelectedClass(x); setSelectedSection('ALL'); }, opts: [['ALL', 'All classes'], ...distinctClasses.map((c) => [c.id, c.name])], label: 'Class' },
+                { v: selectedSection, set: setSelectedSection, opts: [['ALL', 'All sections'], ...sectionsFor(selectedClass).map((s) => [s.id, s.name])], label: 'Section' },
+                { v: selectedMonth, set: setSelectedMonth, opts: MONTH_OPTIONS.map(([a, b]) => [a, b]), label: 'Month' },
+              ].map((f) => (
+                <select
+                  key={f.label}
+                  aria-label={f.label}
+                  value={f.v}
+                  onChange={(e) => f.set(e.target.value)}
+                  className="w-full text-xs px-2.5 py-2 rounded-lg bg-white/10 border border-white/20 text-white font-medium focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer [&>option]:text-[#1F1F1F]"
+                >
+                  {f.opts.map(([val, lab]) => (
+                    <option key={val} value={val}>{lab}</option>
+                  ))}
+                </select>
+              ))}
+              <button
+                type="button"
+                onClick={() => fetchSummary(selectedDate)}
+                disabled={loading}
+                className="py-2 rounded-lg bg-white text-[#4B49AC] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-white/90 disabled:opacity-60 transition cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" /> Apply
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-3">
+            {modeRows.map((m) => {
+              const amt = activeModes[m.k]?.amount || 0;
+              const pct = modesTotal ? Math.round((amt / modesTotal) * 100) : 0;
+              return (
+                <button
+                  key={m.k}
+                  type="button"
+                  onClick={() => router.push(`/reports/daily-transactions?mode=${m.mode}`)}
+                  className="w-full grid grid-cols-12 items-center gap-3 text-left group cursor-pointer"
+                >
+                  <span className="col-span-4 flex items-center gap-2 text-sm font-medium">
+                    <m.icon className="w-4 h-4 opacity-80" /> {m.l}
+                  </span>
+                  <span className="col-span-5 h-2 bg-white/15 rounded-full overflow-hidden">
+                    <span className="block h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: m.color }} />
+                  </span>
+                  <span className="col-span-3 text-right text-sm font-semibold tabular-nums group-hover:underline">
+                    {dash(inr(amt))}
+                    <span className="block text-[10px] font-normal text-white/60">{activeModes[m.k]?.count || 0} payments</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lg:col-span-3 flex flex-col items-center">
+            <Ring
+              slices={[
+                { value: fee.paid, color: '#ffffff' },
+                { value: fee.due, color: SKY.coral },
+              ]}
+              center={`${fee.paidPct}%`}
+              label="fee collected"
+            />
+            <div className="flex gap-4 text-xs mt-2 text-white/80">
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-white" /> Paid</span>
+              <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: SKY.coral }} /> Due {dash(inr(fee.due))}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* ================= QUICK LINKS ================= */}
-      <Panel title="Quick links" icon={ChevronRight} bodyClassName="p-3 sm:p-4">
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      <Card title="Quick links" bodyClassName="px-5 pb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {QUICK_LINKS.map((q) => (
             <button
               key={q.label}
               type="button"
               onClick={() => router.push(q.href)}
-              className="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/40 transition text-left cursor-pointer group"
+              className="flex items-center gap-3 p-3 rounded-xl bg-[#F5F7FF] hover:bg-white hover:shadow-[0_4px_16px_rgba(75,73,172,0.12)] transition text-left cursor-pointer group"
             >
-              <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${q.tone}`}>
+              <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white" style={{ background: q.color }}>
                 <q.icon className="w-4 h-4" />
               </span>
-              <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-700 leading-tight">{q.label}</span>
+              <span className="text-xs font-semibold text-[#1F1F1F] group-hover:text-[#4B49AC] leading-tight">{q.label}</span>
             </button>
           ))}
         </div>
-      </Panel>
-
-      {/* ================= ATTENDANCE + FEES ================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Panel
-          className="xl:col-span-5"
-          title={`Student attendance – ${dayLabel}`}
-          subtitle={`${attendance.markedSections} of ${attendance.totalSections} sections marked`}
-          icon={UserCheck}
-          action={<LinkBtn onClick={() => router.push('/attendance/students')}>Mark</LinkBtn>}
-        >
-          <div className="flex flex-col sm:flex-row items-center gap-5">
-            <div className="w-48 shrink-0">
-              <DonutChart
-                slices={[
-                  { label: 'Present', value: attendance.present, color: CHART_COLORS.present },
-                  { label: 'Absent', value: attendance.absent, color: CHART_COLORS.absent },
-                  { label: 'Not marked', value: attendance.notMarked, color: CHART_COLORS.notMarked },
-                ]}
-                centerValue={`${attendance.pct}%`}
-                centerLabel="present"
-              />
-            </div>
-            <div className="w-full space-y-2">
-              {[
-                { label: 'Present', value: attendance.present, dot: 'bg-emerald-500', tab: 'PRESENT' as const },
-                { label: 'Absent', value: attendance.absent, dot: 'bg-rose-300', tab: 'ABSENT' as const },
-                { label: 'Not marked', value: attendance.notMarked, dot: 'bg-slate-300', tab: null },
-              ].map((r) => (
-                <button
-                  key={r.label}
-                  type="button"
-                  disabled={!r.tab}
-                  onClick={() => r.tab && openAttendanceModal(r.tab)}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 text-xs enabled:hover:border-indigo-300 enabled:hover:bg-indigo-50/40 enabled:cursor-pointer transition"
-                >
-                  <span className="flex items-center gap-2 font-medium text-slate-700">
-                    <span className={`w-2.5 h-2.5 rounded-full ${r.dot}`} />
-                    {r.label}
-                  </span>
-                  <span className="font-bold text-slate-900 tabular-nums">{dash(r.value.toLocaleString('en-IN'))}</span>
-                </button>
-              ))}
-              <div className="pt-1">
-                <div className="flex justify-between text-[11px] text-slate-500 mb-1">
-                  <span>Sections marked</span>
-                  <span className="font-semibold text-slate-700">
-                    {attendance.markedSections}/{attendance.totalSections}
-                  </span>
-                </div>
-                <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                    style={{
-                      width: `${attendance.totalSections ? (attendance.markedSections / attendance.totalSections) * 100 : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </Panel>
-
-        <Panel
-          className="xl:col-span-7"
-          title="Fee collection"
-          subtitle={`Session ${sessionFor(viewDate)} · ${fee.paidPct}% collected`}
-          icon={Wallet}
-          action={
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-[11px]">
-              {(
-                [
-                  ['TODAY', dayLabel],
-                  ['MONTHLY', monthly.label.split(' ')[0]],
-                  ['MATRIX', 'Month-wise'],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setActiveFeeView(k)}
-                  className={`px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition cursor-pointer ${
-                    activeFeeView === k ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          }
-        >
-          {/* Filters */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-            <select
-              aria-label="Class"
-              value={selectedClass}
-              onChange={(e) => {
-                setSelectedClass(e.target.value);
-                setSelectedSection('ALL');
-              }}
-              className={selectCls}
-            >
-              <option value="ALL">All classes</option>
-              {distinctClasses.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <select aria-label="Section" value={selectedSection} onChange={(e) => setSelectedSection(e.target.value)} className={selectCls}>
-              <option value="ALL">All sections</option>
-              {sectionsFor(selectedClass).map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-            <select aria-label="Month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} className={selectCls}>
-              {MONTH_OPTIONS.map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => fetchSummary(selectedDate)}
-              disabled={loading}
-              className="py-2 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" /> Apply
-            </button>
-          </div>
-
-          {/* Summary row */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-            {[
-              { l: dayLabel, v: daily.total, c: 'text-emerald-700' },
-              { l: monthly.label, v: monthly.total, c: 'text-blue-700' },
-              { l: 'Total collected', v: fee.paid, c: 'text-slate-900' },
-              { l: 'Pending dues', v: fee.due, c: 'text-rose-700' },
-            ].map((x) => (
-              <div key={x.l} className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">{x.l}</p>
-                <p className={`text-base font-bold tabular-nums ${x.c}`}>{dash(inr(x.v))}</p>
-              </div>
-            ))}
-          </div>
-
-          {activeFeeView === 'MATRIX' ? (
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="text-left py-2 px-3">Month</th>
-                    <th className="text-right py-2 px-3">Scheduled</th>
-                    <th className="text-right py-2 px-3">Collected</th>
-                    <th className="text-right py-2 px-3">Pending</th>
-                    <th className="text-left py-2 px-3 w-32">Collection</th>
-                    <th className="text-center py-2 px-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {monthlyMatrix.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
-                        {loading ? 'Loading…' : 'No fee schedule found for this session'}
-                      </td>
-                    </tr>
-                  ) : (
-                    monthlyMatrix.map((m) => {
-                      const st = {
-                        PAID: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-                        PARTIAL: 'bg-amber-50 text-amber-700 ring-amber-200',
-                        OVERDUE: 'bg-rose-50 text-rose-700 ring-rose-200',
-                        UPCOMING: 'bg-slate-50 text-slate-600 ring-slate-200',
-                      }[m.status];
-                      const label = { PAID: 'Paid', PARTIAL: 'Partial', OVERDUE: 'Overdue', UPCOMING: 'Upcoming' }[m.status];
-                      return (
-                        <tr key={m.month_key} className="hover:bg-slate-50/70">
-                          <td className="py-2 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                            {m.month_name} <span className="text-slate-400 font-normal">{m.year}</span>
-                          </td>
-                          <td className="py-2 px-3 text-right tabular-nums">{inr(m.scheduled_amount)}</td>
-                          <td className="py-2 px-3 text-right tabular-nums text-emerald-700 font-semibold">{inr(m.collected_amount)}</td>
-                          <td className="py-2 px-3 text-right tabular-nums text-rose-600">
-                            {inr(m.pending_amount)}
-                            {m.defaulters_count > 0 && (
-                              <span className="block text-[10px] text-slate-400">{m.defaulters_count} students</span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3">
-                            <div className="flex items-center gap-2">
-                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    m.collection_percentage >= 100 ? 'bg-emerald-500' : m.collection_percentage > 50 ? 'bg-indigo-600' : 'bg-amber-500'
-                                  }`}
-                                  style={{ width: `${Math.min(100, m.collection_percentage)}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] font-semibold text-slate-600 tabular-nums w-8 text-right">
-                                {m.collection_percentage}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ${st}`}>{label}</span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-              {[
-                { k: 'cash' as const, l: 'Cash', icon: Banknote, tone: 'bg-emerald-50 text-emerald-600', mode: 'CASH' },
-                { k: 'online' as const, l: 'Online / Bank', icon: CreditCard, tone: 'bg-blue-50 text-blue-600', mode: 'ONLINE' },
-                { k: 'cheque' as const, l: 'Cheque / DD', icon: Landmark, tone: 'bg-amber-50 text-amber-600', mode: 'CHEQUES' },
-                { k: 'upi' as const, l: 'UPI / App', icon: Smartphone, tone: 'bg-purple-50 text-purple-600', mode: 'APP_PAYMENTS' },
-              ].map((m) => (
-                <button
-                  key={m.k}
-                  type="button"
-                  onClick={() => router.push(`/reports/daily-transactions?mode=${m.mode}`)}
-                  className="text-left p-3 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/30 transition cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className={`w-7 h-7 rounded-md flex items-center justify-center ${m.tone}`}>
-                      <m.icon className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-xs font-semibold text-slate-700">{m.l}</span>
-                  </span>
-                  <span className="block mt-2 text-sm font-bold text-slate-900 tabular-nums">{dash(inr(activeModes[m.k].amount))}</span>
-                  <span className="block text-[10px] text-slate-500">
-                    {activeModes[m.k].count} payment{activeModes[m.k].count === 1 ? '' : 's'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </Panel>
-      </div>
+      </Card>
 
       {/* ================= CLASS REGISTER + LEAVES / BIRTHDAYS ================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Panel
-          className="xl:col-span-8"
-          title={`Class-wise register – ${dayLabel}`}
-          subtitle={`Attendance marked in ${attendance.markedSections}/${attendance.totalSections} · Homework given in ${homeworkGiven}/${attendance.totalSections}`}
-          icon={ClipboardCheck}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <Card
+          className="xl:col-span-7"
+          title="Class-wise register"
+          subtitle={`${dayLabel} · attendance and homework status of every section`}
           bodyClassName=""
         >
-          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+          <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
             <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 z-10">
-                <tr>
-                  <th className="text-left py-2 px-4">Class</th>
-                  <th className="text-center py-2 px-3">Students</th>
-                  <th className="text-center py-2 px-3">Present</th>
-                  <th className="text-center py-2 px-3">Absent</th>
-                  <th className="text-center py-2 px-3">Attendance</th>
-                  <th className="text-center py-2 px-3">Homework</th>
+              <thead className="sticky top-0 bg-white z-10 text-[#6C7383]">
+                <tr className="border-b border-[#F0F1FA]">
+                  <th className="text-left font-semibold py-3 px-5">Class</th>
+                  <th className="text-center font-semibold py-3 px-2">Students</th>
+                  <th className="text-left font-semibold py-3 px-2 w-40">Present</th>
+                  <th className="text-center font-semibold py-3 px-2">Attendance</th>
+                  <th className="text-center font-semibold py-3 px-5">Homework</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {(data?.sections || []).length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                    <td colSpan={5} className="py-10 text-center text-[#6C7383]">
                       {loading ? 'Loading…' : 'No classes set up yet'}
                     </td>
                   </tr>
                 ) : (
-                  (data?.sections || []).map((s) => (
-                    <tr key={`${s.class_id}_${s.section_id}`} className="hover:bg-slate-50/70">
-                      <td className="py-2 px-4 font-semibold text-slate-800 whitespace-nowrap">
-                        {s.class_name} – {s.section_name}
-                      </td>
-                      <td className="py-2 px-3 text-center tabular-nums">{s.total_students}</td>
-                      <td className="py-2 px-3 text-center tabular-nums text-emerald-700 font-semibold">
-                        {s.is_attendance_marked ? s.present_count : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-center tabular-nums text-rose-600 font-semibold">
-                        {s.is_attendance_marked ? s.absent_count : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ${
-                            s.attendance_status === 'GREEN'
-                              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                              : 'bg-rose-50 text-rose-700 ring-rose-200'
-                          }`}
-                        >
-                          {s.attendance_status === 'GREEN' ? 'Marked' : 'Pending'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ring-1 ${
-                            s.homework_status === 'GREEN'
-                              ? 'bg-blue-50 text-blue-700 ring-blue-200'
-                              : 'bg-amber-50 text-amber-700 ring-amber-200'
-                          }`}
-                        >
-                          {s.homework_status === 'GREEN' ? `Given (${s.homework_count})` : 'Not given'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                  (data?.sections || []).map((s) => {
+                    const pct = s.total_students ? Math.round((s.present_count / s.total_students) * 100) : 0;
+                    return (
+                      <tr key={`${s.class_id}_${s.section_id}`} className="border-b border-[#F7F8FD] hover:bg-[#F5F7FF]">
+                        <td className="py-3 px-5 font-semibold whitespace-nowrap">
+                          {s.class_name} – {s.section_name}
+                        </td>
+                        <td className="py-3 px-2 text-center tabular-nums text-[#6C7383]">{s.total_students}</td>
+                        <td className="py-3 px-2">
+                          {s.is_attendance_marked ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1.5 bg-[#F0F1FA] rounded-full overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{ width: `${pct}%`, background: pct >= 75 ? '#57B657' : pct >= 50 ? '#FFC100' : SKY.coral }}
+                                />
+                              </div>
+                              <span className="tabular-nums text-[11px] w-14 text-right">
+                                {s.present_count}/{s.total_students}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[#6C7383]">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <span
+                            className="px-2.5 py-1 rounded-md text-[10px] font-bold text-white"
+                            style={{ background: s.attendance_status === 'GREEN' ? '#57B657' : SKY.coral }}
+                          >
+                            {s.attendance_status === 'GREEN' ? 'Marked' : 'Pending'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-5 text-center">
+                          <span
+                            className="px-2.5 py-1 rounded-md text-[10px] font-bold"
+                            style={
+                              s.homework_status === 'GREEN'
+                                ? { background: '#7DA0FA33', color: SKY.darkBlue }
+                                : { background: '#FFC10033', color: '#9a7300' }
+                            }
+                          >
+                            {s.homework_status === 'GREEN' ? `Given (${s.homework_count})` : 'Not given'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
-        </Panel>
+        </Card>
 
-        <div className="xl:col-span-4 space-y-5">
-          <Panel
-            title="Pending leave requests"
-            icon={CalendarCheck2}
-            bodyClassName="p-0"
+        <div className="xl:col-span-5 space-y-6">
+          <Card
+            title="Leave requests"
+            subtitle={`${pendingLeaves.length} awaiting approval`}
+            bodyClassName="px-5 pb-4"
             action={<LinkBtn onClick={() => router.push('/leaves/staff')}>All</LinkBtn>}
           >
             {pendingLeaves.length === 0 ? (
-              <p className="px-4 py-6 text-center text-xs text-slate-400">No pending leave requests</p>
+              <p className="py-6 text-center text-xs text-[#6C7383] bg-[#F5F7FF] rounded-xl">No pending leave requests</p>
             ) : (
-              <ul className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+              <ul className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {pendingLeaves.slice(0, 8).map((l) => (
-                  <li key={l.id} className="px-4 py-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-800 truncate">{l.applicant_name}</span>
-                      <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                          l.applicant_type === 'STAFF' ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'
-                        }`}
-                      >
-                        {l.applicant_type === 'STAFF' ? 'Staff' : 'Student'}
+                  <li key={l.id} className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F5F7FF]">
+                    <span
+                      className="w-9 h-9 rounded-full text-white flex items-center justify-center font-bold text-sm shrink-0"
+                      style={{ background: l.applicant_type === 'STAFF' ? SKY.purple : SKY.lightBlue }}
+                    >
+                      {l.applicant_name?.[0] || '?'}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs truncate">{l.applicant_name}</span>
+                        <span className="text-[10px] font-bold text-[#4B49AC] shrink-0">
+                          {l.applicant_type === 'STAFF' ? 'Staff' : 'Student'}
+                        </span>
                       </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {toDMY(l.start_date)} → {toDMY(l.end_date)}
-                      {l.leave_type ? ` · ${l.leave_type}` : ''} {l.detail ? ` · ${l.detail}` : ''}
-                    </p>
+                      <span className="block text-[11px] text-[#6C7383] truncate">
+                        {toDMY(l.start_date)} → {toDMY(l.end_date)}
+                        {l.leave_type ? ` · ${l.leave_type}` : ''}
+                      </span>
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
-          </Panel>
+          </Card>
 
-          <Panel title={`Birthdays – ${dayLabel}`} icon={Cake} bodyClassName="p-0">
+          <Card title={`Birthdays · ${dayLabel}`} subtitle="Wish them today!" bodyClassName="px-5 pb-4">
             {birthdays.length === 0 ? (
-              <p className="px-4 py-6 text-center text-xs text-slate-400">No birthdays</p>
+              <p className="py-6 text-center text-xs text-[#6C7383] bg-[#F5F7FF] rounded-xl">No birthdays</p>
             ) : (
-              <ul className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
+              <ul className="space-y-2 max-h-52 overflow-y-auto pr-1">
                 {birthdays.map((b) => (
-                  <li key={`${b.role}_${b.id}`} className="px-4 py-2.5 flex items-center gap-3 text-xs">
-                    <span className="w-8 h-8 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
-                      {b.name?.[0] || '?'}
+                  <li key={`${b.role}_${b.id}`} className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F5F7FF]">
+                    <span className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-white" style={{ background: SKY.coral }}>
+                      <Cake className="w-4 h-4" />
                     </span>
                     <span className="min-w-0">
-                      <span className="block font-semibold text-slate-800 truncate">{b.name}</span>
-                      <span className="block text-[11px] text-slate-500 truncate">
+                      <span className="block font-semibold text-xs truncate">{b.name}</span>
+                      <span className="block text-[11px] text-[#6C7383] truncate">
                         {b.role === 'STAFF' ? 'Staff' : 'Student'}
                         {b.detail ? ` · ${b.detail}` : ''}
                       </span>
@@ -974,20 +1065,19 @@ export default function DashboardPage() {
                 ))}
               </ul>
             )}
-          </Panel>
+          </Card>
         </div>
       </div>
 
       {/* ================= STUDENT / TEACHER LOOKUP ================= */}
-      <Panel
+      <Card
         id="institutional-inspector"
         className="scroll-mt-6"
         title="Student & teacher lookup"
         subtitle="Attendance, fees, guardians and timetable in one place"
-        icon={Search}
         bodyClassName=""
         action={
-          <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-[11px]">
+          <div className="inline-flex p-1 bg-[#F5F7FF] rounded-xl text-xs">
             {(
               [
                 ['STUDENT', `Students (${studentsList.length})`, Users],
@@ -998,8 +1088,8 @@ export default function DashboardPage() {
                 key={k}
                 type="button"
                 onClick={() => setInspectorTab(k)}
-                className={`px-2.5 py-1 rounded-md font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                  inspectorTab === k ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200' : 'text-slate-600 hover:text-slate-900'
+                className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                  inspectorTab === k ? 'bg-[#4B49AC] text-white' : 'text-[#6C7383] hover:text-[#1F1F1F]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -1009,8 +1099,7 @@ export default function DashboardPage() {
           </div>
         }
       >
-        {/* Selection bar */}
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+        <div className="px-5 pb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
           {inspectorTab === 'STUDENT' ? (
             <>
               <select
@@ -1020,7 +1109,7 @@ export default function DashboardPage() {
                   setInspectorClassId(e.target.value);
                   setInspectorSectionId('ALL');
                 }}
-                className={`${selectCls} lg:col-span-2`}
+                className={`${inputCls} lg:col-span-2`}
               >
                 <option value="ALL">All classes</option>
                 {distinctClasses.map((c) => (
@@ -1031,7 +1120,7 @@ export default function DashboardPage() {
                 aria-label="Section"
                 value={inspectorSectionId}
                 onChange={(e) => setInspectorSectionId(e.target.value)}
-                className={`${selectCls} lg:col-span-2`}
+                className={`${inputCls} lg:col-span-2`}
               >
                 <option value="ALL">All sections</option>
                 {sectionsFor(inspectorClassId).map((s) => (
@@ -1045,7 +1134,7 @@ export default function DashboardPage() {
                   setSelectedStudentId(e.target.value);
                   if (e.target.value) loadStudentInspection(e.target.value);
                 }}
-                className={`${selectCls} lg:col-span-5`}
+                className={`${inputCls} lg:col-span-5`}
               >
                 {studentsList.length === 0 ? (
                   <option value="">No students found</option>
@@ -1059,13 +1148,13 @@ export default function DashboardPage() {
                 )}
               </select>
               <div className="relative lg:col-span-3">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#6C7383] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Search name / roll no"
                   value={inspectorSearchQuery}
                   onChange={(e) => setInspectorSearchQuery(e.target.value)}
-                  className={`${selectCls} pl-8 cursor-text`}
+                  className={`${inputCls} pl-8 cursor-text`}
                 />
               </div>
             </>
@@ -1077,7 +1166,7 @@ export default function DashboardPage() {
                 setSelectedTeacherId(e.target.value);
                 if (e.target.value) loadTeacherInspection(e.target.value);
               }}
-              className={`${selectCls} lg:col-span-6`}
+              className={`${inputCls} lg:col-span-6`}
             >
               {teachersList.length === 0 ? (
                 <option value="">No teachers found</option>
@@ -1092,7 +1181,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="p-4 sm:p-5">
+        <div className="px-5 pb-5">
           {inspectorTab === 'STUDENT' ? (
             loadingStudentInspect ? (
               <LookupLoading label="Loading student details…" />
@@ -1101,6 +1190,7 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-4">
                 <ProfileStrip
+                  color={SKY.lightBlue}
                   initial={studentInspection.student?.first_name?.[0] || 'S'}
                   name={studentInspection.student?.full_name}
                   tag={`${studentInspection.student?.class_name ?? ''}-${studentInspection.student?.section_name ?? ''}`}
@@ -1112,13 +1202,15 @@ export default function DashboardPage() {
                   badges={
                     <>
                       <span
-                        className={`px-2.5 py-1 rounded-lg ring-1 text-xs font-semibold flex items-center gap-1.5 ${
-                          studentInspection.attendance?.status === 'PRESENT'
-                            ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                            : studentInspection.attendance?.status === 'ABSENT'
-                              ? 'bg-rose-50 text-rose-800 ring-rose-200'
-                              : 'bg-amber-50 text-amber-800 ring-amber-200'
-                        }`}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5"
+                        style={{
+                          background:
+                            studentInspection.attendance?.status === 'PRESENT'
+                              ? '#57B657'
+                              : studentInspection.attendance?.status === 'ABSENT'
+                                ? SKY.coral
+                                : '#FFC100',
+                        }}
                       >
                         {studentInspection.attendance?.status === 'PRESENT' ? (
                           <><CheckCircle className="w-3.5 h-3.5" /> Present today</>
@@ -1129,11 +1221,8 @@ export default function DashboardPage() {
                         )}
                       </span>
                       <span
-                        className={`px-2.5 py-1 rounded-lg ring-1 text-xs font-semibold ${
-                          (studentInspection.fees?.due || 0) === 0
-                            ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                            : 'bg-rose-50 text-rose-800 ring-rose-200'
-                        }`}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white"
+                        style={{ background: (studentInspection.fees?.due || 0) === 0 ? '#57B657' : SKY.coral }}
                       >
                         {(studentInspection.fees?.due || 0) === 0 ? 'Fees clear' : `${inr(studentInspection.fees?.due)} due`}
                       </span>
@@ -1142,11 +1231,11 @@ export default function DashboardPage() {
                 />
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                   <InfoCard title="Teachers" icon={GraduationCap} action={['Allocations', () => router.push('/academics/allocations')]}>
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold">Class teacher</p>
-                      <p className="font-bold text-slate-900 text-sm">{studentInspection.class_teacher?.teacher_name || 'Not assigned'}</p>
+                    <div className="bg-white p-2.5 rounded-lg">
+                      <p className="text-[10px] uppercase tracking-wide text-[#6C7383] font-semibold">Class teacher</p>
+                      <p className="font-bold text-sm">{studentInspection.class_teacher?.teacher_name || 'Not assigned'}</p>
                       {studentInspection.class_teacher?.phone && (
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                        <p className="text-[11px] text-[#6C7383] flex items-center gap-1">
                           <Phone className="w-3 h-3" /> {studentInspection.class_teacher.phone}
                         </p>
                       )}
@@ -1159,13 +1248,13 @@ export default function DashboardPage() {
                   <InfoCard title="Fees" icon={IndianRupee} action={['Fee counter', () => router.push('/fees')]}>
                     <div className="grid grid-cols-3 gap-1.5 text-center">
                       {[
-                        ['Total', studentInspection.fees?.total, 'text-slate-900'],
-                        ['Paid', studentInspection.fees?.paid, 'text-emerald-700'],
-                        ['Due', studentInspection.fees?.due, 'text-rose-700'],
+                        ['Total', studentInspection.fees?.total, SKY.text],
+                        ['Paid', studentInspection.fees?.paid, '#3e8e3e'],
+                        ['Due', studentInspection.fees?.due, '#d14b52'],
                       ].map(([l, v, c]) => (
-                        <div key={l as string} className="bg-white p-2 rounded-lg border border-slate-200">
-                          <p className="text-[10px] text-slate-500">{l as string}</p>
-                          <p className={`font-bold tabular-nums ${c}`}>{inr(v as number)}</p>
+                        <div key={l as string} className="bg-white p-2 rounded-lg">
+                          <p className="text-[10px] text-[#6C7383]">{l as string}</p>
+                          <p className="font-bold tabular-nums" style={{ color: c as string }}>{inr(v as number)}</p>
                         </div>
                       ))}
                     </div>
@@ -1186,7 +1275,7 @@ export default function DashboardPage() {
                         ['Login ID', studentInspection.student?.username || '—'],
                       ]}
                     />
-                    <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold pt-1">Periods today</p>
+                    <p className="text-[10px] uppercase tracking-wide text-[#6C7383] font-semibold pt-1">Periods today</p>
                     <RowList
                       empty="No periods today"
                       rows={(studentInspection.today_schedule || []).map((s: any) => [
@@ -1205,6 +1294,7 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-4">
               <ProfileStrip
+                color={SKY.purple}
                 initial={teacherInspection.teacher?.first_name?.[0] || 'T'}
                 name={teacherInspection.teacher?.full_name}
                 tag={teacherInspection.teacher?.designation || 'Teacher'}
@@ -1218,14 +1308,14 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => router.push('/staff')}
-                      className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-semibold text-slate-700 transition cursor-pointer"
+                      className="px-3 py-1.5 bg-white rounded-lg text-xs font-semibold text-[#4B49AC] hover:bg-[#F5F7FF] transition cursor-pointer"
                     >
                       Staff list
                     </button>
                     <button
                       type="button"
                       onClick={() => router.push('/academics/allocations')}
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition cursor-pointer"
+                      className="px-3 py-1.5 bg-[#4B49AC] hover:bg-[#3f3d99] text-white rounded-lg text-xs font-semibold transition cursor-pointer"
                     >
                       Assign classes
                     </button>
@@ -1261,91 +1351,98 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
-      </Panel>
+      </Card>
 
       {/* ================= RECENT ACTIVITY ================= */}
-      <Panel
+      <Card
         title="Recent activity"
-        icon={Clock}
+        subtitle="Latest actions across the school"
         bodyClassName=""
         action={<LinkBtn onClick={() => router.push('/reports/daily-transactions')}>View all</LinkBtn>}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="text-left py-2 px-4 w-28">Date</th>
-                <th className="text-left py-2 px-3 w-20">Time</th>
-                <th className="text-left py-2 px-3">Activity</th>
-                <th className="text-right py-2 px-4 w-32">User</th>
+            <thead className="text-[#6C7383]">
+              <tr className="border-b border-[#F0F1FA]">
+                <th className="text-left font-semibold py-3 px-5 w-28">Date</th>
+                <th className="text-left font-semibold py-3 px-2 w-20">Time</th>
+                <th className="text-left font-semibold py-3 px-2">Activity</th>
+                <th className="text-right font-semibold py-3 px-5 w-32">User</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {recentActivities.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-400">No activity recorded yet</td>
+                  <td colSpan={4} className="py-10 text-center text-[#6C7383]">No activity recorded yet</td>
                 </tr>
               ) : (
                 recentActivities.map((a) => (
-                  <tr key={a.id} className="hover:bg-slate-50/70">
-                    <td className="py-2 px-4 tabular-nums text-slate-600">{a.date}</td>
-                    <td className="py-2 px-3 tabular-nums text-slate-500">{a.time}</td>
-                    <td className="py-2 px-3 font-medium text-slate-800">{a.activity}</td>
-                    <td className="py-2 px-4 text-right text-slate-500">{a.user}</td>
+                  <tr key={a.id} className="border-b border-[#F7F8FD] hover:bg-[#F5F7FF]">
+                    <td className="py-3 px-5 tabular-nums text-[#6C7383] whitespace-nowrap">{a.date}</td>
+                    <td className="py-3 px-2 tabular-nums text-[#6C7383]">{a.time}</td>
+                    <td className="py-3 px-2 font-medium flex items-center gap-2">
+                      <TrendingUp className="w-3.5 h-3.5 text-[#7978E9] shrink-0" />
+                      {a.activity}
+                    </td>
+                    <td className="py-3 px-5 text-right">
+                      <span className="px-2 py-0.5 rounded-md bg-[#7DA0FA]/15 text-[#4747A1] font-semibold">{a.user}</span>
+                    </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
-      </Panel>
+      </Card>
 
       {/* ================= ATTENDANCE ROSTER MODAL ================= */}
       {attendanceModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1F1F]/50 backdrop-blur-sm"
           onClick={(e) => e.target === e.currentTarget && setAttendanceModalOpen(false)}
         >
-          <div role="dialog" aria-modal="true" className="bg-white w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-indigo-600" />
+          <div role="dialog" aria-modal="true" className="bg-white w-full max-w-2xl rounded-[20px] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 flex items-center justify-between" style={{ background: SKY.primary }}>
+              <div className="text-white">
+                <h3 className="font-semibold text-sm flex items-center gap-2">
+                  <Calendar className="w-4 h-4" />
                   Attendance – {toDMY(viewDate)}
                 </h3>
-                <p className="text-[11px] text-slate-500">Students marked present and absent</p>
+                <p className="text-[11px] text-white/70">Students marked present and absent</p>
               </div>
               <button
                 onClick={() => setAttendanceModalOpen(false)}
                 aria-label="Close"
-                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md p-1 cursor-pointer"
+                className="text-white/80 hover:text-white hover:bg-white/10 rounded-md p-1 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-3 border-b border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-2">
-              <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-lg w-full sm:w-auto">
+            <div className="p-3 bg-[#F5F7FF] flex flex-col sm:flex-row items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 bg-white rounded-xl w-full sm:w-auto">
                 {(['PRESENT', 'ABSENT'] as const).map((t) => (
                   <button
                     key={t}
                     onClick={() => setAttendanceModalTab(t)}
-                    className={`flex-1 sm:flex-none px-3 py-1 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                      attendanceModalTab === t ? 'bg-white shadow-xs text-slate-900' : 'text-slate-600'
-                    }`}
+                    className="flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+                    style={
+                      attendanceModalTab === t
+                        ? { background: t === 'PRESENT' ? '#57B657' : SKY.coral, color: '#fff' }
+                        : { color: SKY.muted }
+                    }
                   >
-                    <span className={`w-2 h-2 rounded-full ${t === 'PRESENT' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                     {t === 'PRESENT' ? `Present (${modalPresentList.length})` : `Absent (${modalAbsentList.length})`}
                   </button>
                 ))}
               </div>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#6C7383] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Search name or roll no"
                   value={attendanceSearch}
                   onChange={(e) => setAttendanceSearch(e.target.value)}
-                  className={`${selectCls} pl-8 cursor-text`}
+                  className={`${inputCls} pl-8 cursor-text`}
                 />
               </div>
             </div>
@@ -1354,25 +1451,25 @@ export default function DashboardPage() {
                 <LookupEmpty icon={Users} title="No students found" hint="Attendance may not be marked yet" />
               ) : (
                 <table className="w-full text-xs">
-                  <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="text-left py-2 px-4">Student</th>
-                      <th className="text-left py-2 px-3">Roll No</th>
-                      <th className="text-left py-2 px-3">Class</th>
-                      <th className="py-2 px-3" />
+                  <thead className="sticky top-0 bg-white text-[#6C7383]">
+                    <tr className="border-b border-[#F0F1FA]">
+                      <th className="text-left font-semibold py-2.5 px-5">Student</th>
+                      <th className="text-left font-semibold py-2.5 px-2">Roll No</th>
+                      <th className="text-left font-semibold py-2.5 px-2">Class</th>
+                      <th className="py-2.5 px-5" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {filteredModalList.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-4 font-semibold text-slate-800">{st.student_name}</td>
-                        <td className="py-2 px-3 tabular-nums">{st.roll_number || st.admission_number || '—'}</td>
-                        <td className="py-2 px-3">{st.class_name ? `${st.class_name} – ${st.section_name}` : '—'}</td>
-                        <td className="py-2 px-3 text-right">
+                      <tr key={st.id} className="border-b border-[#F7F8FD] hover:bg-[#F5F7FF]">
+                        <td className="py-2.5 px-5 font-semibold">{st.student_name}</td>
+                        <td className="py-2.5 px-2 tabular-nums text-[#6C7383]">{st.roll_number || st.admission_number || '—'}</td>
+                        <td className="py-2.5 px-2 text-[#6C7383]">{st.class_name ? `${st.class_name} – ${st.section_name}` : '—'}</td>
+                        <td className="py-2.5 px-5 text-right">
                           <button
                             type="button"
                             onClick={() => handleInspectStudentFromModal(st.student_id || st.id)}
-                            className="px-2 py-1 hover:bg-indigo-50 text-indigo-600 font-semibold rounded-md text-[11px] cursor-pointer"
+                            className="px-2.5 py-1 hover:bg-[#4B49AC]/10 text-[#4B49AC] font-semibold rounded-md text-[11px] cursor-pointer"
                           >
                             View
                           </button>
@@ -1392,8 +1489,8 @@ export default function DashboardPage() {
 
 function LookupLoading({ label }: { label: string }) {
   return (
-    <div className="py-10 flex flex-col items-center justify-center text-slate-400 gap-2">
-      <RefreshCw className="w-5 h-5 animate-spin text-indigo-600" />
+    <div className="py-10 flex flex-col items-center justify-center text-[#6C7383] gap-2">
+      <RefreshCw className="w-5 h-5 animate-spin text-[#4B49AC]" />
       <p className="text-xs font-medium">{label}</p>
     </div>
   );
@@ -1402,20 +1499,22 @@ function LookupLoading({ label }: { label: string }) {
 function LookupEmpty({ icon: Icon, title, hint }: { icon: React.ElementType; title: string; hint: string }) {
   return (
     <div className="py-10 text-center">
-      <Icon className="w-9 h-9 mx-auto text-slate-300 mb-2" />
-      <p className="font-semibold text-slate-700 text-sm">{title}</p>
-      <p className="text-xs text-slate-400">{hint}</p>
+      <Icon className="w-9 h-9 mx-auto text-[#C9CCF0] mb-2" />
+      <p className="font-semibold text-sm">{title}</p>
+      <p className="text-xs text-[#6C7383]">{hint}</p>
     </div>
   );
 }
 
 function ProfileStrip({
+  color,
   initial,
   name,
   tag,
   meta,
   badges,
 }: {
+  color: string;
   initial: string;
   name?: string;
   tag?: string;
@@ -1423,22 +1522,20 @@ function ProfileStrip({
   badges?: React.ReactNode;
 }) {
   return (
-    <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-4 rounded-2xl bg-[#F5F7FF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-center gap-3.5 min-w-0">
-        <span className="w-12 h-12 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shrink-0">
+        <span className="w-12 h-12 rounded-full text-white flex items-center justify-center font-bold text-lg shrink-0" style={{ background: color }}>
           {initial}
         </span>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-semibold text-slate-900 text-base truncate">{name || '—'}</h4>
-            {tag && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-white text-slate-600 ring-1 ring-slate-200">{tag}</span>
-            )}
+            <h4 className="font-semibold text-base truncate">{name || '—'}</h4>
+            {tag && <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white text-[#4B49AC]">{tag}</span>}
           </div>
-          <p className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+          <p className="text-xs text-[#6C7383] flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
             {meta.map(([k, v]) => (
               <span key={k}>
-                {k}: <strong className="text-slate-700">{v || '—'}</strong>
+                {k}: <strong className="text-[#1F1F1F]">{v || '—'}</strong>
               </span>
             ))}
           </p>
@@ -1461,17 +1558,17 @@ function InfoCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="bg-slate-50/70 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-      <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-        <span className="flex items-center gap-1.5 font-semibold text-slate-800">
-          <Icon className="w-4 h-4 text-slate-400" />
+    <div className="bg-[#F5F7FF] p-3.5 rounded-2xl space-y-2.5">
+      <div className="flex items-center justify-between pb-1">
+        <span className="flex items-center gap-1.5 font-semibold">
+          <Icon className="w-4 h-4 text-[#7978E9]" />
           {title}
         </span>
         {action && (
           <button
             type="button"
             onClick={action[1]}
-            className="text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 px-2 py-0.5 rounded-md cursor-pointer"
+            className="text-[11px] font-semibold text-[#4B49AC] hover:bg-[#4B49AC]/10 px-2 py-0.5 rounded-md cursor-pointer"
           >
             {action[0]}
           </button>
@@ -1483,13 +1580,13 @@ function InfoCard({
 }
 
 function RowList({ rows, empty }: { rows: [React.ReactNode, React.ReactNode][]; empty: string }) {
-  if (rows.length === 0) return empty ? <p className="text-slate-400 italic text-[11px]">{empty}</p> : null;
+  if (rows.length === 0) return empty ? <p className="text-[#6C7383] italic text-[11px]">{empty}</p> : null;
   return (
     <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
       {rows.map(([a, b], i) => (
-        <div key={i} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]">
-          <span className="font-semibold text-slate-700 truncate">{a}</span>
-          <span className="text-slate-500 shrink-0">{b}</span>
+        <div key={i} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg text-[11px]">
+          <span className="font-semibold truncate">{a}</span>
+          <span className="text-[#6C7383] shrink-0">{b}</span>
         </div>
       ))}
     </div>
