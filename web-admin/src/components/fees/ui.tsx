@@ -18,9 +18,9 @@ export function cx(...c: (string | false | null | undefined)[]) {
 export function PageHeader({ title, sub, children }: { title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-        {sub && <p className="text-sm text-slate-500 mt-0.5">{sub}</p>}
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-bold tracking-tight text-[#1F1F1F]">{title}</h1>
+        {sub && <p className="text-sm text-slate-500 mt-1">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
@@ -31,14 +31,14 @@ export function Panel({ title, actions, children, className, bodyClass }: {
   title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; bodyClass?: string;
 }) {
   return (
-    <section className={cx('bg-white border border-slate-200 rounded-lg', className)}>
+    <section className={cx('bg-white rounded-[20px] shadow-[0_4px_24px_rgba(75,73,172,0.06)] overflow-hidden', className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
-          {title && <h2 className="text-sm font-semibold text-slate-800">{title}</h2>}
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[#F0F1FA]">
+          {title && <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#1F1F1F]"><span aria-hidden className="h-4 w-1 rounded-full bg-[#4B49AC]" />{title}</h2>}
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={cx('p-4', bodyClass)}>{children}</div>
+      <div className={cx('p-5', bodyClass, bodyClass?.includes('p-0') && 'overflow-x-auto')}>{children}</div>
     </section>
   );
 }
@@ -54,7 +54,7 @@ export function Notice({ kind = 'info', children }: { kind?: 'info' | 'error' | 
     warn: 'bg-amber-50 border-amber-200 text-amber-900',
     ok: 'bg-emerald-50 border-emerald-200 text-emerald-900',
   }[kind];
-  return <div role={kind === 'error' ? 'alert' : undefined} className={cx('border rounded-md px-3 py-2 text-sm', tone)}>{children}</div>;
+  return <div role={kind === 'error' ? 'alert' : undefined} className={cx('border rounded-xl px-4 py-2.5 text-sm', tone)}>{children}</div>;
 }
 
 export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' | 'bad' | 'hold' | 'info'; children: React.ReactNode }) {
@@ -74,24 +74,24 @@ export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' | 
 type BtnKind = 'primary' | 'secondary' | 'danger' | 'link';
 export function Btn({ kind = 'secondary', size = 'md', className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: BtnKind; size?: 'sm' | 'md' | 'lg' }) {
   const k = {
-    primary: 'bg-indigo-600 text-white hover:bg-indigo-700 border border-indigo-600',
-    secondary: 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50',
+    primary: 'bg-[#4B49AC] text-white hover:bg-[#3f3d99] border border-[#4B49AC] shadow-[0_4px_12px_rgba(75,73,172,0.25)]',
+    secondary: 'bg-white text-[#4B49AC] border border-[#DCDDF5] hover:bg-[#F5F7FF]',
     danger: 'bg-white text-red-700 border border-red-200 hover:bg-red-50',
     link: 'text-sky-700 underline underline-offset-2 decoration-sky-300 hover:decoration-sky-700 px-0 py-0 border-0 bg-transparent',
   }[kind];
-  const s = kind === 'link' ? 'text-sm' : { sm: 'px-2.5 py-1 text-xs', md: 'px-3 py-1.5 text-sm', lg: 'px-4 py-2.5 text-sm' }[size];
+  const s = kind === 'link' ? 'text-sm' : { sm: 'px-3 py-1 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-sm' }[size];
   return (
     <button type="button" {...p}
-      className={cx('rounded-md font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400', k, s, className)} />
+      className={cx('rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7978E9]', k, s, className)} />
   );
 }
 
-export const inputCls = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-400';
+export const inputCls = 'w-full rounded-lg border border-[#E4E6F2] bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#7978E9] focus:outline-none focus:ring-4 focus:ring-[#7978E9]/15 disabled:bg-slate-50 disabled:text-slate-400';
 
 export function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
   return (
     <label className={cx('flex flex-col gap-1', className)}>
-      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <span className="text-xs font-semibold text-slate-600">{label}</span>
       {children}
       {hint && <span className="text-xs text-slate-400">{hint}</span>}
     </label>
@@ -106,16 +106,24 @@ export function Select({ className, children, ...p }: React.SelectHTMLAttributes
   return <select {...p} className={cx(inputCls, 'pr-8', className)}>{children}</select>;
 }
 
-export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
+export function Tabs<T extends string>({ value, onChange, items, numbered }: { value: T; onChange: (v: T) => void; items: [T, string][]; numbered?: boolean }) {
   return (
-    <div role="tablist" className="flex flex-wrap gap-1 border-b border-slate-200 mb-4">
-      {items.map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={value === k} type="button" onClick={() => onChange(k)}
-          className={cx('px-3 py-2 text-sm -mb-px border-b-2 transition-colors',
-            value === k ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-600 hover:text-slate-900')}>
-          {label}
-        </button>
-      ))}
+    <div className="mb-5">
+      <div role="tablist" className="flex flex-wrap gap-1 rounded-2xl bg-white p-1.5 shadow-[0_2px_10px_rgba(75,73,172,0.06)]">
+        {items.map(([k, label], i) => {
+          const on = value === k;
+          return (
+            <button key={k} role="tab" aria-selected={on} type="button" onClick={() => onChange(k)}
+              className={cx('flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm transition-colors cursor-pointer',
+                on ? 'bg-[#4B49AC] text-white font-semibold shadow-[0_4px_12px_rgba(75,73,172,0.25)]' : 'text-slate-600 hover:bg-[#F5F7FF] hover:text-[#4B49AC]')}>
+              {numbered && (
+                <span className={cx('grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold', on ? 'bg-white/20 text-white' : 'bg-[#ECEFFF] text-[#4B49AC]')}>{i + 1}</span>
+              )}
+              {label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -227,8 +235,8 @@ export function DataTable({ rows, money = [], labels = {}, hide = [] }: { rows: 
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200">
-            {cols.map((c) => <th key={c} className={cx('px-3 py-2 text-xs font-medium text-slate-500 whitespace-nowrap', money.includes(c) ? 'text-right' : 'text-left')}>{head(c)}</th>)}
+          <tr className="bg-[#F5F7FF]">
+            {cols.map((c) => <th key={c} className={cx('px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap', money.includes(c) ? 'text-right' : 'text-left')}>{head(c)}</th>)}
           </tr>
         </thead>
         <tbody>

@@ -41,19 +41,19 @@ const titleMap: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Manage curriculum subjects, class affiliations, and faculty allocations',
   },
   '/fees': {
-    title: 'Fees',
+    title: 'Fee Collection',
     subtitle: 'Collect fees and issue receipts',
   },
   '/fees/receipts': {
-    title: 'Fees',
+    title: 'Receipts & Cheques',
     subtitle: 'Receipts, cheques, online payments and refunds',
   },
   '/fees/reports': {
-    title: 'Fees',
+    title: 'Fee Reports',
     subtitle: 'Collection, dues and defaulter reports',
   },
   '/fees/setup': {
-    title: 'Fees',
+    title: 'Fee Setup',
     subtitle: 'Billing months, fee structure, concessions and transport',
   },
   '/leaves/staff': {
@@ -96,7 +96,7 @@ export function Topbar({ onMenuClick }: TopbarProps) {
         <Menu className="w-5 h-5" />
       </button>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[9rem] flex-1">
         <h1 className="text-base font-bold text-slate-900 tracking-tight truncate">
           {current.title}
         </h1>
@@ -125,7 +125,7 @@ export function Topbar({ onMenuClick }: TopbarProps) {
           /* School Admin Header Elements */
           <>
             {/* Dynamic School Badge */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-900 font-bold truncate max-w-[220px]">
+            <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-900 font-bold truncate max-w-[220px]">
               {branding.logoUrl && branding.logoUrl !== '/samagra-mark.png' && branding.logoUrl !== '/logo-icon.png' ? (
                 <img
                   src={branding.logoUrl}

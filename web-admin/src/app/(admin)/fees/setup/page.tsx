@@ -16,12 +16,12 @@ function SetupInner() {
   if (!setup) return <PageHeader title="Fee Setup" />;
   return (
     <>
-      <PageHeader title="Fee Setup" sub={year ? `Settings for academic year ${year.label}. Fee heads, banks and receipt settings apply to all years.` : undefined} />
+      <PageHeader title="Fee Setup" sub={year ? `Academic year ${year.label} · go through the steps in order. Fee heads, banks and receipt settings apply to all years.` : undefined} />
       {!setup.years.length ? (
         <Notice kind="warn">No academic year exists yet. Add one under School Contact &amp; Settings first.</Notice>
       ) : (
         <>
-          <Tabs<T> value={tab} onChange={setTab} items={[
+          <Tabs<T> numbered value={tab} onChange={setTab} items={[
             ['months', 'Billing months'], ['heads', 'Fee heads'], ['structure', 'Fee structure'], ['students', 'Students'],
             ['concessions', 'Concessions'], ['transport', 'Transport'], ['late', 'Late fee'], ['office', 'Banks & receipts'],
           ]} />
