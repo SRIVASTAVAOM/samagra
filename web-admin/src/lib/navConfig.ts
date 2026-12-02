@@ -30,6 +30,10 @@ import {
   Building2,
   ShieldCheck,
   Lock,
+  ConciergeBell,
+  HelpCircle,
+  BookUser,
+  DoorOpen,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -48,6 +52,16 @@ export const schoolNav: NavGroup[] = [
     title: 'Dashboard',
     icon: LayoutDashboard,
     items: [{ name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }],
+  },
+  {
+    title: 'Front Desk',
+    icon: ConciergeBell,
+    items: [
+      { name: 'Admission Query', icon: HelpCircle },
+      { name: 'Add Visitor', icon: BookUser },
+      { name: 'Student Half Day', icon: DoorOpen },
+      { name: 'HRM', icon: UserCog },
+    ],
   },
   {
     title: 'Students',
