@@ -7,15 +7,18 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Menu } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
-import { schoolNav, superAdminNav, activeHref, type NavGroup } from '@/lib/navConfig';
+import { schoolNav, superAdminNav, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
+import { HeaderActions } from '@/components/Topbar';
 
 type HeaderNavProps = {
   /** Opens the slide-in menu drawer on screens where the header menu does not fit (below xl). */
   onMenuClick?: () => void;
+  layout: NavLayout;
+  onToggleLayout: () => void;
 };
 
 /** Top header menu: one button per menu group, its sub-menus open in a dropdown on click. */
-export function HeaderNav({ onMenuClick }: HeaderNavProps) {
+export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { branding } = useTenant();
@@ -74,7 +77,7 @@ export function HeaderNav({ onMenuClick }: HeaderNavProps) {
           <Image src="/samagra-mark.png" alt="Samagra" width={28} height={28} priority />
         </span>
         <span className="min-w-0 hidden sm:block">
-          <span className="block text-white font-bold text-[13px] leading-tight truncate max-w-[150px]">
+          <span className="block text-white font-bold text-[13px] leading-tight truncate max-w-[130px]">
             {isSuperAdmin ? 'SAMAGRA HQ' : (branding?.name || 'School Name')}
           </span>
           <span className="block text-white/45 text-[10px]">{isSuperAdmin ? 'Platform HQ' : 'School ERP'}</span>
@@ -86,7 +89,7 @@ export function HeaderNav({ onMenuClick }: HeaderNavProps) {
         {groups.map(group => {
           const GroupIcon = group.icon;
           const groupActive = group.items.some(i => i.href && i.href === currentHref);
-          const baseBtn = `flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] whitespace-nowrap transition-colors cursor-pointer
+          const baseBtn = `flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] whitespace-nowrap transition-colors cursor-pointer
             ${groupActive ? 'bg-[#f7920c]/15 text-white font-semibold' : 'text-white/65 hover:text-white hover:bg-white/10'}`;
 
           // A one-item group (Dashboard) is a plain link, no dropdown.
@@ -145,14 +148,21 @@ export function HeaderNav({ onMenuClick }: HeaderNavProps) {
 
       <div className="flex-1 xl:hidden" />
 
+      {!isSuperAdmin && <HeaderActions layout={layout} onToggleLayout={onToggleLayout} tone="dark" />}
+
+      {/* Logout: red icon chip that fills the whole pill on hover */}
       <button
         type="button"
         onClick={handleLogout}
         title="Log out"
         aria-label="Log out"
-        className="p-2 rounded-md text-white/45 hover:text-red-400 hover:bg-red-400/10 transition-colors cursor-pointer shrink-0"
+        className="group flex items-center gap-2 h-8 pl-1 pr-1 min-[1440px]:pr-3 rounded-full bg-white/5 ring-1 ring-white/15 text-white/80 text-xs font-semibold
+          hover:bg-red-500 hover:ring-red-500 hover:text-white transition-colors cursor-pointer shrink-0"
       >
-        <LogOut className="w-4 h-4" />
+        <span className="w-6 h-6 rounded-full bg-red-500 group-hover:bg-white/20 flex items-center justify-center transition-colors">
+          <LogOut className="w-3.5 h-3.5 text-white" />
+        </span>
+        <span className="hidden min-[1440px]:inline">Logout</span>
       </button>
     </header>
   );

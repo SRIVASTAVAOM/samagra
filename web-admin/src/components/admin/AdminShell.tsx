@@ -83,9 +83,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     <TenantProvider>
       {layout === 'header' ? (
         <div className="flex flex-col h-screen overflow-hidden bg-slate-50 font-sans antialiased text-slate-900">
-          <HeaderNav onMenuClick={() => setNavOpen(true)} />
+          <HeaderNav onMenuClick={() => setNavOpen(true)} layout={layout} onToggleLayout={toggleLayout} />
           <Sidebar open={navOpen} onClose={() => setNavOpen(false)} drawerOnly />
-          <Topbar layout={layout} onToggleLayout={toggleLayout} />
           <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
             <div className="max-w-7xl mx-auto">{children}</div>
           </main>
