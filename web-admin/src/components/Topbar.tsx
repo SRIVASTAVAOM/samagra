@@ -3,7 +3,8 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
-import { Calendar, Menu, School, AlertCircle, GitBranch, ShieldCheck } from 'lucide-react';
+import { Calendar, Menu, School, AlertCircle, GitBranch, ShieldCheck, PanelLeft, PanelTop } from 'lucide-react';
+import type { NavLayout } from '@/lib/navConfig';
 import { useTenant } from '@/context/TenantContext';
 import { getCurrentUser } from '@/lib/api';
 
@@ -63,11 +64,14 @@ const titleMap: Record<string, { title: string; subtitle: string }> = {
 };
 
 type TopbarProps = {
-  /** Opens the sidebar drawer on screens below md. */
+  /** Opens the sidebar drawer on screens below md. Not passed in header layout, which has its own menu button. */
   onMenuClick?: () => void;
+  /** Current menu position and the switch between header and sidebar. */
+  layout?: NavLayout;
+  onToggleLayout?: () => void;
 };
 
-export function Topbar({ onMenuClick }: TopbarProps) {
+export function Topbar({ onMenuClick, layout = 'sidebar', onToggleLayout }: TopbarProps) {
   const pathname = usePathname();
   const { branding } = useTenant();
   const current = titleMap[pathname] || {
@@ -87,14 +91,16 @@ export function Topbar({ onMenuClick }: TopbarProps) {
 
   return (
     <header className="no-print h-16 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center gap-3 shrink-0">
-      <button
-        type="button"
-        onClick={onMenuClick}
-        aria-label="Open navigation menu"
-        className="md:hidden p-2 -ml-1 rounded-md text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-      >
-        <Menu className="w-5 h-5" />
-      </button>
+      {onMenuClick && (
+        <button
+          type="button"
+          onClick={onMenuClick}
+          aria-label="Open navigation menu"
+          className="md:hidden p-2 -ml-1 rounded-md text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+      )}
 
       <div className="min-w-[9rem] flex-1">
         <h1 className="text-base font-bold text-slate-900 tracking-tight truncate">
@@ -172,6 +178,20 @@ export function Topbar({ onMenuClick }: TopbarProps) {
           </>
         )}
       </div>
+
+      {/* Menu position switch: header <-> sidebar, applied instantly */}
+      {onToggleLayout && (
+        <button
+          type="button"
+          onClick={onToggleLayout}
+          title={layout === 'header' ? 'Menu ko sidebar mein le jao' : 'Menu ko header mein le jao'}
+          aria-label={layout === 'header' ? 'Switch menu to sidebar' : 'Switch menu to header'}
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition cursor-pointer shrink-0"
+        >
+          {layout === 'header' ? <PanelLeft className="w-3.5 h-3.5" /> : <PanelTop className="w-3.5 h-3.5" />}
+          <span>{layout === 'header' ? 'Sidebar menu' : 'Header menu'}</span>
+        </button>
+      )}
     </header>
   );
 }
