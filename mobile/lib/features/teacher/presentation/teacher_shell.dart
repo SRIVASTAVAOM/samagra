@@ -729,22 +729,10 @@ class _TeacherShellState extends State<TeacherShell> {
             final isSelected = _selectedAllocation?.id == item.id;
             return Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text(
-                  '${item.className} ${item.sectionName} • ${item.subjectName}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                    color: isSelected ? AppColors.surface : AppColors.primaryText,
-                  ),
-                ),
-                selected: isSelected,
-                backgroundColor: AppColors.scaffoldBackground,
-                selectedColor: AppColors.primaryText,
-                checkmarkColor: AppColors.surface,
-                side: BorderSide(
-                  color: isSelected ? AppColors.primaryText : AppColors.border,
-                ),
+              child: _buildClassesFilterChip(
+                title: '${item.className} ${item.sectionName} • ${item.subjectName}',
+                isSelected: isSelected,
+                fontSize: 12,
                 onSelected: (val) {
                   if (val) {
                     setState(() => _selectedAllocation = item);
@@ -787,6 +775,72 @@ class _TeacherShellState extends State<TeacherShell> {
     );
   }
 
+  Widget _buildClassesFilterChip({
+    required String title,
+    required bool isSelected,
+    required ValueChanged<bool> onSelected,
+    IconData? leadingIcon,
+    double fontSize = 11,
+  }) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => onSelected(!isSelected),
+          borderRadius: BorderRadius.circular(20),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            constraints: const BoxConstraints(minHeight: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              gradient: isSelected
+                  ? const LinearGradient(
+                      colors: [Color(0xFF1677F2), Color(0xFF24B9F2)],
+                    )
+                  : null,
+              color: isSelected ? null : AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isSelected ? const Color(0xFF1677F2) : AppColors.border,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (leadingIcon != null) ...[
+                  Icon(
+                    leadingIcon,
+                    size: 14,
+                    color: isSelected
+                        ? AppColors.surface
+                        : const Color(0xFF64748B),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight:
+                        isSelected ? FontWeight.w600 : FontWeight.normal,
+                    color:
+                        isSelected ? AppColors.surface : AppColors.primaryText,
+                  ),
+                ),
+                if (isSelected) ...[
+                  const SizedBox(width: 4),
+                  const Icon(Icons.check, size: 14, color: AppColors.surface),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildClassesTab(BuildContext context) {
     return Column(
       children: [
@@ -797,122 +851,88 @@ class _TeacherShellState extends State<TeacherShell> {
               bottom: BorderSide(color: AppColors.border),
             ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _buildSubTabButton(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 4,
+                child: _buildClassesPrimaryButton(
                   title: 'Student Roster',
                   isSelected: _classesSubTab == 0,
-                  onTap: () {
-                    setState(() => _classesSubTab = 0);
-                    if (_rosterSegment == 0) {
-                      _loadHomeroomRoster();
-                    } else if (_rosterSegment == 1) {
-                      _loadTaughtRoster();
-                    }
-                  },
+                  onTap: () => _selectClassesSubTab(context, 0),
                 ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 4,
+                child: _buildClassesPrimaryButton(
                   title: 'Update Student Details',
                   isSelected: _classesSubTab == 5,
-                  onTap: () {
-                    setState(() {
-                      _classesSubTab = 5;
-                      _rosterSegment = 0;
-                    });
-                    _loadHomeroomRoster();
-                  },
+                  onTap: () => _selectClassesSubTab(context, 5),
                 ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 3,
+                child: _buildClassesPrimaryButton(
                   title: 'Homework',
                   isSelected: _classesSubTab == 1,
-                  onTap: () {
-                    setState(() => _classesSubTab = 1);
-                    context.read<HomeworkBloc>().add(
-                          const LoadTeacherHomeworkEvent(),
-                        );
-                  },
+                  onTap: () => _selectClassesSubTab(context, 1),
                 ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Study Materials',
-                  isSelected: _classesSubTab == 2,
-                  onTap: () {
-                    setState(() => _classesSubTab = 2);
-                    final cId = _activeClassId ?? '';
-                    final sId = _activeSubjectId ?? '';
-                    if (cId.isNotEmpty && sId.isNotEmpty) {
-                      context.read<MaterialsBloc>().add(
-                            LoadClassMaterialsEvent(cId, sId),
-                          );
-                    }
-                  },
+              ),
+              const SizedBox(width: 6),
+              PopupMenuButton<int>(
+                tooltip: 'More Classes',
+                position: PopupMenuPosition.under,
+                offset: const Offset(0, 4),
+                padding: EdgeInsets.zero,
+                elevation: 8,
+                color: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Syllabus & Topics',
-                  isSelected: _classesSubTab == 3,
-                  onTap: () {
-                    setState(() => _classesSubTab = 3);
-                    final cId = _activeClassId ?? '';
-                    final sId = _activeSubjectId ?? '';
-                    if (cId.isNotEmpty && sId.isNotEmpty) {
-                      context.read<CurriculumBloc>().add(
-                            LoadCurriculumUnitsEvent(cId, sId),
-                          );
-                    }
-                  },
-                ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Examinations',
-                  isSelected: _classesSubTab == 4,
-                  onTap: () {
-                    setState(() => _classesSubTab = 4);
-                    context.read<ExamsBloc>().add(const LoadExamsEvent());
-                  },
-                ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'My Timetable',
-                  isSelected: _classesSubTab == 6,
-                  onTap: () {
-                    setState(() => _classesSubTab = 6);
-                    context.read<ScheduleBloc>().add(const LoadTeacherTimetableEvent());
-                  },
-                ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Substitutions',
-                  isSelected: _classesSubTab == 7,
-                  onTap: () {
-                    setState(() => _classesSubTab = 7);
-                    context.read<ScheduleBloc>().add(const LoadTeacherSubstitutionsEvent());
-                  },
-                ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Online Classes',
-                  isSelected: _classesSubTab == 8,
-                  onTap: () {
-                    setState(() => _classesSubTab = 8);
-                    context.read<ScheduleBloc>().add(const LoadOnlineClassesEvent());
-                  },
-                ),
-                if (_allocations?.homeroom != null) ...[
-                  const SizedBox(width: 8),
-                  _buildSubTabButton(
-                    title: 'Birthdays',
-                    isSelected: _classesSubTab == 9,
-                    onTap: () => setState(() => _classesSubTab = 9),
+                onSelected: (tab) => _selectClassesSubTab(context, tab),
+                itemBuilder: (context) => [
+                  _buildClassesMenuItem(
+                    tab: 2,
+                    title: 'Study Materials',
+                    icon: Icons.menu_book_outlined,
                   ),
+                  _buildClassesMenuItem(
+                    tab: 3,
+                    title: 'Syllabus & Topics',
+                    icon: Icons.schema_outlined,
+                  ),
+                  _buildClassesMenuItem(
+                    tab: 4,
+                    title: 'Examinations',
+                    icon: Icons.assignment_outlined,
+                  ),
+                  _buildClassesMenuItem(
+                    tab: 6,
+                    title: 'My Timetable',
+                    icon: Icons.calendar_month_outlined,
+                  ),
+                  _buildClassesMenuItem(
+                    tab: 7,
+                    title: 'Substitutions',
+                    icon: Icons.swap_horiz_outlined,
+                  ),
+                  _buildClassesMenuItem(
+                    tab: 8,
+                    title: 'Online Classes',
+                    icon: Icons.video_call_outlined,
+                  ),
+                  if (_allocations?.homeroom != null)
+                    _buildClassesMenuItem(
+                      tab: 9,
+                      title: 'Birthdays',
+                      icon: Icons.cake_outlined,
+                    ),
                 ],
-              ],
-            ),
+                child: _buildClassesMenuButton(),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -1020,6 +1040,179 @@ class _TeacherShellState extends State<TeacherShell> {
     );
   }
 
+  Widget _buildClassesPrimaryButton({
+    required String title,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+          decoration: BoxDecoration(
+            gradient: isSelected
+                ? const LinearGradient(
+                    colors: [Color(0xFF1677F2), Color(0xFF24B9F2)],
+                  )
+                : null,
+            color: isSelected ? null : AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF1677F2)
+                  : const Color(0xFFE3ECF8),
+            ),
+          ),
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              color: isSelected ? Colors.white : const Color(0xFF14233F),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassesMenuButton() {
+    final isSelected = !const {0, 1, 5}.contains(_classesSubTab);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        gradient: isSelected
+            ? const LinearGradient(
+                colors: [Color(0xFF1677F2), Color(0xFF24B9F2)],
+              )
+            : null,
+        color: isSelected ? null : AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isSelected ? const Color(0xFF1677F2) : const Color(0xFFE3ECF8),
+        ),
+      ),
+      child: Icon(
+        Icons.menu_rounded,
+        size: 20,
+        color: isSelected ? Colors.white : const Color(0xFF14233F),
+      ),
+    );
+  }
+
+  PopupMenuItem<int> _buildClassesMenuItem({
+    required int tab,
+    required String title,
+    required IconData icon,
+  }) {
+    final isSelected = _classesSubTab == tab;
+    return PopupMenuItem<int>(
+      value: tab,
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: SizedBox(
+        width: 176,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFFEFF6FF) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: isSelected
+                    ? const Color(0xFF1677F2)
+                    : const Color(0xFF64748B),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected
+                        ? const Color(0xFF1677F2)
+                        : const Color(0xFF14233F),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _selectClassesSubTab(BuildContext context, int tab) {
+    setState(() {
+      _classesSubTab = tab;
+      if (tab == 5) _rosterSegment = 0;
+    });
+
+    switch (tab) {
+      case 0:
+        if (_rosterSegment == 0) {
+          _loadHomeroomRoster();
+        } else if (_rosterSegment == 1) {
+          _loadTaughtRoster();
+        }
+        break;
+      case 1:
+        context.read<HomeworkBloc>().add(const LoadTeacherHomeworkEvent());
+        break;
+      case 2:
+        final classId = _activeClassId ?? '';
+        final subjectId = _activeSubjectId ?? '';
+        if (classId.isNotEmpty && subjectId.isNotEmpty) {
+          context.read<MaterialsBloc>().add(
+                LoadClassMaterialsEvent(classId, subjectId),
+              );
+        }
+        break;
+      case 3:
+        final classId = _activeClassId ?? '';
+        final subjectId = _activeSubjectId ?? '';
+        if (classId.isNotEmpty && subjectId.isNotEmpty) {
+          context.read<CurriculumBloc>().add(
+                LoadCurriculumUnitsEvent(classId, subjectId),
+              );
+        }
+        break;
+      case 4:
+        context.read<ExamsBloc>().add(const LoadExamsEvent());
+        break;
+      case 5:
+        _loadHomeroomRoster();
+        break;
+      case 6:
+        context.read<ScheduleBloc>().add(const LoadTeacherTimetableEvent());
+        break;
+      case 7:
+        context.read<ScheduleBloc>().add(const LoadTeacherSubstitutionsEvent());
+        break;
+      case 8:
+        context.read<ScheduleBloc>().add(const LoadOnlineClassesEvent());
+        break;
+    }
+  }
+
   Widget _buildRosterSection(BuildContext context) {
     final isDetailsTab = _classesSubTab == 5;
     final effectiveSegment = isDetailsTab ? 0 : _rosterSegment;
@@ -1053,13 +1246,13 @@ class _TeacherShellState extends State<TeacherShell> {
           Container(
             width: double.infinity,
             color: AppColors.surface,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _buildSubTabButton(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _buildRosterSegmentButton(
                     title: 'Homeroom',
+                    icon: Icons.home_outlined,
                     isSelected: _rosterSegment == 0,
                     onTap: () {
                       setState(() {
@@ -1070,9 +1263,12 @@ class _TeacherShellState extends State<TeacherShell> {
                       _loadHomeroomRoster();
                     },
                   ),
-                  const SizedBox(width: 8),
-                  _buildSubTabButton(
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _buildRosterSegmentButton(
                     title: 'All Taught Students',
+                    icon: Icons.groups_outlined,
                     isSelected: _rosterSegment == 1,
                     onTap: () {
                       setState(() {
@@ -1081,9 +1277,12 @@ class _TeacherShellState extends State<TeacherShell> {
                       _loadTaughtRoster();
                     },
                   ),
-                  const SizedBox(width: 8),
-                  _buildSubTabButton(
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _buildRosterSegmentButton(
                     title: 'Classes & Sections',
+                    icon: Icons.class_outlined,
                     isSelected: _rosterSegment == 2,
                     onTap: () {
                       setState(() {
@@ -1091,8 +1290,8 @@ class _TeacherShellState extends State<TeacherShell> {
                       });
                     },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         Expanded(
@@ -1109,6 +1308,75 @@ class _TeacherShellState extends State<TeacherShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildRosterSegmentButton({
+    required String title,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          decoration: BoxDecoration(
+            gradient: isSelected
+                ? const LinearGradient(
+                    colors: [Color(0xFF1677F2), Color(0xFF24B9F2)],
+                  )
+                : null,
+            color: isSelected ? null : AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF1677F2)
+                  : const Color(0xFFE3ECF8),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isSelected
+                    ? const Color(0xFF1677F2).withValues(alpha: 0.16)
+                    : const Color(0xFF102A56).withValues(alpha: 0.05),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: isSelected ? Colors.white : const Color(0xFF64748B),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : const Color(0xFF14233F),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1243,67 +1511,38 @@ class _TeacherShellState extends State<TeacherShell> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      label: const Text('All Subjects', style: TextStyle(fontSize: 11)),
-                      selected: _selectedSubjectFilter == null,
+                    child: _buildClassesFilterChip(
+                      title: 'All Subjects',
+                      isSelected: _selectedSubjectFilter == null,
                       onSelected: (val) {
                         if (val) setState(() => _selectedSubjectFilter = null);
                       },
-                      backgroundColor: AppColors.scaffoldBackground,
-                      selectedColor: AppColors.primaryText,
-                      checkmarkColor: AppColors.surface,
-                      labelStyle: TextStyle(
-                        color: _selectedSubjectFilter == null
-                            ? AppColors.surface
-                            : AppColors.primaryText,
-                        fontSize: 11,
-                      ),
                     ),
                   ),
                   ...subjects.map((sub) {
                     final isSel = _selectedSubjectFilter == sub.id;
                     return Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(
-                          sub.code.isNotEmpty ? '${sub.name} (${sub.code})' : sub.name,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        selected: isSel,
+                      child: _buildClassesFilterChip(
+                        title: sub.code.isNotEmpty
+                            ? '${sub.name} (${sub.code})'
+                            : sub.name,
+                        isSelected: isSel,
                         onSelected: (val) {
                           setState(() {
                             _selectedSubjectFilter = val ? sub.id : null;
                           });
                         },
-                        backgroundColor: AppColors.scaffoldBackground,
-                        selectedColor: AppColors.primaryText,
-                        checkmarkColor: AppColors.surface,
-                        labelStyle: TextStyle(
-                          color: isSel ? AppColors.surface : AppColors.primaryText,
-                          fontSize: 11,
-                        ),
                       ),
                     );
                   }),
                   Padding(
                     padding: const EdgeInsets.only(left: 4),
-                    child: FilterChip(
-                      avatar: Icon(
-                        Icons.view_agenda_outlined,
-                        size: 14,
-                        color: _groupBySubject ? AppColors.surface : AppColors.primaryAccent,
-                      ),
-                      label: const Text('Group by Subject', style: TextStyle(fontSize: 11)),
-                      selected: _groupBySubject,
+                    child: _buildClassesFilterChip(
+                      title: 'Group by Subject',
+                      leadingIcon: Icons.view_agenda_outlined,
+                      isSelected: _groupBySubject,
                       onSelected: (val) => setState(() => _groupBySubject = val),
-                      backgroundColor: AppColors.indigo50,
-                      selectedColor: AppColors.primaryAccent,
-                      checkmarkColor: AppColors.surface,
-                      labelStyle: TextStyle(
-                        color: _groupBySubject ? AppColors.surface : AppColors.primaryAccent,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11,
-                      ),
                     ),
                   ),
                 ],
@@ -1321,21 +1560,12 @@ class _TeacherShellState extends State<TeacherShell> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      label: const Text('All Classes', style: TextStyle(fontSize: 11)),
-                      selected: _selectedClassSectionFilter == null,
+                    child: _buildClassesFilterChip(
+                      title: 'All Classes',
+                      isSelected: _selectedClassSectionFilter == null,
                       onSelected: (val) {
                         if (val) setState(() => _selectedClassSectionFilter = null);
                       },
-                      backgroundColor: AppColors.scaffoldBackground,
-                      selectedColor: AppColors.primaryText,
-                      checkmarkColor: AppColors.surface,
-                      labelStyle: TextStyle(
-                        color: _selectedClassSectionFilter == null
-                            ? AppColors.surface
-                            : AppColors.primaryText,
-                        fontSize: 11,
-                      ),
                     ),
                   ),
                   ...classSections.map((cs) {
@@ -1343,21 +1573,14 @@ class _TeacherShellState extends State<TeacherShell> {
                     final isSel = _selectedClassSectionFilter == key;
                     return Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(cs.label, style: const TextStyle(fontSize: 11)),
-                        selected: isSel,
+                      child: _buildClassesFilterChip(
+                        title: cs.label,
+                        isSelected: isSel,
                         onSelected: (val) {
                           setState(() {
                             _selectedClassSectionFilter = val ? key : null;
                           });
                         },
-                        backgroundColor: AppColors.scaffoldBackground,
-                        selectedColor: AppColors.primaryText,
-                        checkmarkColor: AppColors.surface,
-                        labelStyle: TextStyle(
-                          color: isSel ? AppColors.surface : AppColors.primaryText,
-                          fontSize: 11,
-                        ),
                       ),
                     );
                   }),
