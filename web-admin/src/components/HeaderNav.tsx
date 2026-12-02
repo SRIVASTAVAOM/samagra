@@ -72,7 +72,13 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
       </button>
 
       {/* Brand */}
-      <Link href={isSuperAdmin ? '/super-admin' : '/dashboard'} className="flex items-center gap-2 min-w-0 shrink-0 mr-2">
+      {/* Logo click opens the dashboard (Dashboard has no separate header menu item) */}
+      <Link
+        href={isSuperAdmin ? '/super-admin' : '/dashboard'}
+        title="Dashboard"
+        aria-label="Go to dashboard"
+        className="flex items-center gap-2 min-w-0 shrink-0 mr-2 rounded-xl"
+      >
         <span className="w-11 h-11 rounded-xl bg-white ring-1 ring-[#cfe3fb] flex items-center justify-center overflow-hidden shrink-0">
           <Image src="/samagra-mark.png" alt="Samagra" width={38} height={38} priority />
         </span>
@@ -86,7 +92,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
 
       {/* Menu groups (only where they fit; smaller screens use the drawer) */}
       <nav ref={navRef} aria-label="Main menu" className="hidden xl:flex items-center gap-0.5 flex-1 min-w-0 mr-2">
-        {groups.map(group => {
+        {/* Dashboard is reached from the logo, so it is not listed in the header menu. */}
+        {groups.filter(g => isSuperAdmin || g.title !== 'Dashboard').map(group => {
           const GroupIcon = group.icon;
           const groupActive = group.items.some(i => i.href && i.href === currentHref);
           const baseBtn = `flex items-center gap-1 px-1.5 min-[1440px]:gap-1.5 min-[1440px]:px-2 py-1.5 rounded-md text-[13px] whitespace-nowrap transition-colors cursor-pointer
