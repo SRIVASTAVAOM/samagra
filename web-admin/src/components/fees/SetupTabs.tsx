@@ -71,12 +71,12 @@ export function MonthsTab() {
   return (
     <Panel title={`Billing months for ${year?.label ?? ''}`} bodyClass="p-0">
       <table className="w-full text-sm">
-        <thead><tr className="bg-[#F5F7FF] text-[11px] uppercase tracking-wide text-slate-500 whitespace-nowrap text-left">
-          <th className="px-4 py-2.5 font-semibold">Month</th><th className="px-3 py-2.5 font-semibold">Due date</th><th className="px-4 py-2.5 font-semibold">Transport fee</th>
+        <thead><tr className="bg-slate-50 text-xs text-slate-500 whitespace-nowrap border-b border-slate-200 text-left">
+          <th className="px-4 py-2.5 font-medium">Month</th><th className="px-3 py-2.5 font-medium">Due date</th><th className="px-4 py-2.5 font-medium">Transport fee</th>
         </tr></thead>
         <tbody>
           {periods.map((p) => (
-            <tr key={p.id} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]">
+            <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
               <td className="px-4 py-2">{p.name}</td>
               <td className="px-3 py-1.5"><Input type="date" className="w-40" defaultValue={p.due_date} onBlur={(e) => { if (e.target.value && e.target.value !== p.due_date) patch(p.id, { dueDate: e.target.value }); }} /></td>
               <td className="px-4 py-2">
@@ -122,12 +122,12 @@ export function HeadsTab() {
   };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
+    <div className="grid gap-4 [&>*:last-child]:max-w-xl 2xl:[&>*:last-child]:max-w-none 2xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
       <Panel title="Fee heads" bodyClass="p-0">
         <table className="w-full text-sm">
-          <thead><tr className="bg-[#F5F7FF] text-[11px] uppercase tracking-wide text-slate-500 whitespace-nowrap text-left">
-            <th className="px-4 py-2.5 font-semibold">Name</th><th className="px-3 py-2.5 font-semibold">Code</th><th className="px-3 py-2.5 font-semibold">Charged</th>
-            <th className="px-3 py-2.5 font-semibold text-right">Order</th><th className="px-4 py-2" />
+          <thead><tr className="bg-slate-50 text-xs text-slate-500 whitespace-nowrap border-b border-slate-200 text-left">
+            <th className="px-4 py-2.5 font-medium">Name</th><th className="px-3 py-2.5 font-medium">Code</th><th className="px-3 py-2.5 font-medium">Charged</th>
+            <th className="px-3 py-2 font-medium text-right">Order</th><th className="px-4 py-2" />
           </tr></thead>
           <tbody>
             {setup?.heads.map((h) => (
@@ -277,14 +277,14 @@ export function StructureTab() {
         {!grid.length ? <Empty>No fees set for this class yet.</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="bg-[#F5F7FF] text-[11px] uppercase tracking-wide text-slate-500 whitespace-nowrap">
-                <th className="px-4 py-2.5 text-left font-semibold">Fee head</th>
+              <thead><tr className="bg-slate-50 text-xs text-slate-500 whitespace-nowrap border-b border-slate-200">
+                <th className="px-4 py-2.5 text-left font-medium">Fee head</th>
                 {periods.map((p) => <th key={p.id} className="px-2 py-2 text-right font-medium">{title(p.code)}</th>)}
-                <th className="px-4 py-2.5 text-right font-semibold">Year</th>
+                <th className="px-4 py-2.5 text-right font-medium">Year</th>
               </tr></thead>
               <tbody>
                 {grid.map((g, i) => (
-                  <tr key={i} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]">
+                  <tr key={i} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
                     <td className="px-4 py-2 whitespace-nowrap">{g.head}{g.applies !== 'ALL' && <span className="text-xs text-slate-500"> ({g.applies === 'NEW' ? 'new admissions' : 'continuing'})</span>}</td>
                     {periods.map((p) => <td key={p.id} className="px-2 py-2 text-right tabular-nums">{g.byPeriod[p.id] ? g.byPeriod[p.id].toLocaleString('en-IN') : <span className="text-slate-300">–</span>}</td>)}
                     <td className="px-4 py-2 text-right tabular-nums font-medium">{inr(g.total)}</td>
@@ -340,7 +340,7 @@ export function StudentsTab() {
         {!missing ? <Empty>Checking…</Empty> : !missing.length ? <Empty>All active students are added.</Empty> : (
           <table className="w-full text-sm"><tbody>
             {missing.slice(0, 200).map((m: any) => (
-              <tr key={m.adm_no} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]"><td className="px-4 py-1.5 w-32">{m.adm_no}</td><td className="px-4 py-1.5">{m.name}</td></tr>
+              <tr key={m.adm_no} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70"><td className="px-4 py-1.5 w-32">{m.adm_no}</td><td className="px-4 py-1.5">{m.name}</td></tr>
             ))}
           </tbody></table>
         )}
@@ -385,18 +385,18 @@ export function ConcessionsTab() {
   };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] items-start">
+    <div className="grid gap-4 [&>*:last-child]:max-w-xl 2xl:[&>*:last-child]:max-w-none 2xl:grid-cols-[minmax(0,1fr)_22rem] items-start">
       <div className="space-y-4">
         <Panel title="Category concessions" bodyClass="p-0">
           {!rules.length ? <Empty>No category concessions yet.</Empty> : (
             <table className="w-full text-sm">
-              <thead><tr className="bg-[#F5F7FF] text-[11px] uppercase tracking-wide text-slate-500 whitespace-nowrap text-left">
-                <th className="px-4 py-2.5 font-semibold">Category</th><th className="px-3 py-2.5 font-semibold">Fee head</th><th className="px-3 py-2.5 font-semibold">Months</th>
-                <th className="px-3 py-2.5 font-semibold text-right">Concession</th><th className="px-4 py-2" />
+              <thead><tr className="bg-slate-50 text-xs text-slate-500 whitespace-nowrap border-b border-slate-200 text-left">
+                <th className="px-4 py-2.5 font-medium">Category</th><th className="px-3 py-2.5 font-medium">Fee head</th><th className="px-3 py-2.5 font-medium">Months</th>
+                <th className="px-3 py-2 font-medium text-right">Concession</th><th className="px-4 py-2" />
               </tr></thead>
               <tbody>
                 {rules.map((r) => (
-                  <tr key={r.id} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]">
+                  <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
                     <td className="px-4 py-2">{title(r.category_name)}</td><td className="px-3 py-2">{r.head_name}</td>
                     <td className="px-3 py-2">{r.period_code ? title(r.period_code) : 'All'}</td>
                     <td className="px-3 py-2 text-right">{r.conc_type === 'PERCENT' ? `${Number(r.value)}%` : `${inr(r.value)} / month`}</td>
@@ -475,10 +475,10 @@ export function TransportTab() {
   if (!t) return <Empty>Loading…</Empty>;
   const noBus = periods.filter((p) => !p.transport_applicable).map((p) => title(p.code));
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
+    <div className="grid gap-4 [&>*:last-child]:max-w-xl 2xl:[&>*:last-child]:max-w-none 2xl:grid-cols-[minmax(0,1fr)_20rem] items-start">
       <Panel title="Routes and stops" actions={<Btn size="sm" onClick={addRoute}>Add route</Btn>} bodyClass="p-0">
         {!t.routes.length ? <Empty>No routes yet.</Empty> : t.routes.map((r: any) => (
-          <div key={r.id} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]">
+          <div key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
             <div className="flex items-center justify-between px-4 py-2 bg-slate-50">
               <div className="text-sm font-medium">{title(r.name)}{r.bus_no && <span className="ml-2 font-normal text-slate-500">Bus {r.bus_no}</span>}</div>
               <Btn size="sm" onClick={() => addStop(r)}>Add stop</Btn>
@@ -503,7 +503,7 @@ export function TransportTab() {
         {!t.buses.length ? <Empty>No buses yet.</Empty> : (
           <table className="w-full text-sm"><tbody>
             {t.buses.map((b: any) => (
-              <tr key={b.id} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]">
+              <tr key={b.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
                 <td className="px-4 py-2 font-medium">{b.bus_no}</td>
                 <td className="px-4 py-2 text-slate-600">{b.driver_name}{b.driver_phone ? `, ${b.driver_phone}` : ''}</td>
               </tr>
