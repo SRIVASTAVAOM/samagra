@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/samagra_back_button.dart';
 import '../../academics/bloc/academics_bloc.dart';
 import '../../academics/bloc/academics_event.dart';
@@ -682,6 +681,7 @@ class _TeacherShellState extends State<TeacherShell> {
                   title: 'Mark Class Attendance',
                   isSelected: _attendanceSubTab == 0,
                   onTap: () => setState(() => _attendanceSubTab = 0),
+                  useBlueGradient: true,
                 ),
               ),
               const SizedBox(width: 8),
@@ -690,6 +690,7 @@ class _TeacherShellState extends State<TeacherShell> {
                   title: 'My Own Attendance',
                   isSelected: _attendanceSubTab == 1,
                   onTap: () => setState(() => _attendanceSubTab = 1),
+                  useBlueGradient: true,
                 ),
               ),
             ],
@@ -1830,13 +1831,19 @@ class _TeacherShellState extends State<TeacherShell> {
                           ),
                           child: Row(
                             children: [
-                              UserAvatar(
-                                name: student.fullName.isNotEmpty
-                                    ? student.fullName
-                                    : 'Student',
-                                avatarUrl: student.avatarUrl,
+                              CircleAvatar(
                                 radius: 16,
-                                fontSize: 12,
+                                backgroundColor: AppColors.scaffoldBackground,
+                                child: Text(
+                                  student.fullName.isNotEmpty
+                                      ? student.fullName[0].toUpperCase()
+                                      : 'S',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primaryText,
+                                  ),
+                                ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
@@ -1855,7 +1862,7 @@ class _TeacherShellState extends State<TeacherShell> {
                                     ),
                                     Text(
                                       [
-                                        ?csLabel,
+                                        csLabel,
                                         if (student.admissionNumber.isNotEmpty)
                                           'Adm: ${student.admissionNumber}',
                                       ].join(' • '),

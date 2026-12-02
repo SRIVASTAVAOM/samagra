@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_colors.dart';
@@ -194,101 +196,33 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
           final filteredRecords = _filterRecords(allRecords);
           final presentCount =
               filteredRecords.where((r) => r.status == 'PRESENT').length;
-
-          String summaryTitle;
-          if (_selectedDate != null) {
-            summaryTitle = 'Attendance on ${_formatFullDate(_selectedDate!)}';
-          } else if (_selectedMonth != null) {
-            summaryTitle = 'Attendance for ${_formatMonthYear(_selectedMonth!)}';
-          } else {
-            summaryTitle = 'My Staff Attendance';
-          }
+          final absentCount =
+              filteredRecords.where((r) => r.status == 'ABSENT').length;
+          final recordedDays = presentCount + absentCount;
+          final attendancePercentage = recordedDays == 0
+              ? 0.0
+              : presentCount * 100 / recordedDays;
 
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
             children: [
-              // Filter Bar (Month & Date Filters)
               _buildFilterBar(context, allRecords),
-
-              // Summary Banner
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            summaryTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _selectedDate != null
-                                ? (filteredRecords.isNotEmpty
-                                    ? filteredRecords.first.status
-                                    : 'NO RECORD')
-                                : '$presentCount / ${filteredRecords.length} Days Logged',
-                            style: TextStyle(
-                              fontSize: _selectedDate != null ? 18 : 18,
-                              fontWeight: FontWeight.bold,
-                              color: _selectedDate != null
-                                  ? (filteredRecords.isNotEmpty &&
-                                          filteredRecords.first.status ==
-                                              'PRESENT'
-                                      ? const Color(0xFF15803D)
-                                      : const Color(0xFFB91C1C))
-                                  : AppColors.primaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppColors.scaffoldBackground,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Text(
-                        _selectedDate != null
-                            ? (filteredRecords.isNotEmpty
-                                ? '1 Day Checked'
-                                : '0 Days')
-                            : 'Biometric / System Logs',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.secondaryText,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              _buildOverallAttendanceCard(
+                attendancePercentage: attendancePercentage,
+                presentCount: presentCount,
+                absentCount: absentCount,
               ),
-              const SizedBox(height: 16),
-
+              const SizedBox(height: 14),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Attendance Records',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryText,
+                  const Expanded(
+                    child: Text(
+                      'Attendance Logs',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
                     ),
                   ),
                   Text(
@@ -300,16 +234,17 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 7),
 
               if (filteredRecords.isEmpty)
                 Container(
-                  margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 20, vertical: 28),
+                    horizontal: 20,
+                    vertical: 24,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Column(
@@ -320,7 +255,9 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                       Text(
                         _selectedDate != null
                             ? 'No attendance recorded on ${_formatFullDate(_selectedDate!)}.'
-                            : 'No attendance records found for ${_formatMonthYear(_selectedMonth!)}.',
+                            : _selectedMonth != null
+                                ? 'No attendance records found for ${_formatMonthYear(_selectedMonth!)}.'
+                                : 'No attendance records found.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                             fontSize: 13, color: AppColors.secondaryText),
@@ -350,18 +287,189 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
     );
   }
 
+  Widget _buildOverallAttendanceCard({
+    required double attendancePercentage,
+    required int presentCount,
+    required int absentCount,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5ECF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final chartSize = math.min(136.0, constraints.maxWidth * 0.44);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Overall Attendance',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: null,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      foregroundColor: AppColors.slate600,
+                      disabledForegroundColor: AppColors.slate600,
+                      backgroundColor: const Color(0xFFF7F9FC),
+                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                    child: const Text(
+                      'Biometric / System Logs',
+                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  SizedBox(
+                    width: chartSize,
+                    height: chartSize,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CustomPaint(
+                          size: Size.square(chartSize),
+                          painter: _AttendanceDonutPainter(
+                            percentage: attendancePercentage,
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${attendancePercentage.toStringAsFixed(0)}%',
+                              style: const TextStyle(
+                                fontSize: 24,
+                                height: 1.1,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Overall',
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildAttendanceLegend(
+                          color: const Color(0xFF0875E8),
+                          label: 'Present',
+                          count: presentCount,
+                        ),
+                        const SizedBox(height: 12),
+                        _buildAttendanceLegend(
+                          color: const Color(0xFFE53935),
+                          label: 'Absent',
+                          count: absentCount,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAttendanceLegend({
+    required Color color,
+    required String label,
+    required int count,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                color: AppColors.secondaryText,
+              ),
+            ),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildFilterBar(
       BuildContext context, List<StaffAttendanceRecordModel> records) {
     final availableMonths = _getAvailableMonths(records);
     final hasActiveFilter = _selectedMonth != null || _selectedDate != null;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -374,8 +482,8 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                   height: 40,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
-                    color: AppColors.scaffoldBackground,
-                    borderRadius: BorderRadius.circular(6),
+                    color: const Color(0xFFF7F9FC),
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(
                       color: _selectedMonth != null && _selectedDate == null
                           ? AppColors.primaryAccent
@@ -453,15 +561,15 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
               // Date Picker Button
               InkWell(
                 onTap: () => _pickDate(context, records),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(9),
                 child: Container(
                   height: 40,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: _selectedDate != null
                         ? AppColors.primaryAccent.withValues(alpha: 0.1)
-                        : AppColors.scaffoldBackground,
-                    borderRadius: BorderRadius.circular(6),
+                        : const Color(0xFFF7F9FC),
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(
                       color: _selectedDate != null
                           ? AppColors.primaryAccent
@@ -506,8 +614,8 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                     height: 40,
                     width: 36,
                     decoration: BoxDecoration(
-                      color: AppColors.scaffoldBackground,
-                      borderRadius: BorderRadius.circular(6),
+                      color: const Color(0xFFF7F9FC),
+                      borderRadius: BorderRadius.circular(9),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: const Icon(Icons.close,
@@ -523,22 +631,30 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
             const SizedBox(height: 8),
             Row(
               children: [
-                const Text(
-                  'Active Filter: ',
-                  style: TextStyle(
-                      fontSize: 11, color: AppColors.secondaryText),
-                ),
-                Text(
-                  _selectedDate != null
-                      ? 'Date: ${_formatFullDate(_selectedDate!)}'
-                      : 'Month: ${_formatMonthYear(_selectedMonth!)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primaryAccent,
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      style: const TextStyle(fontSize: 11),
+                      children: [
+                        const TextSpan(
+                          text: 'Active Filter: ',
+                          style: TextStyle(color: AppColors.secondaryText),
+                        ),
+                        TextSpan(
+                          text: _selectedDate != null
+                              ? 'Date: ${_formatFullDate(_selectedDate!)}'
+                              : 'Month: ${_formatMonthYear(_selectedMonth!)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryAccent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Spacer(),
                 InkWell(
                   onTap: _clearFilters,
                   child: const Text(
@@ -560,34 +676,72 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
 
   Widget _buildRecordTile(StaffAttendanceRecordModel record) {
     final isPresent = record.status == 'PRESENT';
+    final isAbsent = record.status == 'ABSENT';
+    final badgeColor = isPresent
+        ? const Color(0xFF15803D)
+        : isAbsent
+            ? const Color(0xFFB91C1C)
+            : const Color(0xFFB45309);
+    final badgeBackground = isPresent
+        ? const Color(0xFFF0FDF4)
+        : isAbsent
+            ? const Color(0xFFFEF2F2)
+            : const Color(0xFFFFFBEB);
+    final badgeBorder = isPresent
+        ? const Color(0xFF86EFAC)
+        : isAbsent
+            ? const Color(0xFFFCA5A5)
+            : const Color(0xFFFDE68A);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.border),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x070D2445),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  record.attendanceDate.split('T')[0],
+                  _formatRecordDate(record.attendanceDate),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.primaryText,
                   ),
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  'Marked by: ${record.staffName?.isNotEmpty == true ? record.staffName : '—'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
                 if (record.remarks != null && record.remarks!.isNotEmpty)
                   Text(
                     'Remark: ${record.remarks}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 10,
                       fontStyle: FontStyle.italic,
                       color: AppColors.secondaryText,
                     ),
@@ -596,26 +750,18 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: isPresent
-                  ? const Color(0xFFF0FDF4)
-                  : const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: isPresent
-                    ? const Color(0xFF86EFAC)
-                    : const Color(0xFFFCA5A5),
-              ),
+              color: badgeBackground,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: badgeBorder),
             ),
             child: Text(
               record.status,
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: isPresent
-                    ? const Color(0xFF15803D)
-                    : const Color(0xFFB91C1C),
+                fontSize: 9,
+                fontWeight: FontWeight.w700,
+                color: badgeColor,
               ),
             ),
           ),
@@ -623,4 +769,53 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
       ),
     );
   }
+
+  String _formatRecordDate(String value) {
+    final datePart = value.split('T').first;
+    final date = DateTime.tryParse(datePart);
+    if (date == null) return datePart;
+    return _formatFullDate(date);
+  }
+}
+
+class _AttendanceDonutPainter extends CustomPainter {
+  final double percentage;
+
+  const _AttendanceDonutPainter({required this.percentage});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const strokeWidth = 9.0;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.shortestSide - strokeWidth) / 2;
+    final circle = Rect.fromCircle(center: center, radius: radius);
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color(0xFFE5EAF1)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth,
+    );
+
+    final progress = (percentage.clamp(0.0, 100.0) / 100) * 2 * math.pi;
+    if (progress <= 0) return;
+
+    canvas.drawArc(
+      circle,
+      -math.pi / 2,
+      progress,
+      false,
+      Paint()
+        ..color = const Color(0xFF0875E8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AttendanceDonutPainter oldDelegate) =>
+      oldDelegate.percentage != percentage;
 }

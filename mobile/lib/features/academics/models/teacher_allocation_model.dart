@@ -1,5 +1,11 @@
 import 'package:equatable/equatable.dart';
 
+int? _toInt(dynamic value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  return int.tryParse(value.toString());
+}
+
 class HomeroomInfo extends Equatable {
   final String id;
   final String classId;
@@ -18,14 +24,13 @@ class HomeroomInfo extends Equatable {
   });
 
   factory HomeroomInfo.fromJson(Map<String, dynamic> json) {
-    final rawCount = json['student_count'] ?? json['studentCount'];
     return HomeroomInfo(
       id: json['id'] as String? ?? '',
       classId: json['class_id'] as String? ?? '',
       className: json['class_name'] as String? ?? '',
       sectionId: json['section_id'] as String? ?? '',
       sectionName: json['section_name'] as String? ?? '',
-      studentCount: rawCount is int ? rawCount : int.tryParse(rawCount?.toString() ?? ''),
+      studentCount: _toInt(json['student_count']),
     );
   }
 
@@ -57,7 +62,6 @@ class TeacherAllocationItem extends Equatable {
   });
 
   factory TeacherAllocationItem.fromJson(Map<String, dynamic> json) {
-    final rawCount = json['student_count'] ?? json['studentCount'];
     return TeacherAllocationItem(
       id: json['id'] as String? ?? '',
       classId: json['class_id'] as String? ?? '',
@@ -67,7 +71,7 @@ class TeacherAllocationItem extends Equatable {
       subjectId: json['subject_id'] as String? ?? '',
       subjectName: json['subject_name'] as String? ?? '',
       subjectCode: json['subject_code'] as String? ?? '',
-      studentCount: rawCount is int ? rawCount : int.tryParse(rawCount?.toString() ?? ''),
+      studentCount: _toInt(json['student_count']),
     );
   }
 

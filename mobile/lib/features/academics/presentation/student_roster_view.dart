@@ -16,6 +16,10 @@ class StudentRosterView extends StatefulWidget {
   final bool showSubjectTags;
   final String? emptyMessage;
   final Function(StudentRosterItem)? onEditStudent;
+  final Future<void> Function()? onRefresh;
+  final bool showClassSectionBadge;
+  final bool showSubjectTags;
+  final String? emptyMessage;
 
   const StudentRosterView({
     super.key,
@@ -31,6 +35,10 @@ class StudentRosterView extends StatefulWidget {
     this.showSubjectTags = false,
     this.emptyMessage,
     this.onEditStudent,
+    this.onRefresh,
+    this.showClassSectionBadge = false,
+    this.showSubjectTags = false,
+    this.emptyMessage,
   });
 
   @override

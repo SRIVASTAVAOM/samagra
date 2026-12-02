@@ -178,8 +178,15 @@ void main() {
         const StaffAttendanceHistoryLoaded([
           StaffAttendanceRecordModel(
             staffId: 'stf_1',
+            staffName: 'Sunita Sharma',
             attendanceDate: '2026-10-10',
             status: 'PRESENT',
+          ),
+          StaffAttendanceRecordModel(
+            staffId: 'stf_1',
+            staffName: 'Sunita Sharma',
+            attendanceDate: '2026-10-09',
+            status: 'ABSENT',
           ),
         ]),
       );
@@ -195,10 +202,15 @@ void main() {
         ),
       );
 
-      expect(find.text('My Staff Attendance'), findsOneWidget);
-      expect(find.text('1 / 1 Days Logged'), findsOneWidget);
-      expect(find.text('2026-10-10'), findsOneWidget);
+      expect(find.text('Overall Attendance'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('1'), findsNWidgets(2));
+      expect(find.text('Present'), findsOneWidget);
+      expect(find.text('Attendance Logs'), findsOneWidget);
+      expect(find.text('10 Oct 2026'), findsOneWidget);
+      expect(find.text('Marked by: Sunita Sharma'), findsNWidgets(2));
       expect(find.text('PRESENT'), findsOneWidget);
+      expect(find.text('ABSENT'), findsOneWidget);
     });
 
     testWidgets('CoordinatorStaffAttendanceView renders wing staff attendance with stats', (tester) async {

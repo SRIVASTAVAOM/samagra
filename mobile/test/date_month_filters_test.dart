@@ -197,9 +197,10 @@ void main() {
       // Initial state
       expect(find.text('Pick Date'), findsOneWidget);
       expect(find.text('All Months'), findsOneWidget);
-      expect(find.text('1 / 2 Days Logged'), findsOneWidget);
-      expect(find.text('2026-10-05'), findsOneWidget);
-      expect(find.text('2026-08-20'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('2 records'), findsOneWidget);
+      expect(find.text('05 Oct 2026'), findsOneWidget);
+      expect(find.text('20 Aug 2026'), findsOneWidget);
 
       // Select month Aug 2026
       await tester.tap(find.text('All Months'));
@@ -209,18 +210,19 @@ void main() {
       await tester.tap(augustOption);
       await tester.pumpAndSettle();
 
-      expect(find.text('2026-08-20'), findsOneWidget);
-      expect(find.text('2026-10-05'), findsNothing);
-      expect(find.text('0 / 1 Days Logged'), findsOneWidget);
-      expect(find.text('Attendance for Aug 2026'), findsOneWidget);
+      expect(find.text('20 Aug 2026'), findsOneWidget);
+      expect(find.text('05 Oct 2026'), findsNothing);
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('1 record'), findsOneWidget);
+      expect(find.text('Clear Filter'), findsOneWidget);
 
       // Clear filter
       expect(find.text('Clear Filter'), findsOneWidget);
       await tester.tap(find.text('Clear Filter'));
       await tester.pumpAndSettle();
 
-      expect(find.text('2026-10-05'), findsOneWidget);
-      expect(find.text('2026-08-20'), findsOneWidget);
+      expect(find.text('05 Oct 2026'), findsOneWidget);
+      expect(find.text('20 Aug 2026'), findsOneWidget);
     });
 
     testWidgets('StudentNoticesView displays filters and filters by month', (tester) async {
