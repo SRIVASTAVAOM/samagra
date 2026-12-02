@@ -438,67 +438,8 @@ class _StudentShellState extends State<StudentShell> {
                       context.read<AuthBloc>().add(LogoutRequestedEvent());
                     },
                   ),
-                BlocBuilder<StudentFeaturesBloc, StudentFeaturesState>(
-                  builder: (context, state) {
-                    int unreadCount = 0;
-                    if (state is StudentNoticesLoaded) {
-                      unreadCount = state.notices.length;
-                    } else {
-                      unreadCount = context
-                          .read<StudentFeaturesBloc>()
-                          .cachedNotices
-                          .length;
-                    }
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: 'Notifications & Homework Alerts',
-                          icon: const Icon(Icons.notifications_outlined,
-                              size: 22, color: AppColors.primaryText),
-                          onPressed: () {
-                            _navigateToTab(4, servicesSubTab: 2);
-                          },
-                        ),
-                        if (unreadCount > 0)
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFE11D48),
-                                shape: BoxShape.circle,
-                              ),
-                              constraints: const BoxConstraints(
-                                minWidth: 16,
-                                minHeight: 16,
-                              ),
-                              child: Text(
-                                unreadCount > 9 ? '9+' : '$unreadCount',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-                IconButton(
-                  tooltip: 'Sign Out',
-                  icon: const Icon(Icons.logout,
-                      size: 20, color: AppColors.secondaryText),
-                  onPressed: () {
-                    context.read<AuthBloc>().add(LogoutRequestedEvent());
-                  },
-                ),
-              ],
-            ),
+                ],
+              ),
               body: PageStorage(
                 bucket: _pageStorageBucket,
                 child: _buildCurrentTab(context),
