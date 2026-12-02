@@ -13,7 +13,6 @@ import {
   ClipboardList,
   PenLine,
   FileSpreadsheet,
-  GraduationCap,
   CalendarDays,
   BookOpen,
   FolderOpen,
@@ -40,7 +39,8 @@ import {
  *
  * An item without `href` is a planned screen: it is shown as "Soon" and is not clickable.
  */
-export type NavItem = { name: string; href?: string; icon: LucideIcon };
+/** `section` puts a small heading above the item in the header dropdown (e.g. Exams, Notices inside Academics). */
+export type NavItem = { name: string; href?: string; icon: LucideIcon; section?: string };
 export type NavGroup = { title: string; icon: LucideIcon; items: NavItem[] };
 
 export const schoolNav: NavGroup[] = [
@@ -57,6 +57,8 @@ export const schoolNav: NavGroup[] = [
       { name: 'Student List', href: '/students', icon: Users },
       { name: 'Promote Class', icon: ArrowUpCircle },
       { name: 'TC / ID Card', icon: IdCard },
+      { name: 'Student Report', icon: FileBarChart, section: 'Reports' },
+      { name: 'Attendance Report', icon: UserCheck, section: 'Reports' },
     ],
   },
   {
@@ -65,8 +67,8 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Collect Fee', href: '/fees', icon: Receipt },
       { name: 'Receipts & Cheques', href: '/fees/receipts', icon: Wallet },
-      { name: 'Due List & Reports', href: '/fees/reports', icon: BarChart3 },
       { name: 'Fee Structure', href: '/fees/setup', icon: SlidersHorizontal },
+      { name: 'Fee Reports & Due List', href: '/fees/reports', icon: BarChart3, section: 'Reports' },
     ],
   },
   {
@@ -78,21 +80,18 @@ export const schoolNav: NavGroup[] = [
     ],
   },
   {
-    title: 'Exams',
-    icon: GraduationCap,
-    items: [
-      { name: 'Exam Setup', icon: ClipboardList },
-      { name: 'Marks Entry', icon: PenLine },
-      { name: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet },
-    ],
-  },
-  {
     title: 'Academics',
     icon: BookOpen,
     items: [
       { name: 'Class Timetable', href: '/timetable', icon: CalendarDays },
       { name: 'Homework', href: '/homework', icon: BookOpen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
+      { name: 'Exam Setup', icon: ClipboardList, section: 'Exams' },
+      { name: 'Marks Entry', icon: PenLine, section: 'Exams' },
+      { name: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, section: 'Exams' },
+      { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },
+      { name: 'Push Notifications', href: '/notifications', icon: Bell, section: 'Notices' },
+      { name: 'Feedback & Grievances', href: '/feedback', icon: MessageSquare, section: 'Notices' },
     ],
   },
   {
@@ -101,24 +100,6 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Staff List', href: '/staff', icon: UserCog },
       { name: 'Staff Leaves', href: '/leaves/staff', icon: CalendarCheck2 },
-    ],
-  },
-  {
-    title: 'Notices',
-    icon: Megaphone,
-    items: [
-      { name: 'Notices & Circulars', href: '/notices', icon: Megaphone },
-      { name: 'Push Notifications', href: '/notifications', icon: Bell },
-      { name: 'Feedback & Grievances', href: '/feedback', icon: MessageSquare },
-    ],
-  },
-  {
-    title: 'Reports',
-    icon: FileBarChart,
-    items: [
-      { name: 'Daily Transactions', href: '/reports/daily-transactions', icon: FileBarChart },
-      { name: 'Attendance Report', icon: UserCheck },
-      { name: 'Student Report', icon: Users },
     ],
   },
   {
