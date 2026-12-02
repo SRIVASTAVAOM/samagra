@@ -91,7 +91,7 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
       </Link>
 
       {/* Menu groups (only where they fit; smaller screens use the drawer) */}
-      <nav ref={navRef} aria-label="Main menu" className="hidden xl:flex items-center gap-0.5 flex-1 min-w-0 mr-2">
+      <nav ref={navRef} aria-label="Main menu" className="hidden xl:flex items-center justify-center gap-0.5 flex-1 min-w-0 mx-2">
         {/* Dashboard is reached from the logo, so it is not listed in the header menu. */}
         {groups.filter(g => isSuperAdmin || g.title !== 'Dashboard').map(group => {
           const GroupIcon = group.icon;
