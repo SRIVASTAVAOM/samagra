@@ -18,6 +18,7 @@ import scheduleRoutes from './modules/schedule/schedule.routes';
 import adminRoutes from './modules/admin/admin.routes';
 import superAdminRoutes from './modules/super_admin/super_admin.routes';
 import enquiryRoutes from './modules/enquiries/enquiry.routes';
+import visitorRoutes from './modules/visitors/visitor.routes';
 
 const app = express();
 
@@ -52,6 +53,7 @@ app.use('/api/v1/schedule', scheduleRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/super-admin', superAdminRoutes);
 app.use('/api/v1/enquiries', enquiryRoutes);
+app.use('/api/v1/visitors', visitorRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 
