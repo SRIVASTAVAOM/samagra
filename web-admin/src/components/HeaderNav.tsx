@@ -134,7 +134,7 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
                     ) : null;
                     if (!item.href) {
                       return (
-                        <React.Fragment key={item.name}>{heading}<div role="menuitem" aria-disabled="true" title="Jaldi aa raha hai"
+                        <React.Fragment key={item.name}>{heading}<div role="menuitem" aria-disabled="true" title="Coming soon"
                           className="flex items-center justify-between gap-3 px-3 py-2 text-[13px] text-slate-400 cursor-default">
                           <span className="flex items-center gap-2.5"><Icon className="w-4 h-4" />{item.name}</span>
                           <span className="text-[9.5px] font-bold tracking-wide px-1.5 py-px rounded bg-slate-100 text-slate-400">SOON</span>

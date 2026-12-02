@@ -67,14 +67,14 @@ type Form = ReturnType<typeof emptyForm>;
 /** Checks the same rules as the server, so mistakes show next to the field before saving. */
 function validate(f: Form): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
-  if (f.student_name.trim().length < 2) e.student_name = 'Student ka naam likhein';
-  if (!f.class_sought) e.class_sought = 'Class chunein';
-  if (f.father_name.trim().length < 2) e.father_name = 'Father ka naam likhein';
-  if (!/^[6-9]\d{9}$/.test(f.mobile.trim())) e.mobile = '10 digit ka sahi mobile number likhein';
-  if (f.alternate_mobile.trim() && !/^[6-9]\d{9}$/.test(f.alternate_mobile.trim())) e.alternate_mobile = '10 digit ka number likhein';
-  if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'Email sahi nahi hai';
-  if (f.date_of_birth && f.date_of_birth > today()) e.date_of_birth = 'Janm tithi aage ki nahi ho sakti';
-  if (f.follow_up_date && f.follow_up_date < f.enquiry_date) e.follow_up_date = 'Follow-up date enquiry date ke baad honi chahiye';
+  if (f.student_name.trim().length < 2) e.student_name = 'Enter student name';
+  if (!f.class_sought) e.class_sought = 'Select a class';
+  if (f.father_name.trim().length < 2) e.father_name = 'Enter father name';
+  if (!/^[6-9]\d{9}$/.test(f.mobile.trim())) e.mobile = 'Enter a valid 10-digit mobile number';
+  if (f.alternate_mobile.trim() && !/^[6-9]\d{9}$/.test(f.alternate_mobile.trim())) e.alternate_mobile = 'Enter a valid 10-digit number';
+  if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'Enter a valid email';
+  if (f.date_of_birth && f.date_of_birth > today()) e.date_of_birth = 'Date of birth cannot be in the future';
+  if (f.follow_up_date && f.follow_up_date < f.enquiry_date) e.follow_up_date = 'Follow-up date must be on or after the enquiry date';
   return e;
 }
 
@@ -134,7 +134,7 @@ export default function AdmissionQueryPage() {
       setItems(data.items);
       setCounts(data.counts);
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Enquiries load nahi ho payi');
+      setListError(err instanceof Error ? err.message : 'Could not load enquiries');
     } finally {
       setLoading(false);
     }
@@ -151,7 +151,7 @@ export default function AdmissionQueryPage() {
     const found = validate(form);
     setErrors(found);
     if (Object.keys(found).length) {
-      setMessage({ type: 'err', text: 'Laal rang wale fields theek karein.' });
+      setMessage({ type: 'err', text: 'Please correct the highlighted fields.' });
       return;
     }
     setSaving(true);
@@ -165,12 +165,12 @@ export default function AdmissionQueryPage() {
           alternate_mobile: form.alternate_mobile.trim(),
         }),
       });
-      setMessage({ type: 'ok', text: `Enquiry save ho gayi — No. ${saved.enquiry_no}` });
+      setMessage({ type: 'ok', text: `Enquiry saved — No. ${saved.enquiry_no}` });
       setForm(emptyForm());
       setErrors({});
       void load(filter, search);
     } catch (err) {
-      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Save nahi ho payi, dobara try karein' });
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Could not save the enquiry. Please try again.' });
     } finally {
       setSaving(false);
     }
@@ -185,7 +185,7 @@ export default function AdmissionQueryPage() {
       setItems(list => list.map(i => (i.id === item.id ? { ...i, ...updated } : i)));
       void load(filter, search);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Status update nahi ho paya');
+      alert(err instanceof Error ? err.message : 'Could not update the status');
     }
   };
 
@@ -266,14 +266,14 @@ export default function AdmissionQueryPage() {
             </select>
           </Field>
           <Field label="Reference name">
-            <input className={inputCls()} value={form.reference_name} onChange={e => set('reference_name', e.target.value)} maxLength={120} placeholder={form.source === 'Reference' ? 'Kisne bheja?' : ''} />
+            <input className={inputCls()} value={form.reference_name} onChange={e => set('reference_name', e.target.value)} maxLength={120} placeholder={form.source === 'Reference' ? 'Referred by' : ''} />
           </Field>
           <Field label="Next follow-up date" error={errors.follow_up_date}>
             <input type="date" min={form.enquiry_date} className={inputCls(errors.follow_up_date)} value={form.follow_up_date} onChange={e => set('follow_up_date', e.target.value)} />
           </Field>
           <label className="flex items-center gap-2 mt-6 text-sm text-slate-700 cursor-pointer">
             <input type="checkbox" className="w-4 h-4 accent-[#0060e0]" checked={form.transport_needed} onChange={e => set('transport_needed', e.target.checked)} />
-            School transport chahiye
+            School transport required
           </label>
           <div className="sm:col-span-2 lg:col-span-3">
             <Field label="Remarks">
@@ -314,7 +314,7 @@ export default function AdmissionQueryPage() {
           </div>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Naam, mobile ya enquiry no."
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, mobile or enquiry no."
               className="h-9 w-64 pl-9 pr-3 rounded-lg border border-slate-200 text-sm outline-none focus:border-[#0060e0]" />
           </div>
         </div>
@@ -339,7 +339,7 @@ export default function AdmissionQueryPage() {
               ) : listError ? (
                 <tr><td colSpan={8} className="px-4 py-8 text-center text-red-600">{listError}</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Abhi koi enquiry nahi hai.</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">No enquiries yet.</td></tr>
               ) : items.map(item => (
                 <tr key={item.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-semibold text-[#0060e0] whitespace-nowrap">{item.enquiry_no}</td>

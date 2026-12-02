@@ -39,7 +39,7 @@ export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
       <button
         type="button"
         onClick={onToggleLayout}
-        title={toSidebar ? 'Menu ko sidebar mein le jao' : 'Menu ko header mein le jao'}
+        title={toSidebar ? 'Move menu to sidebar' : 'Move menu to header'}
         aria-label={toSidebar ? 'Switch menu to sidebar' : 'Switch menu to header'}
         className={`hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-full border text-xs font-semibold transition cursor-pointer ${switchCls}`}
       >

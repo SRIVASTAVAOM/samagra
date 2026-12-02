@@ -111,7 +111,7 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
                     <div
                       key={item.name}
                       aria-disabled="true"
-                      title="Jaldi aa raha hai"
+                      title="Coming soon"
                       style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
                         padding: '8px 10px', borderRadius: 8, marginBottom: 2, fontSize: 13,
