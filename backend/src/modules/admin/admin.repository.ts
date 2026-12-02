@@ -2151,7 +2151,11 @@ export class AdminRepository {
   /**
    * 10b. Student Management: Create Single Student (New Admission Form)
    */
-  static async createStudent(schoolId: string, data: any): Promise<any> {
+  /**
+   * `opts.keepBlank`: leave a blank gender or section empty instead of the
+   * default 'MALE' / 'A' (used by the admission Excel import).
+   */
+  static async createStudent(schoolId: string, data: any, opts: { keepBlank?: boolean } = {}): Promise<any> {
     await this.ensureStudentPhotoColumns();
     const client = await pool.connect();
     try {
@@ -2208,7 +2212,7 @@ export class AdminRepository {
       if (!firstName) firstName = 'Student';
 
       const rollNumber = data.roll_no ? String(data.roll_no).trim() : (data.roll_number ? String(data.roll_number).trim() : null);
-      const gender = data.gender ? String(data.gender).trim().toUpperCase() : 'MALE';
+      const gender = data.gender ? String(data.gender).trim().toUpperCase() : (opts.keepBlank ? null : 'MALE');
       const dob = parseSafeDate(data.date_of_birth || data.dob);
       const admissionDate = parseSafeDate(data.admission_date || data.do_adm) || new Date().toISOString().split('T')[0];
       const phone = data.mobile ? String(data.mobile).trim() : (data.phone ? String(data.phone).trim() : null);
@@ -2289,7 +2293,7 @@ export class AdminRepository {
       let resolvedSectionName: string | null = null;
 
       const rawSection = (data.current_section_id || data.section_id || data.sec || data.section || data.section_name || '').toString().trim();
-      const effectiveSection = rawSection || 'A';
+      const effectiveSection = rawSection || (opts.keepBlank ? '' : 'A');
       if (resolvedClassId && effectiveSection) {
         const isSecUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveSection);
         if (isSecUuid) {
