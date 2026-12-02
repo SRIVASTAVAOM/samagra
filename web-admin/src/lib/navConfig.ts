@@ -60,7 +60,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Admission Query', href: '/front-desk/admission-query', icon: HelpCircle },
       { name: 'Add Visitor', href: '/front-desk/add-visitor', icon: BookUser },
       { name: 'Half Day', href: '/front-desk/half-day', icon: DoorOpen },
-      { name: 'HRM', icon: UserCog },
+      { name: 'HRM', href: '/front-desk/hrm', icon: UserCog },
     ],
   },
   {
