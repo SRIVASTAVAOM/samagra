@@ -199,7 +199,6 @@ export default function AdmissionQueryPage() {
         </span>
         <div>
           <h1 className="text-xl font-bold text-[#0f1d3a]">Admission Query</h1>
-          <p className="text-sm text-slate-500">Front desk par aayi har admission enquiry yahan darj karein aur follow-up rakhein.</p>
         </div>
       </div>
 
@@ -278,7 +277,7 @@ export default function AdmissionQueryPage() {
           </label>
           <div className="sm:col-span-2 lg:col-span-3">
             <Field label="Remarks">
-              <textarea rows={2} className={`${inputCls()} h-auto py-2`} value={form.remarks} onChange={e => set('remarks', e.target.value)} maxLength={1000} placeholder="Parents ne kya poocha, fee ki baat hui, etc." />
+              <textarea rows={2} className={`${inputCls()} h-auto py-2`} value={form.remarks} onChange={e => set('remarks', e.target.value)} maxLength={1000} />
             </Field>
           </div>
         </Section>
