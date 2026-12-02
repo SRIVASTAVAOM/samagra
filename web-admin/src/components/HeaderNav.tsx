@@ -143,7 +143,7 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
                     }
                     const active = item.href === currentHref;
                     return (
-                      <React.Fragment key={item.href}>{heading}<Link href={item.href} role="menuitem" aria-current={active ? 'page' : undefined}
+                      <React.Fragment key={item.href}>{heading}<Link href={item.href} role="menuitem" onClick={() => setOpenGroup(null)} aria-current={active ? 'page' : undefined}
                         className={`flex items-center gap-2.5 px-3 py-2 text-[13px] transition-colors
                           ${active ? 'bg-amber-50 text-slate-900 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}>
                         <Icon className={`w-4 h-4 ${active ? 'text-[#f7920c]' : 'text-slate-400'}`} />
