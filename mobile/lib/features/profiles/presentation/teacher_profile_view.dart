@@ -84,20 +84,23 @@ class TeacherProfileView extends StatelessWidget {
 
   Widget _buildProfileContent(BuildContext context, StaffProfileModel p) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
       children: [
-        // Header Identity Card
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            gradient: AppColors.headerGradient,
+            gradient: const LinearGradient(
+              colors: [Color(0xFF071A3D), Color(0xFF06458D)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.indigo500.withValues(alpha: 0.25)),
+            border: Border.all(color: const Color(0xFF0B4B91)),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x1F0F172A),
-                blurRadius: 16,
-                offset: Offset(0, 6),
+                color: Color(0x1807193A),
+                blurRadius: 12,
+                offset: Offset(0, 4),
               ),
             ],
           ),
@@ -105,45 +108,75 @@ class TeacherProfileView extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 26,
-                backgroundColor: AppColors.indigo500,
+                backgroundColor: const Color(0xFF00B4D8),
                 child: Text(
                   p.firstName.isNotEmpty ? p.firstName[0].toUpperCase() : 'T',
                   style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       p.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Emp Code: ${p.employeeCode}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.indigo100,
-                      ),
-                    ),
-                    if (p.qualification != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        p.qualification!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.indigo200,
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.badge_outlined,
+                          size: 15,
+                          color: Color(0xFFBFDBFE),
                         ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            'Emp Code: ${p.employeeCode.isEmpty ? '—' : p.employeeCode}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFDBEAFE),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (p.qualification?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.school_outlined,
+                            size: 15,
+                            color: Color(0xFFBFDBFE),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              p.qualification!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFFDBEAFE),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -152,155 +185,220 @@ class TeacherProfileView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
 
-        // Contact & Professional Details (Editable)
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          padding: const EdgeInsets.all(16),
+        _buildCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Contact & Qualifications',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryText,
+              _buildCardHeading(
+                title: 'Contact & Qualifications',
+                icon: Icons.person_outline,
+                trailing: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF0875E8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 4,
                     ),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.edit_outlined, size: 14),
-                    label: const Text('Edit', style: TextStyle(fontSize: 13)),
-                    onPressed: () => _showEditDialog(context, p),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text(
+                    'Edit',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _buildRow('Phone Number', p.phone ?? 'Not Provided'),
-              _buildRow('Emergency Phone', p.emergencyPhone ?? 'Not Provided'),
-              _buildRow('Qualification', p.qualification ?? 'Not Provided'),
-              _buildRow('Blood Group', p.bloodGroup ?? 'Not Provided'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Institutional Records (Read-only)
-        _buildSectionCard(
-          title: 'Employment Information (Read-only)',
-          rows: [
-            _buildRow('Joining Date', p.joiningDate),
-            _buildRow('Gender', p.gender),
-            _buildRow('Date of Birth', p.dateOfBirth),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-        // Assigned Teaching Allocations Card
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Authorized Teaching Allocations',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primaryText,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (p.allocations.isEmpty)
-                const Text(
-                  'No subject/class allocations currently assigned.',
-                  style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
-                )
-              else
-                ...p.allocations.map(
-                  (a) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8.0),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.scaffoldBackground,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Text(
-                            a.subjectCode,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primaryText,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${a.subjectName} • ${a.className} - ${a.sectionName}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.primaryText,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Account Security & Change Password
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Account Security',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primaryText,
+                  onPressed: () => _showEditDialog(context, p),
                 ),
               ),
               const SizedBox(height: 6),
+              _buildInfoRow(
+                icon: Icons.call_outlined,
+                iconColor: const Color(0xFF0875E8),
+                iconBackground: const Color(0xFFEDF5FF),
+                label: 'Phone Number',
+                value: p.phone ?? 'Not Provided',
+              ),
+              _buildInfoRow(
+                icon: Icons.contact_phone_outlined,
+                iconColor: const Color(0xFF0E9F6E),
+                iconBackground: const Color(0xFFEBFAF2),
+                label: 'Emergency Phone',
+                value: p.emergencyPhone ?? 'Not Provided',
+              ),
+              _buildInfoRow(
+                icon: Icons.school_outlined,
+                iconColor: const Color(0xFF805AD5),
+                iconBackground: const Color(0xFFF3EEFF),
+                label: 'Qualification',
+                value: p.qualification ?? 'Not Provided',
+              ),
+              _buildInfoRow(
+                icon: Icons.bloodtype_outlined,
+                iconColor: const Color(0xFFE84767),
+                iconBackground: const Color(0xFFFFEFF2),
+                label: 'Blood Group',
+                value: p.bloodGroup ?? 'Not Provided',
+                isLast: true,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        _buildCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildCardHeading(
+                title: 'Employment Information (Read-only)',
+                icon: Icons.work_outline,
+              ),
+              const SizedBox(height: 6),
+              _buildInfoRow(
+                icon: Icons.calendar_month_outlined,
+                iconColor: const Color(0xFF0875E8),
+                iconBackground: const Color(0xFFEDF5FF),
+                label: 'Joining Date & Time',
+                value: _formatProfileDateTime(p.joiningDate),
+              ),
+              _buildInfoRow(
+                icon: Icons.wc_outlined,
+                iconColor: const Color(0xFF805AD5),
+                iconBackground: const Color(0xFFF3EEFF),
+                label: 'Gender',
+                value: p.gender.isEmpty ? '—' : p.gender,
+              ),
+              _buildInfoRow(
+                icon: Icons.cake_outlined,
+                iconColor: const Color(0xFF0E9F6E),
+                iconBackground: const Color(0xFFEBFAF2),
+                label: 'Date of Birth',
+                value: _formatProfileDate(p.dateOfBirth),
+                isLast: true,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        _buildCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildCardHeading(
+                title: 'Authorized Teaching Allocations',
+                icon: Icons.menu_book_outlined,
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F6FF),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFDCE9FF)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.info_outline,
+                        size: 17,
+                        color: Color(0xFF0875E8),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: p.allocations.isEmpty
+                          ? const Text(
+                              'No subject/class allocations currently assigned.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.35,
+                                color: AppColors.secondaryText,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (
+                                  var index = 0;
+                                  index < p.allocations.length;
+                                  index++
+                                ) ...[
+                                  if (index > 0) const SizedBox(height: 9),
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 7,
+                                    runSpacing: 4,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFFDCE9FF),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          p.allocations[index].subjectCode,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.primaryText,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${p.allocations[index].subjectName} • ${p.allocations[index].className} - ${p.allocations[index].sectionName}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.primaryText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        _buildCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildCardHeading(
+                title: 'Account Security',
+                icon: Icons.shield_outlined,
+              ),
+              const SizedBox(height: 4),
               const Text(
                 'Change your password anytime to protect your personal account.',
-                style: TextStyle(fontSize: 12, color: AppColors.secondaryText),
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: AppColors.secondaryText,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
@@ -309,7 +407,10 @@ class TeacherProfileView extends StatelessWidget {
                     ChangePasswordDialog.show(context, authRepo);
                   },
                   icon: const Icon(Icons.key, size: 16),
-                  label: const Text('Change Password', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  label: const Text(
+                    'Change Password',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ],
@@ -319,53 +420,158 @@ class TeacherProfileView extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionCard({required String title, required List<Widget> rows}) {
+  Widget _buildCard({required Widget child}) {
     return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryText,
-            ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
-          const SizedBox(height: 12),
-          ...rows,
         ],
       ),
+      child: child,
     );
   }
 
-  Widget _buildRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
-          ),
-          Text(
-            value,
+  Widget _buildCardHeading({
+    required String title,
+    required IconData icon,
+    Widget? trailing,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: const Color(0xFF0875E8)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w700,
               color: AppColors.primaryText,
             ),
           ),
-        ],
-      ),
+        ),
+        ?trailing,
+      ],
     );
+  }
+
+  Widget _buildInfoRow({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBackground,
+    required String label,
+    required String value,
+    bool isLast = false,
+  }) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 15, color: iconColor),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  value.isEmpty ? '—' : value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!isLast)
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF0F3F8)),
+      ],
+    );
+  }
+
+  String _formatProfileDateTime(String value) {
+    final trimmedValue = value.trim();
+    if (trimmedValue.isEmpty) return 'Not Provided';
+
+    final date = DateTime.tryParse(trimmedValue);
+    if (date == null) return trimmedValue;
+
+    final localDate = date.isUtc ? date.toLocal() : date;
+    final dateLabel = _formatDateParts(localDate);
+    final includesTime = RegExp(
+      r'(?:T|\s)\d{1,2}:\d{2}',
+    ).hasMatch(trimmedValue);
+    if (!includesTime) return dateLabel;
+
+    final hour = localDate.hour % 12 == 0 ? 12 : localDate.hour % 12;
+    final minute = localDate.minute.toString().padLeft(2, '0');
+    final period = localDate.hour >= 12 ? 'PM' : 'AM';
+    return '$dateLabel, $hour:$minute $period';
+  }
+
+  String _formatProfileDate(String value) {
+    final trimmedValue = value.trim();
+    if (trimmedValue.isEmpty) return '—';
+
+    final date = DateTime.tryParse(trimmedValue);
+    if (date == null) return trimmedValue;
+    return _formatDateParts(date);
+  }
+
+  String _formatDateParts(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final day = date.day.toString().padLeft(2, '0');
+    return '$day ${months[date.month - 1]} ${date.year}';
   }
 
   void _showEditDialog(BuildContext context, StaffProfileModel profile) {

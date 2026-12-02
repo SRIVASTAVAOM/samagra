@@ -1,11 +1,18 @@
 import 'package:equatable/equatable.dart';
 
+int? _toInt(dynamic value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  return int.tryParse(value.toString());
+}
+
 class HomeroomInfo extends Equatable {
   final String id;
   final String classId;
   final String className;
   final String sectionId;
   final String sectionName;
+  final int? studentCount;
 
   const HomeroomInfo({
     required this.id,
@@ -13,6 +20,7 @@ class HomeroomInfo extends Equatable {
     required this.className,
     required this.sectionId,
     required this.sectionName,
+    this.studentCount,
   });
 
   factory HomeroomInfo.fromJson(Map<String, dynamic> json) {
@@ -22,11 +30,12 @@ class HomeroomInfo extends Equatable {
       className: json['class_name'] as String? ?? '',
       sectionId: json['section_id'] as String? ?? '',
       sectionName: json['section_name'] as String? ?? '',
+      studentCount: _toInt(json['student_count']),
     );
   }
 
   @override
-  List<Object?> get props => [id, classId, className, sectionId, sectionName];
+  List<Object?> get props => [id, classId, className, sectionId, sectionName, studentCount];
 }
 
 class TeacherAllocationItem extends Equatable {
@@ -38,6 +47,7 @@ class TeacherAllocationItem extends Equatable {
   final String subjectId;
   final String subjectName;
   final String subjectCode;
+  final int? studentCount;
 
   const TeacherAllocationItem({
     required this.id,
@@ -48,6 +58,7 @@ class TeacherAllocationItem extends Equatable {
     required this.subjectId,
     required this.subjectName,
     required this.subjectCode,
+    this.studentCount,
   });
 
   factory TeacherAllocationItem.fromJson(Map<String, dynamic> json) {
@@ -60,6 +71,7 @@ class TeacherAllocationItem extends Equatable {
       subjectId: json['subject_id'] as String? ?? '',
       subjectName: json['subject_name'] as String? ?? '',
       subjectCode: json['subject_code'] as String? ?? '',
+      studentCount: _toInt(json['student_count']),
     );
   }
 
@@ -73,6 +85,7 @@ class TeacherAllocationItem extends Equatable {
         subjectId,
         subjectName,
         subjectCode,
+        studentCount,
       ];
 }
 

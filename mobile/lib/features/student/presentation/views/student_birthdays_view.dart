@@ -7,7 +7,16 @@ import '../../../academics/bloc/academics_state.dart';
 import '../../../academics/models/classmate_birthday_model.dart';
 
 class StudentBirthdaysView extends StatefulWidget {
-  const StudentBirthdaysView({super.key});
+  final String title;
+  final String? emptyMessage;
+  final bool autoLoad;
+
+  const StudentBirthdaysView({
+    super.key,
+    this.title = 'Classmates Birthdays',
+    this.emptyMessage,
+    this.autoLoad = true,
+  });
 
   @override
   State<StudentBirthdaysView> createState() => _StudentBirthdaysViewState();
@@ -17,7 +26,9 @@ class _StudentBirthdaysViewState extends State<StudentBirthdaysView> {
   @override
   void initState() {
     super.initState();
-    context.read<AcademicsBloc>().add(LoadClassmatesBirthdaysEvent());
+    if (widget.autoLoad) {
+      context.read<AcademicsBloc>().add(LoadClassmatesBirthdaysEvent());
+    }
   }
 
   @override
@@ -33,9 +44,9 @@ class _StudentBirthdaysViewState extends State<StudentBirthdaysView> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Classmates Birthdays',
-                style: TextStyle(
+              Text(
+                widget.title,
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: AppColors.primaryText,
@@ -93,12 +104,19 @@ class _StudentBirthdaysViewState extends State<StudentBirthdaysView> {
                   return Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.cake_outlined, size: 48, color: AppColors.secondaryText),
-                        SizedBox(height: 12),
+                      children: [
+                        const Icon(
+                          Icons.cake_outlined,
+                          size: 48,
+                          color: AppColors.secondaryText,
+                        ),
+                        const SizedBox(height: 12),
                         Text(
-                          'No birthdays found for this class',
-                          style: TextStyle(color: AppColors.secondaryText),
+                          widget.emptyMessage ??
+                              'No birthdays found for this class',
+                          style: const TextStyle(
+                            color: AppColors.secondaryText,
+                          ),
                         ),
                       ],
                     ),
