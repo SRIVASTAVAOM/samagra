@@ -28,14 +28,8 @@ export default function FeesLayout({ children }: { children: React.ReactNode }) 
     <ToastProvider>
       <DialogProvider>
         <FeeProvider>
-          <div className="relative isolate">
-            {/* Background taken from the Samagra mark: a light wash of the S teal at the top
-                and the leaf gold at the foot, with the mark itself faintly in the corner. */}
-            <div aria-hidden className="no-print pointer-events-none fixed inset-0 -z-20 bg-[radial-gradient(60rem_28rem_at_15%_0%,rgba(20,153,199,0.08),transparent_70%),radial-gradient(50rem_26rem_at_100%_100%,rgba(247,146,12,0.07),transparent_70%)]" />
-            <div aria-hidden className="no-print pointer-events-none fixed -z-10 bottom-6 right-6 h-60 w-48 bg-[url('/logo-icon.png')] bg-contain bg-bottom bg-no-repeat opacity-[0.09]" />
-            <FeeBar />
-            {children}
-          </div>
+          <FeeBar />
+          {children}
         </FeeProvider>
       </DialogProvider>
     </ToastProvider>
