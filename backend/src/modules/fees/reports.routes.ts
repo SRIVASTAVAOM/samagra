@@ -222,8 +222,8 @@ reportsRouter.get('/reports/health', h(async (req, res) => {
     studentsNotEnrolled: await many(pool, `
       SELECT st.adm_no, st.name FROM v_fee_students st
        WHERE st.school_id = $1 AND st.is_active AND st.current_class_id IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id AND e.session_id = $2)
-         AND NOT EXISTS (SELECT 1 FROM fee_enrollments x WHERE x.student_id = st.id AND x.exit_status IS NOT NULL)`, p),
+         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id)
+         AND $2::uuid IS NOT NULL`, p),
   });
 }));
 

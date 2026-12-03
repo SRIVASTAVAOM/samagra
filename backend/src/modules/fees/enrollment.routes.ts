@@ -78,9 +78,11 @@ enrollmentRouter.get('/students/:id', h(async (req, res) => {
 }));
 
 /**
- * Creates fee enrollments for active students of the Student Directory (current
- * class and section) and generates their dues. Existing enrollments without any
- * receipt follow a class or section change made in the directory.
+ * Fee sync for one session. Students of that session get their dues created from
+ * the fee structure. Only students who are in no session at all are added to it;
+ * a student of another session comes in only by Admission or Promote Class.
+ * In the current session, records without any receipt follow a class or section
+ * change made in Student List (an old session keeps the class it had).
  */
 enrollmentRouter.post('/enrollments/sync', allow('ACCOUNTANT'), h(async (req, res) => {
   const u = me(req);
@@ -98,6 +100,7 @@ enrollmentRouter.post('/enrollments/sync', allow('ACCOUNTANT'), h(async (req, re
         FROM v_fee_students st JOIN student_profiles sp ON sp.id = st.id JOIN academic_years y ON y.id = $2
        WHERE st.school_id = $1 AND st.is_active AND st.current_class_id IS NOT NULL
          AND ($3::uuid IS NULL OR st.current_class_id = $3)
+         AND NOT EXISTS (SELECT 1 FROM fee_enrollments x WHERE x.student_id = st.id)
       ON CONFLICT (student_id, session_id) DO NOTHING`, [u.schoolId, b.sessionId, b.classId ?? null, general]);
     const moved = await c.query(`
       UPDATE fee_enrollments e SET class_id = st.current_class_id, section_id = st.current_section_id
@@ -105,7 +108,8 @@ enrollmentRouter.post('/enrollments/sync', allow('ACCOUNTANT'), h(async (req, re
        WHERE e.student_id = st.id AND e.session_id = $2 AND e.school_id = $1 AND e.exit_status IS NULL
          AND st.current_class_id IS NOT NULL AND ($3::uuid IS NULL OR st.current_class_id = $3)
          AND (e.class_id <> st.current_class_id OR e.section_id IS DISTINCT FROM st.current_section_id)
-         AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.enrollment_id = e.id)`, [u.schoolId, b.sessionId, b.classId ?? null]);
+         AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.enrollment_id = e.id)
+         AND EXISTS (SELECT 1 FROM academic_years y WHERE y.id = $2 AND y.is_current)`, [u.schoolId, b.sessionId, b.classId ?? null]);
     const dues = await generateDues(c, { schoolId: u.schoolId, sessionId: b.sessionId, classId: b.classId ?? null });
     await audit(c, u.schoolId, u.userId, 'ENROLL_SYNC', 'fee_enrollments', null, { ...b, added: added.rowCount, moved: moved.rowCount });
     return { added: added.rowCount ?? 0, updated: moved.rowCount ?? 0, dues };

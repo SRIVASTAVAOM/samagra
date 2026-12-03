@@ -145,7 +145,7 @@ function HealthCheck() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (yearId) feeApi('GET', `/reports/health?sessionId=${yearId}`).then(setH).catch((e) => setErr(e.message)); }, [yearId]);
   const checks: [string, string][] = [
-    ['studentsNotEnrolled', 'Active students without a fee record this year'],
+    ['studentsNotEnrolled', 'Active students not in any session'],
     ['studentsWithoutDues', 'Students with a fee record but no fees'],
     ['overpaidDues', 'Fees paid more than the amount due'],
     ['receiptTotalMismatch', 'Receipts whose total does not match items or payments'],
@@ -165,7 +165,7 @@ function HealthCheck() {
               {h[k].length > 0 && <div className="border-t border-slate-100 p-1"><DataTable rows={h[k].slice(0, 50)} /></div>}
             </div>
           ))}
-          {h.studentsNotEnrolled.length > 0 && <p className="text-sm text-slate-600">Use “Sync from Student Directory” in Fee Setup to add missing students.</p>}
+          {h.studentsNotEnrolled.length > 0 && <p className="text-sm text-slate-600">Use “Sync students & fees” in Fee Setup to add them to this session.</p>}
         </div>
       )}
     </Panel>

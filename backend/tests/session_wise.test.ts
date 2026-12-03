@@ -140,10 +140,34 @@ describe('Admission into a session and session-wise Student List', () => {
     }), 400);
   });
 
+  it('fee sync adds only students in no session, and changes class only in the current session', async () => {
+    const fees = (m: 'get' | 'post', url: string, body?: any) => call(m, `/api/v1/fees${url}`, body);
+    for (const y of [ids.old, ids.cur]) await expectStatus(fees('post', `/years/${y}/periods/monthly`, { dueDay: 10 }), 201);
+    // a student in no session at all (made outside admissions)
+    const u = await q1(`INSERT INTO users (school_id, identifier, password_hash) VALUES ($1,$2,'x') RETURNING id`, [ids.school, `nos_${RUN}`.toLowerCase()]);
+    ids.noSession = (await q1(`INSERT INTO student_profiles (user_id, admission_number, first_name, last_name, current_class_id, current_section_id)
+      VALUES ($1,$2,'NoSession','Test',$3,$4) RETURNING id`, [u.id, `NOS-${RUN}`, ids.c5, ids.c5a])).id;
+    const inSession = async (sid: string) => (await pool.query(`SELECT student_id FROM fee_enrollments WHERE session_id = $1`, [sid])).rows.map((r) => r.student_id);
+
+    const r = await expectStatus(fees('post', '/enrollments/sync', { sessionId: ids.cur }), 200);
+    expect(r.added).toBe(1);
+    const cur = await inSession(ids.cur);
+    expect(cur).toContain(ids.noSession);
+    const bulkOnlyOld = (await q1(`SELECT id FROM student_profiles WHERE admission_number = $1`, [`BLK1-${RUN}`])).id;
+    expect(cur).not.toContain(bulkOnlyOld); // in 2025-2026 only: not pulled into the current session
+    const health = await expectStatus(fees('get', `/reports/health?sessionId=${ids.cur}`), 200);
+    expect(health.studentsNotEnrolled).toEqual([]);
+
+    // syncing the old session keeps its class (OLD1 is Class 5 there, Class 6 now)
+    await expectStatus(fees('post', '/enrollments/sync', { sessionId: ids.old }), 200);
+    expect((await q1(`SELECT class_id FROM fee_enrollments WHERE student_id = $1 AND session_id = $2`, [ids.oldStudent, ids.old])).class_id).toBe(ids.c5);
+    expect(await inSession(ids.old)).not.toContain(ids.curStudent);
+  });
+
   it('dashboard counts the students of the current session only', async () => {
     const d = await expectStatus(call('get', '/api/v1/admin/dashboard/summary'), 200);
-    // current session: TRX, CUR1 (class 5) and OLD1 (now class 6); the old-session-only bulk student is not counted
-    expect(d.fee_overview.total_students).toBe(3);
+    // current session: TRX, CUR1 (class 5), OLD1 (now class 6) and NoSession; the old-session-only bulk student is not counted
+    expect(d.fee_overview.total_students).toBe(4); // + the student fee sync added
     const c6 = d.sections.find((s: any) => s.class_name === 'Class 6');
     expect(c6.total_students).toBe(1);
   });
