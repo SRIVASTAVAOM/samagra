@@ -183,8 +183,11 @@ export async function lockEnrollment(db: Db, enrollmentId: number) {
   await db.query('SELECT id FROM fee_enrollments WHERE id = $1 FOR UPDATE', [enrollmentId]);
 }
 
-/** Natural class order: 'Class 2' before 'Class 10'; names without numbers (Nursery, LKG) first. */
-export const CLASS_ORDER = `NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name`;
+/**
+ * Class order: the school's own sequence (classes.sort_order, set on the Promote Class screen),
+ * then natural order: 'Class 2' before 'Class 10'; names without numbers (Nursery, LKG) first.
+ */
+export const CLASS_ORDER = `c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name`;
 
 /** System heads and the default category; created on first use for schools added later. */
 export async function ensureFeeSetup(db: Db, schoolId: string) {

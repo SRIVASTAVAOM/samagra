@@ -42,9 +42,9 @@ remindersRouter.post('/reminders/queue', allow('ACCOUNTANT'), h(async (req, res)
   // Only amounts that have fallen due by asOfDate, for students still on roll
   const rows = await many(pool, `
     SELECT st.id AS student_id, st.adm_no, st.name, st.phone, c.name AS class_name, SUM(v.balance) AS balance
-      FROM v_due_status v JOIN v_fee_students st ON st.id = v.student_id JOIN classes c ON c.id = v.class_id
-      JOIN fee_enrollments e ON e.id = v.enrollment_id
-     WHERE v.school_id = $1 AND v.session_id = $2 AND ($3::uuid IS NULL OR v.class_id = $3)
+      FROM v_due_status v JOIN v_fee_students st ON st.id = v.student_id JOIN classes c ON c.id = v.collect_class_id
+      JOIN fee_enrollments e ON e.id = v.collect_enrollment_id
+     WHERE v.school_id = $1 AND v.collect_session_id = $2 AND ($3::uuid IS NULL OR v.collect_class_id = $3)
        AND v.due_date <= $4 AND st.is_active AND e.exit_status IS NULL
      GROUP BY st.id, st.adm_no, st.name, st.phone, c.name
     HAVING SUM(v.balance) >= $5`, [u.schoolId, b.sessionId, b.classId ?? null, b.asOfDate, b.minBalance]);

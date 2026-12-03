@@ -69,7 +69,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Admission', href: '/students/admission', icon: UserPlus },
       { name: 'Student List', href: '/students', icon: Users },
-      { name: 'Promote Class', icon: ArrowUpCircle },
+      { name: 'Promote Class', href: '/students/promote', icon: ArrowUpCircle },
       { name: 'TC / ID Card', icon: IdCard },
       { name: 'Student Report', icon: FileBarChart, section: 'Reports' },
       { name: 'Attendance Report', icon: UserCheck, section: 'Reports' },

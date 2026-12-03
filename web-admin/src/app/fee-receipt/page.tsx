@@ -21,10 +21,12 @@ function ReceiptView() {
   // Group items by fee head, listing months
   const groups = new Map<string, { months: string[]; amount: number }>();
   for (const it of r.items) {
-    const g = groups.get(it.head_name) ?? { months: [], amount: 0 };
+    // Previous year's dues collected on this receipt print as "Last Year Balance"
+    const key = it.is_last_year ? `Last Year Balance (${it.due_session_name}) - ${it.head_name}` : it.head_name;
+    const g = groups.get(key) ?? { months: [], amount: 0 };
     if (it.period_code) g.months.push(title(it.period_code));
     g.amount += Number(it.amount);
-    groups.set(it.head_name, g);
+    groups.set(key, g);
   }
   const voided = r.status !== 'ACTIVE';
 
