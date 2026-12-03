@@ -75,7 +75,6 @@ export const schoolNav: NavGroup[] = [
       { name: 'Generate Transfer Certificate', href: '/students/tc', icon: FileText },
       { name: 'ID Card', icon: IdCard },
       { name: 'Student Report', href: '/students/reports', icon: FileBarChart, section: 'Reports' },
-      { name: 'Attendance Report', href: '/students/reports?r=attendance-register', icon: UserCheck, section: 'Reports' },
     ],
   },
   {
@@ -94,6 +93,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Student Attendance', href: '/attendance/students', icon: UserCheck },
       { name: 'Staff Attendance', href: '/attendance/staff', icon: ClipboardCheck },
+      { name: 'Attendance Report', href: '/students/reports?r=attendance-register', icon: FileBarChart, section: 'Reports' },
     ],
   },
   {
