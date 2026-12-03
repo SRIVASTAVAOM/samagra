@@ -3,7 +3,6 @@ import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AdminController } from './admin.controller';
 import { MaterialsController } from '../materials/materials.controller';
-import { pool } from '../../config/db.config';
 
 const router = Router();
 
@@ -11,17 +10,18 @@ const router = Router();
 router.use(authenticateToken);
 router.use(requireRole(['ADMIN', 'SUPER_ADMIN']));
 
-// Ensure SUPER_ADMIN has a target school_id populated when viewing admin portals
-router.use(async (req: any, _res, next) => {
+// Require explicit x-school-id header when SUPER_ADMIN accesses school-scoped admin routes without a token schoolId
+router.use((req: any, res, next) => {
   if (req.user && (!req.user.schoolId || req.user.schoolId.trim() === '')) {
-    try {
-      const { rows } = await pool.query('SELECT id FROM schools ORDER BY created_at ASC LIMIT 1');
-      if (rows.length > 0) {
-        req.user.schoolId = rows[0].id;
-      }
-    } catch (_err) {
-      // ignore
+    const headerSchoolId = req.headers['x-school-id'];
+    if (typeof headerSchoolId !== 'string' || headerSchoolId.trim() === '') {
+      res.status(400).json({
+        success: false,
+        error: 'Bad Request: x-school-id header is required when no schoolId is bound to the token',
+      });
+      return;
     }
+    req.user.schoolId = headerSchoolId.trim();
   }
   next();
 });

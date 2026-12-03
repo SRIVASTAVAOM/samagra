@@ -101,21 +101,21 @@ export class AttendanceService {
       }
     }
 
-    return await AttendanceRepository.getClassAttendance(classId, sectionId, attendanceDate);
+    return await AttendanceRepository.getClassAttendance(user.schoolId, classId, sectionId, attendanceDate);
   }
 
   static async getStudentAttendanceHistory(user: TokenPayload) {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    return await AttendanceRepository.getStudentAttendanceHistory(user.profileId);
+    return await AttendanceRepository.getStudentAttendanceHistory(user.schoolId, user.profileId);
   }
 
   static async getStaffAttendanceHistory(user: TokenPayload) {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    return await AttendanceRepository.getStaffAttendanceHistory(user.profileId);
+    return await AttendanceRepository.getStaffAttendanceHistory(user.schoolId, user.profileId);
   }
 
   static async getWingStaffAttendance(user: TokenPayload, wingId: string, attendanceDate: string) {
@@ -130,7 +130,7 @@ export class AttendanceService {
       }
     }
 
-    return await AttendanceRepository.getWingStaffAttendance(wingId, attendanceDate);
+    return await AttendanceRepository.getWingStaffAttendance(user.schoolId, wingId, attendanceDate);
   }
 
   static async getAllStaffAttendance(user: TokenPayload, attendanceDate: string, wingId?: string) {
