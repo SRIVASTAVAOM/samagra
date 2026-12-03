@@ -92,7 +92,9 @@ sessionsRouter.post('/sessions/:id/make-current', allow(), h(async (req, res) =>
     if (y.is_current && (await one(c, 'SELECT count(*)::int AS n FROM academic_years WHERE school_id = $1 AND is_current', [u.schoolId])).n === 1) return;
     if (!y.is_active) throw badRequest('INACTIVE', `Session ${y.label} is inactive. Make it active first`);
     const prev = await many(c, 'SELECT label FROM academic_years WHERE school_id = $1 AND is_current AND id <> $2', [u.schoolId, sid]);
-    await c.query('UPDATE academic_years SET is_current = (id = $2) WHERE school_id = $1', [u.schoolId, sid]);
+    // Two steps: only one current session per school is allowed, so clear first, then set
+    await c.query('UPDATE academic_years SET is_current = FALSE WHERE school_id = $1 AND is_current', [u.schoolId]);
+    await c.query('UPDATE academic_years SET is_current = TRUE WHERE id = $1', [sid]);
     await log(c, u.schoolId, sid, u.userId, 'SWITCH',
       prev.length ? `Switched current session from ${prev.map((p) => p.label).join(', ')} to ${y.label}` : `Set ${y.label} as the current session`);
   });

@@ -164,6 +164,14 @@ describe('Admission into a session and session-wise Student List', () => {
     expect(await inSession(ids.old)).not.toContain(ids.curStudent);
   });
 
+  it('switching the current session back and forth always works (one current session per school)', async () => {
+    for (const sid of [ids.old, ids.cur, ids.old, ids.cur]) {
+      await expectStatus(call('post', `/api/v1/fees/sessions/${sid}/make-current`), 200);
+      const cur = (await pool.query(`SELECT id FROM academic_years WHERE school_id = $1 AND is_current`, [ids.school])).rows;
+      expect(cur).toEqual([{ id: sid }]);
+    }
+  });
+
   it('dashboard counts the students of the current session only', async () => {
     const d = await expectStatus(call('get', '/api/v1/admin/dashboard/summary'), 200);
     // current session: TRX, CUR1 (class 5), OLD1 (now class 6) and NoSession; the old-session-only bulk student is not counted
