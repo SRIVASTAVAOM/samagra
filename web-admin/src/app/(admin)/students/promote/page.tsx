@@ -68,7 +68,7 @@ function PromoteClass() {
           <Tabs<Tab> value={tab} onChange={setTab} items={[['promote', 'Promote Students'], ['not', 'Not Promoted List'], ['order', 'Class Order']]} />
           {tab === 'promote' && (
             years.length < 2
-              ? <Notice kind="warn">At least two academic years are needed. Add the next academic year in School Profile first.</Notice>
+              ? <Notice kind="warn">At least two academic years are needed. Add the next session in Masters → Session first.</Notice>
               : <PromoteTab years={years} categories={categories} classes={classes} orderSet={orderSet} openOrder={() => setTab('order')} />
           )}
           {tab === 'not' && years.length >= 2 && <NotPromotedTab years={years} classes={classes} />}

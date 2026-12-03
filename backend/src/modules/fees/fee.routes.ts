@@ -3,7 +3,7 @@
  *
  *   Student app      GET  /my-fees, /my-receipts                   (STUDENT)
  *   Parents          /public/orders/...                            (pay-link token, no login)
- *   School office    setup, students, dues, counter, online, reminders, reports, promotion (ADMIN)
+ *   School office    setup, students, dues, counter, online, reminders, reports, promotion, sessions (ADMIN)
  *
  * The Razorpay webhook needs the raw request body and is mounted separately
  * in app.ts, before the JSON parser (see feeWebhookRouter).
@@ -21,6 +21,7 @@ import { onlineRouter, publicPayRouter, webhookRouter } from './online.routes';
 import { remindersRouter } from './reminders.routes';
 import { reportsRouter } from './reports.routes';
 import { promotionRouter } from './promotion.routes';
+import { sessionsRouter } from './sessions.routes';
 
 const router = Router();
 
@@ -30,7 +31,7 @@ router.use(studentFeeRouter);
 
 const office = Router();
 office.use(authenticateToken, requireRole(['ADMIN']));
-office.use(mastersRouter, enrollmentRouter, duesRouter, collectionRouter, onlineRouter, remindersRouter, reportsRouter, promotionRouter);
+office.use(mastersRouter, enrollmentRouter, duesRouter, collectionRouter, onlineRouter, remindersRouter, reportsRouter, promotionRouter, sessionsRouter);
 router.use(office);
 
 router.use(feeErrorHandler);

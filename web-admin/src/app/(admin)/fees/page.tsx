@@ -31,7 +31,7 @@ export default function FeeCounterPage() {
 
   if (!setup) return <PageHeader title="Fee Collection" />;
   if (!setup.years.length) {
-    return (<><PageHeader title="Fee Collection" /><Notice kind="warn">No academic year exists yet. Add one under School Contact &amp; Settings, then set up billing months in Fee Setup.</Notice></>);
+    return (<><PageHeader title="Fee Collection" /><Notice kind="warn">No academic year exists yet. Add one in Masters → Session, then set up billing months in Fee Setup.</Notice></>);
   }
   if (year && !periods.length && year.periods === 0) {
     return (<><PageHeader title="Fee Collection" /><Notice kind="warn">Billing months are not set up for {year.label}. <Link className="underline" href="/fees/setup">Open Fee Setup</Link> to add them and the fee structure.</Notice></>);

@@ -26,7 +26,7 @@ mastersRouter.get('/setup/context', h(async (req, res) => {
   const [years, classes, heads, categories, banks, school] = await Promise.all([
     many(pool, `SELECT y.id, y.label, y.start_date, y.end_date, y.is_current,
                        (SELECT count(*)::int FROM fee_periods p WHERE p.session_id = y.id) AS periods
-                  FROM academic_years y WHERE y.school_id = $1 ORDER BY y.start_date DESC`, [u.schoolId]),
+                  FROM academic_years y WHERE y.school_id = $1 AND (y.is_active OR y.is_current) ORDER BY y.start_date DESC`, [u.schoolId]),
     many(pool, `SELECT c.id, c.name,
                        COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.name)
                                    FROM sections s WHERE s.class_id = c.id), '[]') AS sections
