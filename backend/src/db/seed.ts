@@ -584,8 +584,11 @@ export async function runSeeds(): Promise<void> {
       WHERE NOT EXISTS (SELECT 1 FROM notices WHERE school_id = $1 AND title = 'Grade 10 Science Exhibition & Project Submission');
     `, [schoolId, classId]);
 
-    // 24. Seed Student Fees for Student 1
-    if (std1Res.rows.length > 0) {
+    // 24. Seed Student Fees for Student 1 (only when legacy student_fees base table exists)
+    const legacyFeesTable = await client.query(
+      `SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'student_fees' LIMIT 1;`
+    );
+    if (std1Res.rows.length > 0 && legacyFeesTable.rows.length > 0) {
       const s1Id = std1Res.rows[0].id;
       const feeRes = await client.query(`
         INSERT INTO student_fees (school_id, student_id, academic_year_id, fee_title, due_date, amount, amount_paid, status)
