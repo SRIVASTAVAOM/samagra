@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/Sidebar';
 import { Topbar } from '@/components/Topbar';
+import { HeaderNav } from '@/components/HeaderNav';
+import { readNavLayout, saveNavLayout, type NavLayout } from '@/lib/navConfig';
 import { getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
 
@@ -15,6 +17,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  // Menu position can be switched at run time (header <-> sidebar) without a reload; the choice is remembered.
+  // Safe on the server too (falls back to 'header'); the first render is the auth screen either way.
+  const [layout, setLayout] = useState<NavLayout>(readNavLayout);
+  const toggleLayout = () => {
+    const next: NavLayout = layout === 'header' ? 'sidebar' : 'header';
+    setLayout(next);
+    saveNavLayout(next);
+    setNavOpen(false);
+  };
 
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
@@ -70,15 +81,25 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TenantProvider>
-      <div className="flex h-screen overflow-hidden bg-slate-50 font-sans antialiased text-slate-900">
-        <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
-        <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-          <Topbar onMenuClick={() => setNavOpen(true)} />
+      {layout === 'header' ? (
+        <div className="flex flex-col h-screen overflow-hidden bg-slate-50 font-sans antialiased text-slate-900">
+          <HeaderNav onMenuClick={() => setNavOpen(true)} layout={layout} onToggleLayout={toggleLayout} />
+          <Sidebar open={navOpen} onClose={() => setNavOpen(false)} drawerOnly />
           <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
             <div className="max-w-7xl mx-auto">{children}</div>
           </main>
         </div>
-      </div>
+      ) : (
+        <div className="flex h-screen overflow-hidden bg-slate-50 font-sans antialiased text-slate-900">
+          <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
+          <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+            <Topbar onMenuClick={() => setNavOpen(true)} layout={layout} onToggleLayout={toggleLayout} />
+            <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
+              <div className="max-w-7xl mx-auto">{children}</div>
+            </main>
+          </div>
+        </div>
+      )}
     </TenantProvider>
   );
 }
