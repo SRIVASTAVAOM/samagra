@@ -22,6 +22,7 @@ import visitorRoutes from './modules/visitors/visitor.routes';
 import halfDayRoutes from './modules/half_days/half_day.routes';
 import hrmRoutes from './modules/hrm/hrm.routes';
 import admissionRoutes from './modules/admissions/admission.routes';
+import documentRoutes from './modules/documents/doc.routes';
 
 const app = express();
 
@@ -60,6 +61,7 @@ app.use('/api/v1/visitors', visitorRoutes);
 app.use('/api/v1/half-days', halfDayRoutes);
 app.use('/api/v1/hrm', hrmRoutes);
 app.use('/api/v1/admissions', admissionRoutes);
+app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 

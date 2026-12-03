@@ -71,7 +71,7 @@ export function SessionSwitcher() {
         title="Switch session"
         className="flex items-center gap-1.5 h-8 px-2.5 rounded-full border border-[#DCDDF5] bg-white text-[#4B49AC] hover:bg-[#F5F7FF] text-xs font-semibold transition cursor-pointer">
         <CalendarRange className="w-4 h-4" />
-        <span className="whitespace-nowrap">Session {current?.label ?? '—'}</span>
+        <span className="whitespace-nowrap"><span className="hidden min-[1600px]:inline">Session </span>{current?.label ?? '—'}</span>
         <ChevronDown className="w-3.5 h-3.5" />
       </button>
       {open && (

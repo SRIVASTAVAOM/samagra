@@ -4,6 +4,8 @@ import {
   UserPlus,
   ArrowUpCircle,
   IdCard,
+  FileText,
+  FileCog,
   Receipt,
   Wallet,
   BarChart3,
@@ -70,7 +72,8 @@ export const schoolNav: NavGroup[] = [
       { name: 'Admission', href: '/students/admission', icon: UserPlus },
       { name: 'Student List', href: '/students', icon: Users },
       { name: 'Promote Class', href: '/students/promote', icon: ArrowUpCircle },
-      { name: 'TC / ID Card', icon: IdCard },
+      { name: 'Generate Transfer Certificate', href: '/students/tc', icon: FileText },
+      { name: 'ID Card', icon: IdCard },
       { name: 'Student Report', icon: FileBarChart, section: 'Reports' },
       { name: 'Attendance Report', icon: UserCheck, section: 'Reports' },
     ],
@@ -124,6 +127,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Class & Section', icon: Layers },
       { name: 'Subjects', href: '/subjects', icon: Library },
       { name: 'Teacher Allocations', href: '/academics/allocations', icon: UserCog },
+      { name: 'Document Templates', href: '/masters/document-templates', icon: FileCog },
     ],
   },
   {
@@ -141,7 +145,10 @@ export const superAdminNav: NavGroup[] = [
   {
     title: 'Platform',
     icon: Building2,
-    items: [{ name: 'Schools', href: '/super-admin', icon: Building2 }],
+    items: [
+      { name: 'Schools', href: '/super-admin', icon: Building2 },
+      { name: 'Document Templates', href: '/super-admin/document-templates', icon: FileCog },
+    ],
   },
 ];
 

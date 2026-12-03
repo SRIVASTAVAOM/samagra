@@ -57,13 +57,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     const isSuperAdmin = user.roles?.includes('SUPER_ADMIN');
 
     // Super-Admin route lock: Super-Admin must stay within Platform HQ (/super-admin)
-    if (isSuperAdmin && pathname !== '/super-admin') {
+    if (isSuperAdmin && pathname !== '/super-admin' && !pathname.startsWith('/super-admin/')) {
       router.replace('/super-admin');
       return;
     }
 
     // School Admin route lock: School Admin cannot access /super-admin
-    if (!isSuperAdmin && pathname === '/super-admin') {
+    if (!isSuperAdmin && (pathname === '/super-admin' || pathname.startsWith('/super-admin/'))) {
       router.replace('/dashboard');
       return;
     }

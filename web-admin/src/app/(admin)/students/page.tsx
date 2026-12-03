@@ -1747,6 +1747,9 @@ export default function StudentsDirectoryPage() {
                           <div>
                             <div className="font-bold text-slate-900 text-xs">
                               {s.full_name || `${s.first_name || ''} ${s.last_name || ''}`}
+                              {(s as { tc_no?: string | null }).tc_no && (
+                                <span title={`TC ${(s as { tc_no?: string | null }).tc_no}`} className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">TC Issued</span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">
                               User: {s.identifier}

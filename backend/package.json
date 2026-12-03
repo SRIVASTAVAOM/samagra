@@ -23,6 +23,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.5.0",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.13.1",
     "typescript": "^5.7.2",
     "zod": "^3.24.1"

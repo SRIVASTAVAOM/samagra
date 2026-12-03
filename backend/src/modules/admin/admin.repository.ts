@@ -1711,6 +1711,7 @@ export class AdminRepository {
         u.email,
         u.phone,
         u.is_active,
+        (SELECT d.doc_no FROM issued_documents d WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED' LIMIT 1) AS tc_no,
         c.id AS class_id,
         c.name AS class_name,
         s.id AS section_id,
