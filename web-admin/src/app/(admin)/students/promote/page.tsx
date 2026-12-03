@@ -6,7 +6,8 @@
  * balance is collected, see who was not promoted, and keep the class order.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUp, ArrowDown, Printer, Download } from 'lucide-react';
+import Link from 'next/link';
+import { Printer, Download } from 'lucide-react';
 import { feeApi, inr, title } from '@/lib/feeApi';
 import {
   Btn, Empty, Field, Notice, PageHeader, Panel, Select, Tabs, Tag, cx, useDialog, useToast, ToastProvider, DialogProvider,
@@ -14,13 +15,13 @@ import {
 
 interface Year { id: string; label: string; start_date: string; is_current: boolean }
 interface Category { id: number; name: string }
-interface Cls { id: string; name: string; sort_order: number | null; nextClassId: string | null; sections: { id: string; name: string }[] }
+interface Cls { id: string; name: string; sort_order: number | null; is_active?: boolean; nextClassId: string | null; sections: { id: string; name: string; is_active?: boolean }[] }
 interface Row {
   enrollment_id: number; student_id: string; adm_no: string; name: string; father_name: string | null; roll_number: string | null;
   section: string | null; fee_category_id: number | null; category: string | null; exit_status: string | null; balance: string;
   target_enrollment_id: number | null; target_class: string | null; target_section: string | null;
 }
-type Tab = 'promote' | 'not' | 'order';
+type Tab = 'promote' | 'not';
 const PASSED_OUT = 'PASSED_OUT';
 
 export default function PromoteClassPage() {
@@ -34,7 +35,6 @@ export default function PromoteClassPage() {
 }
 
 function PromoteClass() {
-  const toast = useToast();
   const [tab, setTab] = useState<Tab>('promote');
   const [years, setYears] = useState<Year[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -65,14 +65,13 @@ function PromoteClass() {
       <PageHeader title="Promote Class" sub="Move students to the next class for the new academic year, with their fee category and last year's balance." />
       {error ? <Notice kind="error">{error}</Notice> : (
         <>
-          <Tabs<Tab> value={tab} onChange={setTab} items={[['promote', 'Promote Students'], ['not', 'Not Promoted List'], ['order', 'Class Order']]} />
+          <Tabs<Tab> value={tab} onChange={setTab} items={[['promote', 'Promote Students'], ['not', 'Not Promoted List']]} />
           {tab === 'promote' && (
             years.length < 2
               ? <Notice kind="warn">At least two academic years are needed. Add the next session in Masters → Session first.</Notice>
-              : <PromoteTab years={years} categories={categories} classes={classes} orderSet={orderSet} openOrder={() => setTab('order')} />
+              : <PromoteTab years={years} categories={categories} classes={classes} orderSet={orderSet} />
           )}
           {tab === 'not' && years.length >= 2 && <NotPromotedTab years={years} classes={classes} />}
-          {tab === 'order' && <ClassOrderTab classes={classes} onSaved={async () => { await loadClasses(); toast('Class order saved'); }} />}
         </>
       )}
     </>
@@ -93,8 +92,8 @@ function useYearPair(years: Year[]) {
   return { fromId, toId, setFromId: changeFrom, setToId };
 }
 
-function PromoteTab({ years, categories, classes, orderSet, openOrder }: {
-  years: Year[]; categories: Category[]; classes: Cls[]; orderSet: boolean; openOrder: () => void;
+function PromoteTab({ years, categories, classes, orderSet }: {
+  years: Year[]; categories: Category[]; classes: Cls[]; orderSet: boolean;
 }) {
   const toast = useToast();
   const ask = useDialog();
@@ -175,7 +174,7 @@ function PromoteTab({ years, categories, classes, orderSet, openOrder }: {
     <div className="space-y-4">
       {!orderSet && (
         <Notice kind="warn">
-          Class order is not set yet, so the next class cannot be suggested. <button type="button" className="underline font-medium" onClick={openOrder}>Set the class order</button> once, or choose the To class yourself.
+          Class order is not set yet, so the next class cannot be suggested. Set it once in <Link href="/masters/classes" className="underline font-medium">Masters → Class &amp; Section</Link>, or choose the To class yourself.
         </Notice>
       )}
       <Panel title="Promote from → to">
@@ -210,14 +209,14 @@ function PromoteTab({ years, categories, classes, orderSet, openOrder }: {
             <Field label="Class">
               <Select value={toClass} onChange={(e) => { setToClass(e.target.value); setToSection(''); }}>
                 <option value="">Select class</option>
-                {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {classes.filter((c) => c.is_active !== false).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 <option value={PASSED_OUT}>Passed Out (leaving school)</option>
               </Select>
             </Field>
             <Field label="Section">
               <Select value={toSection} onChange={(e) => setToSection(e.target.value)} disabled={!tc}>
                 <option value="">No section</option>
-                {tc?.sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {tc?.sections.filter((s) => s.is_active !== false).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </Select>
             </Field>
           </fieldset>
@@ -419,44 +418,5 @@ function NotPromotedTab({ years, classes }: { years: Year[]; classes: Cls[] }) {
         )}
       </Panel>
     </div>
-  );
-}
-
-function ClassOrderTab({ classes, onSaved }: { classes: Cls[]; onSaved: () => Promise<void> }) {
-  const toast = useToast();
-  const [list, setList] = useState<Cls[]>(classes);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setList(classes); }, [classes]);
-
-  const move = (i: number, d: -1 | 1) => {
-    const j = i + d;
-    if (j < 0 || j >= list.length) return;
-    const next = [...list];
-    [next[i], next[j]] = [next[j], next[i]];
-    setList(next);
-  };
-  const save = async () => {
-    setBusy(true);
-    try { await feeApi('PUT', '/promotion/class-order', { classIds: list.map((c) => c.id) }); await onSaved(); }
-    catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
-  };
-
-  return (
-    <Panel title="Class order" actions={<Btn kind="primary" onClick={save} disabled={busy || !list.length}>{busy ? 'Saving…' : 'Save order'}</Btn>}>
-      <p className="text-sm text-slate-500 mb-3">Arrange classes from the lowest to the highest. Students of a class are promoted to the class below it; the last class is promoted as Passed Out. This order is also used in class lists and fee reports.</p>
-      {!list.length ? <Empty>No classes yet.</Empty> : (
-        <ol className="max-w-md divide-y divide-slate-100 rounded-xl border border-[#F0F1FA]">
-          {list.map((c, i) => (
-            <li key={c.id} className="flex items-center gap-3 px-3 py-2">
-              <span className="w-6 text-right text-xs text-slate-400 tabular-nums">{i + 1}</span>
-              <span className="flex-1 text-sm font-medium text-slate-800">{c.name}</span>
-              <span className="text-xs text-slate-400">{i < list.length - 1 ? `→ ${list[i + 1].name}` : '→ Passed Out'}</span>
-              <button type="button" aria-label={`Move ${c.name} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ArrowUp size={15} /></button>
-              <button type="button" aria-label={`Move ${c.name} down`} disabled={i === list.length - 1} onClick={() => move(i, 1)} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ArrowDown size={15} /></button>
-            </li>
-          ))}
-        </ol>
-      )}
-    </Panel>
   );
 }

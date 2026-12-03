@@ -45,7 +45,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
-import { api } from '@/lib/api';
+import { api, apiRequest } from '@/lib/api';
 import { ClassItem } from '@/lib/types';
 
 /**
@@ -134,6 +134,21 @@ export default function StudentsDirectoryPage() {
   const [sessionId, setSessionId] = useState('');
   const viewSession = resolveSession(sessions, sessionId);
   const isOldSession = !!viewSession && !viewSession.is_current;
+  // Class & Section master: new admissions only into active classes and sections
+  const [masterActive, setMasterActive] = useState<{ classes: Set<string>; sections: Set<string> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiRequest<{ classes: { id: string; is_active: boolean; sections: { id: string; is_active: boolean }[] }[] }>('/class-master')
+      .then((m) => {
+        if (!live) return;
+        setMasterActive({
+          classes: new Set(m.classes.filter((c) => c.is_active).map((c) => c.id)),
+          sections: new Set(m.classes.flatMap((c) => c.sections.filter((x) => x.is_active).map((x) => x.id))),
+        });
+      })
+      .catch(() => { /* older server: show every class */ });
+    return () => { live = false; };
+  }, []);
   // Session for new admissions and bulk upload ('' = current)
   const [admitSessionId, setAdmitSessionId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -874,10 +889,10 @@ export default function StudentsDirectoryPage() {
 
   // Admission Form Available Sections
   const admissionClassSections = useMemo(() => {
-    if (!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__') return [];
+    if (!admissionForm.current_class_id) return [];
     const cls = allClasses.find((c) => c.id === admissionForm.current_class_id);
-    return cls ? cls.sections : [];
-  }, [allClasses, admissionForm.current_class_id]);
+    return cls ? cls.sections.filter((x) => !masterActive || masterActive.sections.has(x.id)) : [];
+  }, [allClasses, admissionForm.current_class_id, masterActive]);
 
   // Compute available sections based on selected classes (only show sections of selected classes)
   const availableSections = useMemo(() => {
@@ -1971,22 +1986,13 @@ export default function StudentsDirectoryPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
                   >
                     <option value="">-- Select Class --</option>
-                    {allClasses.map((c) => (
+                    {allClasses.filter((c) => !masterActive || masterActive.classes.has(c.id)).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Class (e.g. Class 7)</option>
                   </select>
-                  {admissionForm.current_class_id === '__custom__' && (
-                    <input
-                      type="text"
-                      placeholder="Type Class Name (e.g. Class 7)"
-                      value={admissionForm.custom_class_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_class_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
+                  <p className="mt-1 text-[10px] text-slate-400">Classes come from Masters → Class &amp; Section.</p>
                 </div>
 
                 {/* Section */}
@@ -1995,7 +2001,7 @@ export default function StudentsDirectoryPage() {
                   <select
                     value={admissionForm.current_section_id}
                     onChange={(e) => setAdmissionForm((prev) => ({ ...prev, current_section_id: e.target.value }))}
-                    disabled={!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__'}
+                    disabled={!admissionForm.current_class_id}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">-- Select Section --</option>
@@ -2004,17 +2010,7 @@ export default function StudentsDirectoryPage() {
                         {s.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Section (e.g. Section B)</option>
                   </select>
-                  {(admissionForm.current_section_id === '__custom__' || admissionForm.current_class_id === '__custom__') && (
-                    <input
-                      type="text"
-                      placeholder="Type Section (e.g. Section A)"
-                      value={admissionForm.custom_section_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_section_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
                 </div>
 
                 {/* Roll Number */}
@@ -3090,7 +3086,7 @@ export default function StudentsDirectoryPage() {
                 Bulk Upload Students via CSV / Excel
               </h2>
               <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-                Import your entire school roster in seconds. Classes &amp; Sections are automatically detected and created, student accounts are provisioned, and login credentials are generated instantly.
+                Import your entire school roster in seconds. Class and Section must be written exactly as in Masters → Class &amp; Section; if any row has a class or section that is not there, the whole file is rejected so you can fix it. Student accounts and login credentials are created instantly.
               </p>
             </div>
 

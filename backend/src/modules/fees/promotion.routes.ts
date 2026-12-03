@@ -27,12 +27,13 @@ const uuid = z.string().uuid();
 promotionRouter.get('/promotion/classes', h(async (req, res) => {
   const u = me(req);
   const rows = await many(pool, `
-    SELECT c.id, c.name, c.sort_order,
-           COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.name)
+    SELECT c.id, c.name, c.sort_order, c.is_active,
+           COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'is_active', s.is_active) ORDER BY s.name)
                        FROM sections s WHERE s.class_id = c.id), '[]') AS sections
       FROM classes c WHERE c.school_id = $1 ORDER BY ${CLASS_ORDER}`, [u.schoolId]);
   const orderSet = rows.length > 0 && rows.every((r) => r.sort_order !== null);
-  ok(res, { classes: rows.map((r, i) => ({ ...r, nextClassId: rows[i + 1]?.id ?? null })), orderSet });
+  // The class that follows is the next active one in the order
+  ok(res, { classes: rows.map((r, i) => ({ ...r, nextClassId: rows.slice(i + 1).find((x) => x.is_active)?.id ?? null })), orderSet });
 }));
 
 /** Saves the class sequence, first (lowest) class first. */
@@ -95,9 +96,14 @@ promotionRouter.post('/promotion/promote', allow('ACCOUNTANT'), h(async (req, re
   await checkScope(u.schoolId, { fromSessionId: b.fromSessionId, toSessionId: b.toSessionId, classId: b.fromClassId });
   await own(pool, 'class', b.toClassId, u.schoolId); await own(pool, 'section', b.toSectionId, u.schoolId);
   if (b.toSectionId && !b.toClassId) throw badRequest('BAD_SECTION', 'Choose a class for the section');
+  if (b.toClassId) {
+    const cls = await one(pool, 'SELECT name, is_active FROM classes WHERE id = $1', [b.toClassId]);
+    if (!cls.is_active) throw badRequest('CLASS_INACTIVE', `Class ${cls.name} is inactive in the Class & Section master`);
+  }
   if (b.toSectionId) {
-    const sec = await one(pool, 'SELECT class_id FROM sections WHERE id = $1', [b.toSectionId]);
+    const sec = await one(pool, 'SELECT class_id, name, is_active FROM sections WHERE id = $1', [b.toSectionId]);
     if (sec.class_id !== b.toClassId) throw badRequest('BAD_SECTION', 'The section does not belong to the selected class');
+    if (!sec.is_active) throw badRequest('SECTION_INACTIVE', `Section ${sec.name} is inactive in the Class & Section master`);
   }
   for (const s of b.students) await own(pool, 'category', s.feeCategoryId, u.schoolId);
   const ids = b.students.map((s) => s.enrollmentId);

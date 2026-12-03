@@ -46,6 +46,7 @@ export const MENU: MenuGroup[] = [
   ] },
   { title: 'Masters', items: [
     { key: '/masters/session', label: 'Session' },
+    { key: '/masters/classes', label: 'Class & Section' },
     { key: '/subjects', label: 'Subjects' },
     { key: '/academics/allocations', label: 'Teacher Allocations' },
     { key: '/masters/document-templates', label: 'Document Templates' },

@@ -19,7 +19,16 @@ describe('Password Management, Security & Reset Desk Tests', () => {
     adminToken = loginRes.body.data.token;
     const schoolId = loginRes.body.data.user.schoolId;
 
-    // 2. Fetch or create a test student
+    // 2. Fetch or create a test student (its class must be in the Class & Section master)
+    const add = await request(app).post('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Grade 9', sections: ['Section Alpha'] });
+    if (add.status === 409) {
+      const m = await request(app).get('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`);
+      const g9 = m.body.data.classes.find((c: { name: string }) => c.name === 'Grade 9');
+      if (!g9.sections.some((x: { name: string }) => x.name === 'Section Alpha')) {
+        await request(app).post(`/api/v1/class-master/${g9.id}/sections`).set('Authorization', `Bearer ${adminToken}`).send({ name: 'Section Alpha' });
+      }
+    }
     testAdmissionNo = `ADM_TEST_${Date.now()}`;
     const bulkRes = await request(app)
       .post('/api/v1/admin/students/bulk-upload')

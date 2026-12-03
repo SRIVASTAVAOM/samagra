@@ -14,9 +14,9 @@ const excelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
 
 /** Sends 4xx errors raised by the service as JSON; anything else goes to the error handler. */
 function fail(res: Response, next: NextFunction, error: unknown) {
-  const e = error as { statusCode?: number; message?: string; fields?: Record<string, string> };
+  const e = error as { statusCode?: number; message?: string; fields?: Record<string, string>; rows?: unknown[] };
   if (e?.statusCode && e.statusCode < 500) {
-    res.status(e.statusCode).json({ success: false, error: e.message, fields: e.fields });
+    res.status(e.statusCode).json({ success: false, error: e.message, fields: e.fields, rows: e.rows });
     return;
   }
   next(error);

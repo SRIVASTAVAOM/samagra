@@ -2,6 +2,7 @@ import { pool } from '../../config/db.config';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import bcrypt from 'bcrypt';
 import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
+import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
 export interface SectionSummary {
@@ -2075,84 +2076,19 @@ export class AdminRepository {
       const fatherPan = data.father_pan || null;
       const panMother = data.pan_mother || data.pan_mot || null;
 
-      // Dynamic Class & Section Resolution (supports UUID or Class Name like "Class 7", "7th")
-      let resolvedClassId: string | null = null;
-      let resolvedClassName: string | null = null;
-
+      // Class & Section from the Class & Section master (id or exact name); nothing is created here
       const rawClass = (data.current_class_id || data.class_id || data.class || data.adm_class || data.class_name || '').toString().trim();
-      if (rawClass) {
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawClass);
-        if (isUuid) {
-          const clsRes = await client.query('SELECT id, name FROM classes WHERE id = $1 AND school_id = $2', [rawClass, schoolId]);
-          if (clsRes.rows.length > 0) {
-            resolvedClassId = clsRes.rows[0].id;
-            resolvedClassName = clsRes.rows[0].name;
-          }
-        }
-        if (!resolvedClassId) {
-          const clsRes = await client.query(
-            'SELECT id, name FROM classes WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))',
-            [schoolId, rawClass]
-          );
-          if (clsRes.rows.length > 0) {
-            resolvedClassId = clsRes.rows[0].id;
-            resolvedClassName = clsRes.rows[0].name;
-          } else {
-            let wingRes = await client.query(
-              'SELECT id FROM wings WHERE school_id = $1 ORDER BY created_at ASC LIMIT 1',
-              [schoolId]
-            );
-            let wingId = wingRes.rows[0]?.id;
-            if (!wingId) {
-              const newWing = await client.query(
-                'INSERT INTO wings (school_id, name) VALUES ($1, $2) RETURNING id',
-                [schoolId, 'Main Wing']
-              );
-              wingId = newWing.rows[0].id;
-            }
-            const newClass = await client.query(
-              'INSERT INTO classes (school_id, wing_id, name) VALUES ($1, $2, $3) ON CONFLICT (school_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id, name',
-              [schoolId, wingId, rawClass]
-            );
-            resolvedClassId = newClass.rows[0].id;
-            resolvedClassName = newClass.rows[0].name;
-          }
-        }
-      }
-
-      // Resolve Section
-      let resolvedSectionId: string | null = null;
-      let resolvedSectionName: string | null = null;
-
       const rawSection = (data.current_section_id || data.section_id || data.sec || data.section || data.section_name || '').toString().trim();
-      const effectiveSection = rawSection || (opts.keepBlank ? '' : 'A');
-      if (resolvedClassId && effectiveSection) {
-        const isSecUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveSection);
-        if (isSecUuid) {
-          const secRes = await client.query('SELECT id, name FROM sections WHERE id = $1 AND class_id = $2', [effectiveSection, resolvedClassId]);
-          if (secRes.rows.length > 0) {
-            resolvedSectionId = secRes.rows[0].id;
-            resolvedSectionName = secRes.rows[0].name;
-          }
-        }
-        if (!resolvedSectionId) {
-          const secRes = await client.query(
-            'SELECT id, name FROM sections WHERE class_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))',
-            [resolvedClassId, effectiveSection]
-          );
-          if (secRes.rows.length > 0) {
-            resolvedSectionId = secRes.rows[0].id;
-            resolvedSectionName = secRes.rows[0].name;
-          } else {
-            const newSec = await client.query(
-              'INSERT INTO sections (class_id, name) VALUES ($1, $2) RETURNING id, name',
-              [resolvedClassId, effectiveSection]
-            );
-            resolvedSectionId = newSec.rows[0].id;
-            resolvedSectionName = newSec.rows[0].name;
-          }
-        }
+      const match = matchClassSection(await loadMaster(client, schoolId), rawClass, rawSection);
+      if (!match.ok) {
+        const err: any = new Error(match.error);
+        err.statusCode = 400;
+        throw err;
       }
+      const resolvedClassId: string | null = match.cls.id;
+      const resolvedClassName: string | null = match.cls.name;
+      const resolvedSectionId: string | null = match.sec?.id ?? null;
+      const resolvedSectionName: string | null = match.sec?.name ?? null;
 
       // Safe phone for users table to avoid unique constraint collision
       let safeUserPhone = phone;
@@ -3000,25 +2936,17 @@ export class AdminRepository {
         defaultWingId = wingRes.rows[0].id;
       }
 
-      // Fetch existing classes & sections for quick caching
-      const classesRes = await client.query(
-        'SELECT id, name FROM classes WHERE school_id = $1',
-        [schoolId]
-      );
-      const classMap = new Map<string, string>(); // lowercase name -> id
-      classesRes.rows.forEach((r: any) => classMap.set(r.name.trim().toLowerCase(), r.id));
-
-      const sectionsRes = await client.query(
-        `SELECT s.id, s.class_id, s.name 
-         FROM sections s 
-         JOIN classes c ON s.class_id = c.id 
-         WHERE c.school_id = $1`,
-        [schoolId]
-      );
-      const sectionMap = new Map<string, string>(); // `${classId}_${lowercase sectionName}` -> id
-      sectionsRes.rows.forEach((r: any) =>
-        sectionMap.set(`${r.class_id}_${r.name.trim().toLowerCase()}`, r.id)
-      );
+      // Class & Section master: every row is checked first; one wrong class or section rejects the file
+      const master = await loadMaster(client, schoolId);
+      const rowClass = (row: any) => (row.class_name || row.class || row.adm_class || '').toString().trim();
+      const rowSection = (row: any) => (row.section_name || row.section || row.sec || '').toString().trim();
+      const problems = checkRows(master, students.map((row: any, i: number) => ({
+        row: i + 1,
+        name: String(row.stu_name || row.name || [row.first_name, row.last_name].filter(Boolean).join(' ') || '').trim() || undefined,
+        cls: rowClass(row),
+        sec: rowSection(row),
+      })));
+      if (problems.length) throw fileRejected(problems);
 
       // Student role id
       const studentRoleRes = await client.query(
@@ -3035,8 +2963,10 @@ export class AdminRepository {
       let rowIdx = 0;
       for (const row of students) {
         rowIdx++;
-        const rawClassName = (row.class_name || row.class || row.adm_class || 'Grade 10').toString().trim();
-        const rawSectionName = (row.section_name || row.section || row.sec || 'Section A').toString().trim();
+        const placed = matchClassSection(master, rowClass(row), rowSection(row));
+        if (!placed.ok) throw fileRejected([{ row: rowIdx, message: placed.error }]);
+        const rawClassName = placed.cls.name;
+        const rawSectionName = placed.sec?.name ?? '';
         
         // Name parsing: support stu_name (e.g. "Aarav Sharma")
         let firstName = (row.first_name || '').toString().trim();
@@ -3115,29 +3045,9 @@ export class AdminRepository {
           }
         }
 
-        // 1. Resolve Class
-        const classKey = rawClassName.toLowerCase();
-        let classId = classMap.get(classKey);
-        if (!classId) {
-          const newClass = await client.query(
-            'INSERT INTO classes (school_id, wing_id, name) VALUES ($1, $2, $3) ON CONFLICT (school_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id',
-            [schoolId, defaultWingId, rawClassName]
-          );
-          classId = String(newClass.rows[0].id);
-          classMap.set(classKey, classId);
-        }
-
-        // 2. Resolve Section
-        const secKey = `${classId}_${rawSectionName.toLowerCase()}`;
-        let sectionId = sectionMap.get(secKey);
-        if (!sectionId) {
-          const newSec = await client.query(
-            'INSERT INTO sections (class_id, name) VALUES ($1, $2) ON CONFLICT (class_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id',
-            [classId, rawSectionName]
-          );
-          sectionId = String(newSec.rows[0].id);
-          sectionMap.set(secKey, sectionId);
-        }
+        // 1-2. Class and section from the master (checked above)
+        const classId: string = placed.cls.id;
+        const sectionId: string | null = placed.sec?.id ?? null;
 
         // 3. User Credentials & Profile: Case-insensitive check across users table
         const existingUserRes = await client.query(

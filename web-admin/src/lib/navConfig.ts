@@ -124,7 +124,7 @@ export const schoolNav: NavGroup[] = [
     icon: Database,
     items: [
       { name: 'Session', href: '/masters/session', icon: CalendarRange },
-      { name: 'Class & Section', icon: Layers },
+      { name: 'Class & Section', href: '/masters/classes', icon: Layers },
       { name: 'Subjects', href: '/subjects', icon: Library },
       { name: 'Teacher Allocations', href: '/academics/allocations', icon: UserCog },
       { name: 'Document Templates', href: '/masters/document-templates', icon: FileCog },

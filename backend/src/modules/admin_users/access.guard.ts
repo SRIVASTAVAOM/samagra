@@ -41,6 +41,8 @@ const RULES: Rule[] = [
 
   { prefix: '/api/v1/student-reports', methods: 'ALL', keys: ['/students/reports', ATT_REPORT] },
   { prefix: '/api/v1/exam-setup', methods: 'ALL', keys: ['/academics/exam-setup'] },
+  { prefix: '/api/v1/class-master', methods: 'READ', keys: null },
+  { prefix: '/api/v1/class-master', methods: 'WRITE', keys: ['/masters/classes'] },
   { prefix: '/api/v1/admissions', methods: 'ALL', keys: ['/students/admission'] },
   { prefix: '/api/v1/enquiries', methods: 'READ', keys: ['/front-desk/admission-query', '/students/admission'] },
   { prefix: '/api/v1/enquiries', methods: 'WRITE', keys: ['/front-desk/admission-query'] },
