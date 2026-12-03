@@ -32,11 +32,13 @@ export async function runSeeds(): Promise<void> {
 
     // 3. Academic Year
     const yearRes = await client.query(
+      // Current only when the school has no current session yet: a session switched in
+      // Session Master must stay current across deploys (the seed runs on every deploy)
       `INSERT INTO academic_years (school_id, label, start_date, end_date, is_current)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (school_id, label) DO UPDATE SET is_current = EXCLUDED.is_current
+       VALUES ($1, $2, $3, $4, NOT EXISTS (SELECT 1 FROM academic_years WHERE school_id = $1 AND is_current))
+       ON CONFLICT (school_id, label) DO UPDATE SET label = EXCLUDED.label
        RETURNING id;`,
-      [schoolId, '2026-2027', '2026-04-01', '2027-03-31', true]
+      [schoolId, '2026-2027', '2026-04-01', '2027-03-31']
     );
 
     // 4. Wings

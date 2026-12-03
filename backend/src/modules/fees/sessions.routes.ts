@@ -89,9 +89,9 @@ sessionsRouter.post('/sessions/:id/make-current', allow(), h(async (req, res) =>
     await c.query('SELECT pg_advisory_xact_lock(1002, hashtext($1::text))', [u.schoolId]);
     const y = await one(c, 'SELECT label, is_current, is_active FROM academic_years WHERE id = $1', [sid]);
     if (!y) throw notFound('Session');
-    if (y.is_current) return;
+    if (y.is_current && (await one(c, 'SELECT count(*)::int AS n FROM academic_years WHERE school_id = $1 AND is_current', [u.schoolId])).n === 1) return;
     if (!y.is_active) throw badRequest('INACTIVE', `Session ${y.label} is inactive. Make it active first`);
-    const prev = await many(c, 'SELECT label FROM academic_years WHERE school_id = $1 AND is_current', [u.schoolId]);
+    const prev = await many(c, 'SELECT label FROM academic_years WHERE school_id = $1 AND is_current AND id <> $2', [u.schoolId, sid]);
     await c.query('UPDATE academic_years SET is_current = (id = $2) WHERE school_id = $1', [u.schoolId, sid]);
     await log(c, u.schoolId, sid, u.userId, 'SWITCH',
       prev.length ? `Switched current session from ${prev.map((p) => p.label).join(', ')} to ${y.label}` : `Set ${y.label} as the current session`);

@@ -75,7 +75,7 @@ router.post('/import', (req: Request, res: Response, next: NextFunction) => {
     const file = (req as Request & { file?: Express.Multer.File }).file;
     if (!file) { res.status(400).json({ success: false, error: 'Choose the Excel file to import' }); return; }
     if (!/\.xlsx$/i.test(file.originalname)) { res.status(400).json({ success: false, error: 'Please upload the .xlsx template file' }); return; }
-    res.status(200).json({ success: true, data: await AdmissionService.importExcel(req.user!, file.buffer) });
+    res.status(200).json({ success: true, data: await AdmissionService.importExcel(req.user!, file.buffer, req.body?.session_id) });
   } catch (e) { fail(res, next, e); }
 });
 

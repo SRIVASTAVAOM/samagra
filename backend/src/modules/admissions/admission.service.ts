@@ -110,6 +110,17 @@ export class AdmissionService {
     throw httpError(500, 'Could not find a free admission number');
   }
 
+  /** Session chosen on the form or upload: must belong to the school and be active. Blank = current session. */
+  static async checkSession(user: TokenPayload, raw: unknown): Promise<string | null> {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id) return null;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw httpError(400, 'Invalid session');
+    const { rows } = await pool.query('SELECT label, is_active FROM academic_years WHERE id = $1 AND school_id = $2', [id, user.schoolId]);
+    if (!rows.length) throw httpError(400, 'Session not found');
+    if (!rows[0].is_active) throw httpError(400, `Session ${rows[0].label} is inactive. Make it active in Session Master first`);
+    return id;
+  }
+
   static async classes(user: TokenPayload) {
     const { rows } = await pool.query(
       `SELECT c.name AS class_name,
@@ -123,6 +134,7 @@ export class AdmissionService {
 
   /** Admission from the form. Validates the required fields, then creates the student. */
   static async admit(user: TokenPayload, raw: Record<string, unknown>, docs: UploadedDoc[]) {
+    const sessionId = await this.checkSession(user, raw.session_id);
     const { clean, errors } = cleanRecord(raw);
     for (const f of ADMISSION_FIELDS) {
       if (f.required && !clean[f.key] && !errors[f.key]) errors[f.key] = `${f.label} is required`;
@@ -151,7 +163,7 @@ export class AdmissionService {
       if (e.rows[0].admitted_student_id) throw httpError(409, 'This enquiry has already been admitted');
     }
 
-    const created = await AdminRepository.createStudent(user.schoolId, toStudentPayload(clean));
+    const created = await AdminRepository.createStudent(user.schoolId, { ...toStudentPayload(clean), session_id: sessionId });
 
     for (const d of docs) {
       await pool.query(
@@ -314,7 +326,8 @@ export class AdmissionService {
    * Imports students from a filled template. Rows without Student Name or Class are skipped;
    * any other wrong value is left blank and reported, and the student is still created.
    */
-  static async importExcel(user: TokenPayload, file: Buffer) {
+  static async importExcel(user: TokenPayload, file: Buffer, rawSession?: unknown) {
+    const sessionId = await this.checkSession(user, rawSession);
     const wb = new ExcelJS.Workbook();
     try {
       await wb.xlsx.load(file as unknown as ArrayBuffer);
@@ -398,7 +411,7 @@ export class AdmissionService {
       usedNumbers.add(clean.admission_number!.toLowerCase());
 
       try {
-        const s = await AdminRepository.createStudent(user.schoolId, toStudentPayload(clean), { keepBlank: true });
+        const s = await AdminRepository.createStudent(user.schoolId, { ...toStudentPayload(clean), session_id: sessionId }, { keepBlank: true });
         created.push({ row: rowNo, admission_number: s.admission_number, name, class_name: [s.class_name, s.section_name].filter(Boolean).join(' - ') });
       } catch (err) {
         skipped.push({ row: rowNo, name, reason: err instanceof Error ? err.message : 'Could not be saved' });

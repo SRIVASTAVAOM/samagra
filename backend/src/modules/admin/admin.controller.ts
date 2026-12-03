@@ -252,6 +252,7 @@ export class AdminController {
       const classIdsParam = (req.query.class_ids || req.query.classIds) as string | string[] | undefined;
       const sectionIdsParam = (req.query.section_ids || req.query.sectionIds) as string | string[] | undefined;
       const search = req.query.search as string | undefined;
+      const sessionId = (req.query.session_id || req.query.sessionId) as string | undefined;
 
       const classIds = Array.isArray(classIdsParam)
         ? classIdsParam
@@ -271,6 +272,7 @@ export class AdminController {
         classIds,
         sectionIds,
         search,
+        sessionId,
       });
       res.status(200).json({ success: true, data: students });
     } catch (error: any) {
@@ -516,8 +518,8 @@ export class AdminController {
   static async bulkUploadStudents(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { students } = req.body;
-      const result = await AdminService.bulkUploadStudents(user, students);
+      const { students, sessionId, session_id } = req.body;
+      const result = await AdminService.bulkUploadStudents(user, students, sessionId || session_id || null);
       res.status(200).json({ success: true, message: 'Students successfully processed and allocated', data: result });
     } catch (error: any) {
       res.status(error.statusCode || 500).json({ success: false, error: error.message });

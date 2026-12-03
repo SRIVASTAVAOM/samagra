@@ -236,8 +236,11 @@ export const api = {
       class_ids?: string[];
       section_ids?: string[];
       search?: string;
+      /** Students of this session; blank = current session */
+      session_id?: string;
     }): Promise<any[]> => {
       const params = new URLSearchParams();
+      if (filters?.session_id) params.set('session_id', filters.session_id);
       if (filters?.class_id) params.set('class_id', filters.class_id);
       if (filters?.section_id) params.set('section_id', filters.section_id);
       if (filters?.class_ids && filters.class_ids.length > 0) {
@@ -258,10 +261,10 @@ export const api = {
       });
     },
 
-    bulkUploadStudents: async (students: any[]): Promise<any> => {
+    bulkUploadStudents: async (students: any[], sessionId?: string): Promise<any> => {
       return request<any>('/admin/students/bulk-upload', {
         method: 'POST',
-        body: JSON.stringify({ students }),
+        body: JSON.stringify({ students, ...(sessionId ? { sessionId } : {}) }),
       });
     },
 

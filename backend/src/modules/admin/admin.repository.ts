@@ -1,6 +1,7 @@
 import { pool } from '../../config/db.config';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import bcrypt from 'bcrypt';
+import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
 export interface SectionSummary {
@@ -313,8 +314,24 @@ export class AdminRepository {
       [schoolId]
     );
 
-    // 2. Total students per section
-    const studentsCountRes = await pool.query(
+    // Current session: student strength and fee figures follow it (session switch in the header)
+    const curSession = (await pool.query(
+      `SELECT id, label, start_date::text AS start_date FROM academic_years WHERE school_id = $1 AND is_current LIMIT 1`,
+      [schoolId]
+    )).rows[0] as { id: string; label: string; start_date: string } | undefined;
+
+    // 2. Total students per section (current session; students who left are not counted)
+    const studentsCountRes = curSession
+      ? await pool.query(
+          `SELECT e.class_id, e.section_id, COUNT(*) AS count
+             FROM fee_enrollments e
+             JOIN student_profiles sp ON sp.id = e.student_id
+             JOIN users u ON sp.user_id = u.id
+            WHERE e.school_id = $1 AND e.session_id = $2 AND e.exit_status IS NULL AND u.is_active = true
+            GROUP BY e.class_id, e.section_id;`,
+          [schoolId, curSession.id]
+        )
+      : await pool.query(
       `SELECT 
          current_class_id AS class_id,
          current_section_id AS section_id,
@@ -546,18 +563,26 @@ export class AdminRepository {
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (filterClassId && filterClassId !== 'ALL' && !UUID_RE.test(filterClassId)) filterClassId = undefined;
     if (filterSectionId && filterSectionId !== 'ALL' && !UUID_RE.test(filterSectionId)) filterSectionId = undefined;
+    // With a current session, class/section mean the class of that session; fee totals are of that session
+    const inClass = (col: 'class_id' | 'section_id', id: string) => curSession
+      ? `(SELECT student_id FROM fee_enrollments WHERE session_id = '${curSession.id}' AND ${col} = '${id}')`
+      : `(SELECT id FROM student_profiles WHERE current_${col} = '${id}')`;
     const classFilterReceipts = filterClassId && filterClassId !== 'ALL'
-      ? `AND fr.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')`
+      ? `AND fr.student_id IN ${inClass('class_id', filterClassId)}`
       : '';
     const sectionFilterReceipts = filterSectionId && filterSectionId !== 'ALL'
-      ? `AND fr.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')`
+      ? `AND fr.student_id IN ${inClass('section_id', filterSectionId)}`
       : '';
 
-    const classFilterFees = filterClassId && filterClassId !== 'ALL'
-      ? `AND sf.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')`
+    const sessionFees = curSession
+      ? `AND sf.id IN (SELECT d.id FROM student_fee_dues d JOIN fee_enrollments e ON e.id = d.enrollment_id WHERE e.session_id = '${curSession.id}')`
       : '';
+    const sessionReceipts = curSession ? `AND fr.receipt_id IN (SELECT id FROM receipts WHERE session_id = '${curSession.id}')` : '';
+    const classFilterFees = (filterClassId && filterClassId !== 'ALL'
+      ? `AND sf.student_id IN ${inClass('class_id', filterClassId)}`
+      : '') + ` ${sessionFees}`;
     const sectionFilterFees = filterSectionId && filterSectionId !== 'ALL'
-      ? `AND sf.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')`
+      ? `AND sf.student_id IN ${inClass('section_id', filterSectionId)}`
       : '';
 
     // Mode parser helper
@@ -646,7 +671,9 @@ export class AdminRepository {
     const todayDateObj = new Date(today);
     const currentCalMonth = !isNaN(todayDateObj.getTime()) ? todayDateObj.getMonth() + 1 : 10;
     const currentCalYear = !isNaN(todayDateObj.getTime()) ? todayDateObj.getFullYear() : 2026;
-    const academicStartYear = currentCalMonth >= 4 ? currentCalYear : currentCalYear - 1;
+    const academicStartYear = curSession
+      ? Number(curSession.start_date.slice(0, 4))
+      : currentCalMonth >= 4 ? currentCalYear : currentCalYear - 1;
 
     let targetMonthNum = currentCalMonth;
     let targetYearNum = currentCalYear;
@@ -825,6 +852,7 @@ export class AdminRepository {
          COUNT(*)::int AS count
        FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1
+         ${sessionReceipts}
          ${classFilterReceipts}
          ${sectionFilterReceipts}
        GROUP BY payment_mode;`,
@@ -1356,8 +1384,13 @@ export class AdminRepository {
    */
   static async getStudentsList(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
   ): Promise<any[]> {
+    // Session-wise: once the school has sessions, the list is the students of one session
+    // (the chosen one, else the current session), with that session's class and section.
+    const hasSessions = (await pool.query('SELECT 1 FROM academic_years WHERE school_id = $1 LIMIT 1', [schoolId])).rows.length > 0;
+    if (hasSessions) return this.getSessionStudents(schoolId, filters);
+
     const classIds = filters.classIds && filters.classIds.length > 0
       ? filters.classIds
       : filters.classId ? [filters.classId] : null;
@@ -1446,6 +1479,102 @@ export class AdminRepository {
       sectionIds,
       filters.search ? filters.search.trim() : null,
     ]);
+    return rows;
+  }
+
+  /** Students of one session (fee_enrollments), with that session's class, section, attendance and fees. */
+  private static async getSessionStudents(
+    schoolId: string,
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
+  ): Promise<any[]> {
+    const classIds = filters.classIds?.length ? filters.classIds : filters.classId ? [filters.classId] : null;
+    const sectionIds = filters.sectionIds?.length ? filters.sectionIds : filters.sectionId ? [filters.sectionId] : null;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const sessionId = filters.sessionId && uuidRe.test(filters.sessionId) ? filters.sessionId : null;
+    if (filters.sessionId && !sessionId) return [];
+    const query = `
+      WITH sess AS (
+        SELECT id, label, is_current FROM academic_years
+         WHERE school_id = $1 AND (($5::uuid IS NULL AND is_current) OR id = $5::uuid)
+      )
+      SELECT
+        sp.id,
+        sp.user_id,
+        sp.admission_number,
+        sp.roll_number,
+        CONCAT(sp.first_name, ' ', sp.last_name) AS full_name,
+        sp.first_name,
+        sp.last_name,
+        sp.gender,
+        sp.date_of_birth::text AS date_of_birth,
+        sp.admission_date::text AS admission_date,
+        sp.father_name,
+        sp.mother_name,
+        COALESCE(sp.guardian_name, sp.extra_data->>'guard_name') AS guardian_name,
+        sp.emergency_phone,
+        sp.blood_group,
+        sp.medical_notes,
+        sp.address,
+        sp.caste,
+        sp.religion,
+        sp.nationality,
+        sp.photo_url,
+        sp.photo_url AS avatar_url,
+        COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
+        COALESCE(sp.can_reupload_photo, FALSE) AS can_reupload_photo,
+        sp.photo_updated_at,
+        COALESCE(sp.login_password, 'Student@123') AS password,
+        u.identifier,
+        u.email,
+        u.phone,
+        u.is_active,
+        (SELECT d.doc_no FROM issued_documents d WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED' LIMIT 1) AS tc_no,
+        c.id AS class_id,
+        c.name AS class_name,
+        s.id AS section_id,
+        s.name AS section_name,
+        sess.id AS session_id,
+        sess.label AS session_label,
+        sess.is_current AS is_current_session,
+        e.id AS enrollment_id,
+        e.exit_status,
+        e.exit_date::text AS exit_date,
+        e.is_new_admission,
+        COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
+        COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
+        COALESCE(fee.total_paid, 0.0) AS total_fee_paid
+      FROM sess
+      JOIN fee_enrollments e ON e.session_id = sess.id AND e.school_id = $1
+      JOIN student_profiles sp ON sp.id = e.student_id
+      JOIN users u ON sp.user_id = u.id
+      LEFT JOIN classes c ON e.class_id = c.id
+      LEFT JOIN sections s ON e.section_id = s.id
+      LEFT JOIN (
+        SELECT a.student_id,
+               ROUND((COUNT(CASE WHEN a.status IN ('PRESENT', 'LATE') THEN 1 END)::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 1) AS attendance_percentage
+          FROM student_attendance_records a JOIN sess ON a.session_id = sess.id
+         WHERE a.school_id = $1
+         GROUP BY a.student_id
+      ) att ON att.student_id = sp.id
+      LEFT JOIN (
+        SELECT v.enrollment_id, SUM(v.net_amount) AS total_dues, SUM(v.paid) AS total_paid
+          FROM v_due_status v JOIN sess ON v.session_id = sess.id
+         WHERE v.school_id = $1
+         GROUP BY v.enrollment_id
+      ) fee ON fee.enrollment_id = e.id
+      WHERE u.school_id = $1
+        AND ($2::uuid[] IS NULL OR e.class_id = ANY($2::uuid[]))
+        AND ($3::uuid[] IS NULL OR e.section_id = ANY($3::uuid[]))
+        AND (
+          $4::text IS NULL OR
+          sp.first_name ILIKE '%' || $4 || '%' OR
+          sp.last_name ILIKE '%' || $4 || '%' OR
+          sp.admission_number ILIKE '%' || $4 || '%' OR
+          u.identifier ILIKE '%' || $4 || '%'
+        )
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
+    `;
+    const { rows } = await pool.query(query, [schoolId, classIds, sectionIds, filters.search ? filters.search.trim() : null, sessionId]);
     return rows;
   }
 
@@ -1672,6 +1801,21 @@ export class AdminRepository {
         } else {
           throw err;
         }
+      }
+    }
+
+    // Class or section changed: the current-session record follows (dues re-synced)
+    if (updates.current_class_id !== undefined || updates.current_section_id !== undefined) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        await moveCurrentEnrollment(c, schoolId, studentId);
+        await c.query('COMMIT');
+      } catch (err) {
+        await c.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        c.release();
       }
     }
 
@@ -2121,10 +2265,16 @@ export class AdminRepository {
       }
       const profileId = profileRes.rows[0].id;
 
+      // Put the student in the chosen session (default: current) so session-wise lists find them
+      const enrolled = await enrollStudents(client, {
+        schoolId, studentIds: [profileId], sessionId: data.session_id || data.sessionId || null, newAdmission: !opts.keepBlank,
+      });
+
       await client.query('COMMIT');
 
       return {
         id: profileId,
+        session_id: enrolled.sessionId,
         user_id: userId,
         admission_number: admissionNumber,
         identifier: admissionNumber,
@@ -2828,7 +2978,7 @@ export class AdminRepository {
   /**
    * 17. Bulk Upload Students with Auto-Class/Section Resolution
    */
-  static async bulkUploadStudents(schoolId: string, students: any[]): Promise<any> {
+  static async bulkUploadStudents(schoolId: string, students: any[], sessionId: string | null = null): Promise<any> {
     await this.ensureStudentPhotoColumns();
     const client = await pool.connect();
     try {
@@ -2880,6 +3030,7 @@ export class AdminRepository {
       let updatedCount = 0;
       const passwordHashCache = new Map<string, string>();
       const classBreakdown: { [key: string]: number } = {};
+      const admissionNumbers: string[] = [];
 
       let rowIdx = 0;
       for (const row of students) {
@@ -2918,6 +3069,7 @@ export class AdminRepository {
           rawAdm = `ADM-${Date.now()}-${rowIdx}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
         }
         const admissionNumber = rawAdm;
+        admissionNumbers.push(admissionNumber);
 
         const rollNumber = row.roll_no ? String(row.roll_no).trim() : (row.roll_number ? String(row.roll_number).trim() : null);
         const gender = row.gender ? String(row.gender).trim().toUpperCase() : 'MALE';
@@ -3295,12 +3447,21 @@ export class AdminRepository {
         classBreakdown[breakdownKey] = (classBreakdown[breakdownKey] || 0) + 1;
       }
 
+      // Put every uploaded student in the chosen session (default: current)
+      const ids = (await client.query(
+        `SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+          WHERE u.school_id = $1 AND LOWER(TRIM(sp.admission_number)) = ANY($2::text[])`,
+        [schoolId, admissionNumbers.map((a) => a.toLowerCase().trim())]
+      )).rows.map((r: any) => r.id);
+      const enrolled = await enrollStudents(client, { schoolId, studentIds: ids, sessionId });
+
       await client.query('COMMIT');
       return {
         success: true,
         total: students.length,
         created: createdCount,
         updated: updatedCount,
+        session_id: enrolled.sessionId,
         breakdown: classBreakdown,
       };
     } catch (err) {
