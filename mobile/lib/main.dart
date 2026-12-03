@@ -13,7 +13,6 @@ import 'features/curriculum/repository/curriculum_repository.dart';
 import 'features/homework/repository/homework_repository.dart';
 import 'features/leaves/repository/leaves_repository.dart';
 import 'features/materials/repository/materials_repository.dart';
-import 'features/academics/repositories/exams_repository.dart';
 import 'features/profiles/repository/profile_repository.dart';
 import 'features/student/repository/student_features_repository.dart';
 import 'features/schedule/repository/schedule_repository.dart';
@@ -46,7 +45,6 @@ void main() async {
   final homeworkRepository = HomeworkRepository(dioClient);
   final curriculumRepository = CurriculumRepository(dioClient);
   final materialsRepository = MaterialsRepository(dioClient);
-  final examsRepository = ExamsRepository(client: dioClient);
   final studentFeaturesRepository = StudentFeaturesRepository(
     dioClient: dioClient,
     storageService: storageService,
@@ -74,7 +72,6 @@ void main() async {
     homeworkRepository: homeworkRepository,
     curriculumRepository: curriculumRepository,
     materialsRepository: materialsRepository,
-    examsRepository: examsRepository,
     studentFeaturesRepository: studentFeaturesRepository,
     scheduleRepository: scheduleRepository,
   ));
@@ -92,7 +89,6 @@ class SchoolErpApp extends StatelessWidget {
   final HomeworkRepository homeworkRepository;
   final CurriculumRepository curriculumRepository;
   final MaterialsRepository materialsRepository;
-  final ExamsRepository examsRepository;
   final StudentFeaturesRepository studentFeaturesRepository;
   final ScheduleRepository scheduleRepository;
 
@@ -109,7 +105,6 @@ class SchoolErpApp extends StatelessWidget {
     required this.homeworkRepository,
     required this.curriculumRepository,
     required this.materialsRepository,
-    required this.examsRepository,
     required this.studentFeaturesRepository,
     required this.scheduleRepository,
   });
@@ -127,7 +122,6 @@ class SchoolErpApp extends StatelessWidget {
         RepositoryProvider.value(value: homeworkRepository),
         RepositoryProvider.value(value: curriculumRepository),
         RepositoryProvider.value(value: materialsRepository),
-        RepositoryProvider.value(value: examsRepository),
         RepositoryProvider.value(value: studentFeaturesRepository),
         RepositoryProvider.value(value: scheduleRepository),
       ],

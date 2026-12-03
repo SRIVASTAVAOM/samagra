@@ -83,7 +83,7 @@ const QUICK_LINKS = [
   { label: 'Homework', href: '/homework', icon: BookOpen, color: '#57B657' },
   { label: 'Timetable', href: '/timetable', icon: CalendarDays, color: SKY.lightBlue },
   { label: 'Notices', href: '/notices', icon: Megaphone, color: '#FFC100' },
-  { label: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, color: SKY.purple },
+  { label: 'Student Reports', href: '/students/reports', icon: FileSpreadsheet, color: SKY.purple },
   { label: 'Study Material', href: '/academics/study-material', icon: FolderOpen, color: SKY.coral },
   { label: 'Fee Reports', href: '/reports/daily-transactions', icon: Wallet, color: SKY.darkBlue },
 ];

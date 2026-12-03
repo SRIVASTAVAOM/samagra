@@ -33,8 +33,6 @@ router.get('/dashboard/summary', AdminController.getDashboardSummary);
 router.get('/timetable/grid', AdminController.getTimetableGrid);
 router.post('/timetable/grid', AdminController.saveTimetableGrid);
 
-// Master Tabulation Marksheet (Greensheet)
-router.get('/reports/greensheet', AdminController.getGreensheet);
 
 // Staff Teachers Lookup for Allocations / Substitutions
 router.get('/staff/teachers', AdminController.getTeachers);

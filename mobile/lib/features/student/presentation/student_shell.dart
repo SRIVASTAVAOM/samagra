@@ -9,9 +9,7 @@ import '../../academics/models/subject_model.dart';
 import '../../academics/presentation/student_roster_view.dart';
 import '../../academics/presentation/subject_teachers_view.dart';
 import '../../academics/repository/academics_repository.dart';
-import '../../academics/bloc/exams_bloc.dart';
-import '../../academics/repositories/exams_repository.dart';
-import '../../academics/views/exams_list_view.dart';
+import '../../academics/views/exams_coming_soon_view.dart';
 import '../../attendance/bloc/attendance_bloc.dart';
 import '../../attendance/bloc/attendance_event.dart';
 import '../../attendance/presentation/student_attendance_history_view.dart';
@@ -277,11 +275,6 @@ class _StudentShellState extends State<StudentShell> {
           create: (ctx) {
             return MaterialsBloc(ctx.read<MaterialsRepository>());
           },
-        ),
-        BlocProvider(
-          create: (ctx) =>
-              ExamsBloc(repository: ctx.read<ExamsRepository>())
-                ..add(const LoadExamsEvent()),
         ),
         BlocProvider(
           create: (ctx) =>
@@ -659,7 +652,6 @@ class _StudentShellState extends State<StudentShell> {
                   isSelected: _academicSubTab == 6,
                   onTap: () {
                     _navigateToAcademicSubTab(6);
-                    context.read<ExamsBloc>().add(const LoadExamsEvent());
                   },
                 ),
                 const SizedBox(width: 8),
@@ -742,7 +734,7 @@ class _StudentShellState extends State<StudentShell> {
                 return const StudentBirthdaysView();
               }
               if (_academicSubTab == 6) {
-                return const ExamsListView(userRole: 'STUDENT');
+                return const ExamsComingSoonView();
               }
 
               // AcademicsBloc handles Subtabs 3 (Classmates) and 5 (Teachers)

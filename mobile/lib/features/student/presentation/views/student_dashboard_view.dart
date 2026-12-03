@@ -8,9 +8,7 @@ import '../../../../core/widgets/school_header_badge.dart';
 import '../../../../core/widgets/samagra_back_button.dart';
 import '../../../../core/widgets/dashboard_notices_empty_state.dart';
 import '../../../../core/widgets/dashboard_quick_link_card.dart';
-import '../../../academics/bloc/exams_bloc.dart';
-import '../../../academics/repositories/exams_repository.dart';
-import '../../../academics/views/exams_list_view.dart';
+import '../../../academics/views/exams_coming_soon_view.dart';
 import '../../../attendance/bloc/attendance_bloc.dart';
 import '../../../attendance/bloc/attendance_state.dart';
 import '../../../attendance/presentation/student_attendance_history_view.dart';
@@ -285,51 +283,12 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       return;
     }
 
-    ExamsBloc? existingBloc;
-    try {
-      existingBloc = context.read<ExamsBloc>();
-    } catch (_) {}
-
-    ExamsRepository? examsRepo;
-    if (existingBloc == null) {
-      try {
-        examsRepo = context.read<ExamsRepository>();
-      } catch (_) {}
-    }
-
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) {
-          if (existingBloc != null) {
-            return BlocProvider<ExamsBloc>.value(
-              value: existingBloc,
-              child: Scaffold(
-                appBar: AppBar(title: const Text('Exams & Results')),
-                body: const ExamsListView(userRole: 'STUDENT'),
-              ),
-            );
-          }
-
-          if (examsRepo != null) {
-            return BlocProvider<ExamsBloc>(
-              create: (_) => ExamsBloc(repository: examsRepo!),
-              child: Scaffold(
-                appBar: AppBar(title: const Text('Exams & Results')),
-                body: const ExamsListView(userRole: 'STUDENT'),
-              ),
-            );
-          }
-
-          return Scaffold(
-            appBar: AppBar(title: const Text('Exams & Results')),
-            body: const Center(
-              child: Text(
-                'Exams service is not available.',
-                style: TextStyle(color: AppColors.secondaryText),
-              ),
-            ),
-          );
-        },
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Exams & Results')),
+          body: const ExamsComingSoonView(),
+        ),
       ),
     );
   }

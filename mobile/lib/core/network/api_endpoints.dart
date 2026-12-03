@@ -146,31 +146,6 @@ class ApiEndpoints {
           : '$baseUrl/materials/class/$classId/$subjectId';
   static String materialDownloadUrl(String id) => '$baseUrl/materials/$id/download-url';
 
-  // Examination Endpoints
-  static String get exams => '$baseUrl/exams';
-  static String examDetails(String id) => '$baseUrl/exams/$id';
-  static String examPublish(String id) => '$baseUrl/exams/$id/publish';
-  static String examDatesheets(String examId, {String? classId}) =>
-      classId != null
-          ? '$baseUrl/exams/$examId/datesheets?classId=$classId'
-          : '$baseUrl/exams/$examId/datesheets';
-  static String examMarksRoster(String examId, String datesheetId, {String? sectionId}) =>
-      sectionId != null
-          ? '$baseUrl/exams/$examId/datesheets/$datesheetId/marks-roster?sectionId=$sectionId'
-          : '$baseUrl/exams/$examId/datesheets/$datesheetId/marks-roster';
-  static String examSaveMarks(String examId, String datesheetId) =>
-      '$baseUrl/exams/$examId/datesheets/$datesheetId/marks';
-  static String examDatesheetSummary(String examId, String datesheetId) =>
-      '$baseUrl/exams/$examId/datesheets/$datesheetId/summary';
-  static String examVerifyMarks(String examId, String datesheetId) =>
-      '$baseUrl/exams/$examId/datesheets/$datesheetId/verify-marks';
-  static String examGenerateReportCards(String examId, String classId, String sectionId) =>
-      '$baseUrl/exams/$examId/classes/$classId/sections/$sectionId/generate-report-cards';
-  static String examClassReportCards(String examId, String classId, String sectionId) =>
-      '$baseUrl/exams/$examId/classes/$classId/sections/$sectionId/report-cards';
-  static String examApproveReportCards(String examId, String classId, String sectionId) =>
-      '$baseUrl/exams/$examId/classes/$classId/sections/$sectionId/approve-report-cards';
-  static String examStudentResult(String examId) => '$baseUrl/exams/$examId/results/me';
 
   // Schedule Endpoints
   static String get teacherTimetable => '$baseUrl/schedule/timetable/my-teacher';

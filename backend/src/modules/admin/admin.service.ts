@@ -2,7 +2,6 @@ import {
   AdminRepository,
   DashboardSummaryResponse,
   TimetableGridResponse,
-  GreensheetResponse,
 } from './admin.repository';
 import { TokenPayload } from '../../types/auth.types';
 import { NoticeService } from '../notices/notice.service';
@@ -63,23 +62,6 @@ export class AdminService {
       throw error;
     }
     return AdminRepository.saveTimetableGrid(user.schoolId, data);
-  }
-
-  /**
-   * Computes Master Tabulation Marksheet (Greensheet) for Class & Section.
-   */
-  static async getGreensheet(
-    user: TokenPayload,
-    classId: string,
-    sectionId: string,
-    examId?: string
-  ): Promise<GreensheetResponse> {
-    if (!classId || !sectionId) {
-      const error: any = new Error('class_id and section_id are required');
-      error.statusCode = 400;
-      throw error;
-    }
-    return AdminRepository.getGreensheet(user.schoolId, classId, sectionId, examId);
   }
 
   static async getTeachers(user: TokenPayload): Promise<any[]> {

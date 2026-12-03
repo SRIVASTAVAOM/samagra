@@ -166,37 +166,6 @@ export class AdminController {
   }
 
   /**
-   * GET /api/v1/admin/reports/greensheet
-   */
-  static async getGreensheet(req: Request, res: Response): Promise<void> {
-    try {
-      const user = (req as any).user;
-      const classId = (req.query.class_id || req.query.classId) as string;
-      const sectionId = (req.query.section_id || req.query.sectionId) as string;
-      const examId = (req.query.exam_id || req.query.examId) as string | undefined;
-
-      if (!classId || !sectionId) {
-        res.status(400).json({
-          success: false,
-          error: 'class_id and section_id query parameters are required',
-        });
-        return;
-      }
-
-      const greensheet = await AdminService.getGreensheet(user, classId, sectionId, examId);
-      res.status(200).json({
-        success: true,
-        data: greensheet,
-      });
-    } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to generate greensheet tabulation',
-      });
-    }
-  }
-
-  /**
    * GET /api/v1/admin/staff/teachers
    */
   static async getTeachers(req: Request, res: Response): Promise<void> {

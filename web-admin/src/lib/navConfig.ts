@@ -105,7 +105,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
       { name: 'Exam Setup', icon: ClipboardList, section: 'Exams' },
       { name: 'Marks Entry', icon: PenLine, section: 'Exams' },
-      { name: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, section: 'Exams' },
+      { name: 'Report Cards', icon: FileSpreadsheet, section: 'Exams' },
       { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },
       { name: 'Push Notifications', href: '/notifications', icon: Bell, section: 'Notices' },
       { name: 'Feedback & Grievances', href: '/feedback', icon: MessageSquare, section: 'Notices' },

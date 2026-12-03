@@ -35,10 +35,8 @@ import '../../profiles/bloc/profile_bloc.dart';
 import '../../profiles/bloc/profile_event.dart';
 import '../../profiles/presentation/teacher_profile_view.dart';
 import '../../profiles/repository/profile_repository.dart';
-import '../../academics/bloc/exams_bloc.dart';
 import '../../academics/models/teacher_allocation_model.dart';
-import '../../academics/repositories/exams_repository.dart';
-import '../../academics/views/exams_list_view.dart';
+import '../../academics/views/exams_coming_soon_view.dart';
 import '../../student/presentation/views/student_birthdays_view.dart';
 import '../../schedule/bloc/schedule_bloc.dart';
 import '../../schedule/presentation/teacher_timetable_view.dart';
@@ -423,11 +421,6 @@ class _TeacherShellState extends State<TeacherShell> {
           create: (ctx) => MaterialsBloc(
             ctx.read<MaterialsRepository>(),
           ),
-        ),
-        BlocProvider(
-          create: (ctx) => ExamsBloc(
-            repository: ctx.read<ExamsRepository>(),
-          )..add(const LoadExamsEvent()),
         ),
         BlocProvider(
           create: (ctx) => ScheduleBloc(
@@ -873,7 +866,6 @@ class _TeacherShellState extends State<TeacherShell> {
                   isSelected: _classesSubTab == 4,
                   onTap: () {
                     setState(() => _classesSubTab = 4);
-                    context.read<ExamsBloc>().add(const LoadExamsEvent());
                   },
                 ),
                 const SizedBox(width: 8),
@@ -996,19 +988,7 @@ class _TeacherShellState extends State<TeacherShell> {
                 );
               }
               if (_classesSubTab == 4) {
-                return Column(
-                  children: [
-                    _buildAllocationSelectorChips(context),
-                    Expanded(
-                      child: ExamsListView(
-                        key: ValueKey('exam-$_activeClassId-$_activeSectionId'),
-                        userRole: 'TEACHER',
-                        classId: _activeClassId,
-                        sectionId: _activeSectionId,
-                      ),
-                    ),
-                  ],
-                );
+                return const ExamsComingSoonView();
               }
 
               // ClassesSubTab 0 (Student Roster) and 5 (Update Student Details)

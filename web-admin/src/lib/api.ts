@@ -1,12 +1,10 @@
 import {
   DashboardSummaryResponse,
-  GreensheetResponse,
   LoginResponse,
   SubjectItem,
   SubjectMasterItem,
   TimetableGridResponse,
   TimetableSlotEntry,
-  ExamItem,
   ClassItem,
   AdminNoticeItem,
   SuperAdminMetrics,
@@ -197,17 +195,6 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-    },
-
-    getGreensheet: async (
-      classId: string,
-      sectionId: string,
-      examId?: string
-    ): Promise<GreensheetResponse> => {
-      const examQuery = examId ? `&exam_id=${encodeURIComponent(examId)}` : '';
-      return request<GreensheetResponse>(
-        `/admin/reports/greensheet?class_id=${encodeURIComponent(classId)}&section_id=${encodeURIComponent(sectionId)}${examQuery}`
-      );
     },
 
     getTeachers: async (): Promise<any[]> => {
@@ -652,12 +639,6 @@ export const api = {
     },
     getClasses: async (): Promise<ClassItem[]> => {
       return request<ClassItem[]>('/academics/classes');
-    },
-  },
-
-  exams: {
-    list: async (): Promise<ExamItem[]> => {
-      return request<ExamItem[]>('/exams');
     },
   },
 
