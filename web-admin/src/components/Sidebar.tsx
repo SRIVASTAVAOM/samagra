@@ -4,99 +4,19 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  LayoutDashboard,
-  CalendarDays,
-  FileSpreadsheet,
-  LogOut,
-  Users,
-  UserCheck,
-  BookOpen,
-  Library,
-  UserCog,
-  ClipboardCheck,
-  CalendarCheck2,
-  Receipt,
-  Megaphone,
-  Bell,
-  MessageSquare,
-  Globe,
-  FolderOpen,
-  Building2,
-  SlidersHorizontal,
-  ShieldCheck,
-} from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
+import { schoolNav, superAdminNav, activeHref } from '@/lib/navConfig';
 
-type NavItem    = { name: string; href: string; icon: any; badge?: string; };
-type NavSection = { title: string; items: NavItem[]; };
+type SidebarProps = {
+  open?: boolean;
+  onClose?: () => void;
+  /** Header layout: the sidebar is only the slide-in drawer on screens where the header menu is hidden (below xl). */
+  drawerOnly?: boolean;
+};
 
-const superAdminSections: NavSection[] = [
-  {
-    title: 'Platform HQ',
-    items: [
-      { name: 'SaaS Command Center', href: '/super-admin', icon: LayoutDashboard, badge: 'Live' },
-      { name: 'Schools Directory', href: '/super-admin', icon: Building2, badge: 'Tenants' },
-    ],
-  },
-  {
-    title: 'Governance & Rules',
-    items: [
-      { name: 'Brand & Modules Engine', href: '/super-admin', icon: SlidersHorizontal },
-      { name: 'Platform Audit & Logs', href: '/super-admin', icon: ShieldCheck, badge: 'Secured' },
-    ],
-  },
-];
-
-const navSections: NavSection[] = [
-  {
-    title: 'Core ERP',
-    items: [
-      { name: 'Command Center', href: '/dashboard',              icon: LayoutDashboard, badge: 'Live' },
-    ],
-  },
-  {
-    title: 'Students & Academics',
-    items: [
-      { name: 'Student Directory',       href: '/students',                  icon: Users         },
-      { name: 'Subject Master',          href: '/subjects',                  icon: Library       },
-      { name: 'Teacher Allocations',     href: '/academics/allocations',     icon: UserCog       },
-      { name: 'Class Timetable',         href: '/timetable',                 icon: CalendarDays, badge: 'Sync' },
-      { name: 'Report Cards',            href: '/reports/greensheet',        icon: FileSpreadsheet },
-      { name: 'Student Attendance',      href: '/attendance/students',       icon: UserCheck     },
-      { name: 'Homework & Assignments',  href: '/homework',                  icon: BookOpen      },
-      { name: 'Study Material',          href: '/academics/study-material',  icon: FolderOpen    },
-    ],
-  },
-  {
-    title: 'Staff Management',
-    items: [
-      { name: 'Staff Directory',   href: '/staff',            icon: UserCog        },
-      { name: 'Staff Attendance',  href: '/attendance/staff', icon: ClipboardCheck },
-      { name: 'Teacher Leaves',    href: '/leaves/staff',     icon: CalendarCheck2 },
-    ],
-  },
-  {
-    title: 'Finance & Accounts',
-    items: [
-      { name: 'Fee Counter & Accounts', href: '/fees', icon: Receipt },
-    ],
-  },
-  {
-    title: 'Communication & Alerts',
-    items: [
-      { name: 'Notices & Circulars', href: '/notices',       icon: Megaphone    },
-      { name: 'Push Notifications',  href: '/notifications', icon: Bell         },
-      { name: 'Feedback & Grievances', href: '/feedback',    icon: MessageSquare },
-      { name: 'School Contact & Settings', href: '/settings', icon: Building2   },
-    ],
-  },
-];
-
-type SidebarProps = { open?: boolean; onClose?: () => void; };
-
-export function Sidebar({ open = false, onClose }: SidebarProps) {
+export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarProps) {
   const pathname = usePathname();
   const router   = useRouter();
   const [user, setUser] = React.useState<any>(null);
@@ -113,18 +33,16 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   };
 
   const sectionsToRender = React.useMemo(() => {
-    if (isSuperAdmin) {
-      return superAdminSections;
-    }
-    return navSections;
+    return isSuperAdmin ? superAdminNav : schoolNav;
   }, [isSuperAdmin]);
+  const currentHref = activeHref(pathname, sectionsToRender);
 
   return (
     <>
       {/* Mobile backdrop */}
       {open && (
         <div
-          className="no-print fixed inset-0 z-30 bg-slate-900/40 md:hidden"
+          className={`no-print fixed inset-0 z-30 bg-slate-900/40 ${drawerOnly ? 'xl:hidden' : 'md:hidden'}`}
           onClick={onClose}
           aria-hidden="true"
         />
@@ -132,7 +50,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
       <aside
         className={`no-print fixed inset-y-0 left-0 z-40 flex flex-col h-screen select-none shrink-0
-          transition-transform duration-200 md:static md:translate-x-0
+          transition-transform duration-200
+          ${drawerOnly ? 'xl:hidden' : 'md:static md:translate-x-0'}
           ${open ? 'translate-x-0' : '-translate-x-full'}`}
         style={{ width: 220, background: '#0f1d3a', borderRight: '1px solid rgba(255,255,255,0.07)' }}
       >
@@ -169,9 +88,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
         {/* ── Nav ───────────────────────────────────────────────────── */}
         <nav style={{ flex: 1, overflowY: 'auto', padding: '12px 10px' }}>
           {sectionsToRender.map(section => (
-            <div key={section.title} style={{ marginBottom: 20 }}>
-              {/* Section label */}
-              <div style={{
+            <div key={section.title} style={{ marginBottom: 16 }}>
+              {/* Section label (skipped for a one-item group such as Dashboard) */}
+              {!(section.items.length === 1 && section.items[0].name === section.title) && <div style={{
                 fontSize: 10,
                 fontWeight: 700,
                 letterSpacing: '0.08em',
@@ -181,12 +100,35 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                 marginBottom: 4,
               }}>
                 {section.title}
-              </div>
+              </div>}
 
               {section.items.map(item => {
-                const isActive = pathname === item.href
-                  || (item.href !== '/dashboard' && pathname.startsWith(item.href));
+                const isActive = !!item.href && item.href === currentHref;
                 const Icon = item.icon;
+
+                if (!item.href) {
+                  return (
+                    <div
+                      key={item.name}
+                      aria-disabled="true"
+                      title="Coming soon"
+                      style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                        padding: '8px 10px', borderRadius: 8, marginBottom: 2, fontSize: 13,
+                        color: 'rgba(255,255,255,0.3)', cursor: 'default',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                        <Icon size={15} style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                      </div>
+                      <span style={{
+                        fontSize: 9.5, fontWeight: 700, padding: '1px 6px', borderRadius: 4, flexShrink: 0,
+                        background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.35)', letterSpacing: '0.04em',
+                      }}>SOON</span>
+                    </div>
+                  );
+                }
 
                 return (
                   <Link
@@ -235,20 +177,6 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                       </span>
                     </div>
 
-                    {item.badge && (
-                      <span style={{
-                        fontSize: 9.5,
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        flexShrink: 0,
-                        background: isActive ? 'rgba(247,146,12,0.2)' : 'rgba(255,255,255,0.08)',
-                        color: isActive ? '#ffbf4d' : 'rgba(255,255,255,0.45)',
-                        letterSpacing: '0.04em',
-                      }}>
-                        {item.badge}
-                      </span>
-                    )}
                   </Link>
                 );
               })}
