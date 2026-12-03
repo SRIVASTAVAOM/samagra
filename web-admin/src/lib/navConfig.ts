@@ -103,7 +103,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Class Timetable', href: '/timetable', icon: CalendarDays },
       { name: 'Homework', href: '/homework', icon: BookOpen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
-      { name: 'Exam Setup', icon: ClipboardList, section: 'Exams' },
+      { name: 'Exam Setup', href: '/academics/exam-setup', icon: ClipboardList, section: 'Exams' },
       { name: 'Marks Entry', icon: PenLine, section: 'Exams' },
       { name: 'Report Cards', icon: FileSpreadsheet, section: 'Exams' },
       { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },

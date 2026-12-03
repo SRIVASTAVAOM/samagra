@@ -23,6 +23,7 @@ import hrmRoutes from './modules/hrm/hrm.routes';
 import admissionRoutes from './modules/admissions/admission.routes';
 import documentRoutes from './modules/documents/doc.routes';
 import studentReportRoutes from './modules/student_reports/report.routes';
+import examSetupRoutes from './modules/exam_setup/setup.routes';
 
 const app = express();
 
@@ -62,6 +63,7 @@ app.use('/api/v1/hrm', hrmRoutes);
 app.use('/api/v1/admissions', admissionRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/student-reports', studentReportRoutes);
+app.use('/api/v1/exam-setup', examSetupRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 
