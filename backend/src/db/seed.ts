@@ -79,10 +79,12 @@ export async function runSeeds(): Promise<void> {
     const rawPassword = 'Password@123';
     const passwordHash = await bcrypt.hash(rawPassword, 12);
 
+    // Demo logins: an email or phone that another login already uses (e.g. after a username change)
+    // is left blank, so the seed never stops a deploy
     // 7a. Ensure Super Admin exists
     const superAdminRes = await client.query(
       `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-       VALUES ($1, 'superadmin', 'superadmin@saas.com', '+91 9999999999', $2, true)
+       VALUES ($1, 'superadmin', (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE lower(x.email) = lower('superadmin@saas.com'::text) AND x.identifier <> 'superadmin'::text) THEN NULL ELSE 'superadmin@saas.com' END), (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE x.phone = '+91 9999999999'::text AND x.identifier <> 'superadmin'::text) THEN NULL ELSE '+91 9999999999' END), $2, true)
        ON CONFLICT (identifier) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_active = TRUE
        RETURNING id;`,
       [schoolId, passwordHash]
@@ -103,9 +105,13 @@ export async function runSeeds(): Promise<void> {
     ];
 
     for (const u of testUsers) {
+      // Each demo login in its own savepoint: one that clashes with real data
+      // (e.g. its admission number or email now belongs to another login) is skipped
+      await client.query('SAVEPOINT demo_user');
+      try {
       const userRes = await client.query(
         `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6)
+         VALUES ($1, $2::text, (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE lower(x.email) = lower($3::text) AND x.identifier <> $2::text) THEN NULL ELSE $3::text END), (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE x.phone = $4::text AND x.identifier <> $2::text) THEN NULL ELSE $4::text END), $5, $6)
          ON CONFLICT (identifier) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_active = TRUE
          RETURNING id;`,
         [schoolId, u.identifier, u.email, u.phone, passwordHash, true]
@@ -179,6 +185,11 @@ export async function runSeeds(): Promise<void> {
           }
         }
       }
+      await client.query('RELEASE SAVEPOINT demo_user');
+      } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT demo_user');
+        console.warn(`[Seed]: Skipped demo login ${u.identifier}: ${(err as Error).message}`);
+      }
     }
 
     // Ensure all existing teacher staff assignments have their wing_id set
@@ -189,10 +200,12 @@ export async function runSeeds(): Promise<void> {
       WHERE sa.class_id = c.id AND sa.wing_id IS NULL;
     `);
 
-    // 8. Seed Second Student (Riya Patel) for realistic roster testing
+    // 8. Seed Second Student (Riya Patel) for realistic roster testing (skipped if it clashes with real data)
+    await client.query('SAVEPOINT demo_student2');
+    try {
     const s2Res = await client.query(
       `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6)
+       VALUES ($1, $2::text, (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE lower(x.email) = lower($3::text) AND x.identifier <> $2::text) THEN NULL ELSE $3::text END), (SELECT CASE WHEN EXISTS (SELECT 1 FROM users x WHERE x.phone = $4::text AND x.identifier <> $2::text) THEN NULL ELSE $4::text END), $5, $6)
        ON CONFLICT (identifier) DO NOTHING
        RETURNING id;`,
       [schoolId, 'student2', 'student2@apex.edu', '9000000006', passwordHash, true]
@@ -216,6 +229,11 @@ export async function runSeeds(): Promise<void> {
           'Suresh Patel', 'Kavita Patel', '9000000006', 'A+', 'None'
         ]
       );
+    }
+    await client.query('RELEASE SAVEPOINT demo_student2');
+    } catch (err) {
+      await client.query('ROLLBACK TO SAVEPOINT demo_student2');
+      console.warn(`[Seed]: Skipped demo login student2: ${(err as Error).message}`);
     }
 
     // 9. Seed Subjects
