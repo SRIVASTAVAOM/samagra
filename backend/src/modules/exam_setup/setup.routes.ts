@@ -145,6 +145,62 @@ router.post('/groups', h(async (req, res) => {
   ok(res, out, 201);
 }));
 
+
+/**
+ * Once marks or term data exist for a class group, Exam Setup cannot change what
+ * they depend on: a test with marks keeps its term and max marks; a subject with
+ * marks keeps its kind and cannot skip those tests; a term with term data stays;
+ * a class with entries stays in the group. Renaming and adding are allowed.
+ */
+async function checkFrozen(c: Db, gid: number, before: Structure, after: Structure | null, classIds: string[] | null) {
+  const used = await many(c, `
+    SELECT DISTINCT m.class_id, cl.name AS class_name, m.term_key, m.test_key, m.subject_key FROM exam_marks m JOIN classes cl ON cl.id = m.class_id WHERE m.group_id = $1`, [gid]);
+  const term = await many(c, `
+    SELECT DISTINCT t.class_id, cl.name AS class_name, t.term_key, g.k AS subject_key
+      FROM exam_term_data t JOIN classes cl ON cl.id = t.class_id LEFT JOIN LATERAL jsonb_object_keys(t.grades) AS g(k) ON TRUE
+     WHERE t.group_id = $1`, [gid]);
+  if (!used.length && !term.length) return;
+  const classesOf = (rows: { class_name: string }[]) => [...new Set(rows.map((r) => r.class_name))].join(', ');
+  if (!after) throw badRequest('IN_USE', `Marks are already entered for ${classesOf([...used, ...term])}. This class group cannot be deleted`);
+  const testsBefore = new Map(before.terms.flatMap((t) => t.tests.map((x) => [x.key, { ...x, term: t.key }] as const)));
+  const testsAfter = new Map(after.terms.flatMap((t) => t.tests.map((x) => [x.key, { ...x, term: t.key, termName: t.name }] as const)));
+  const subjectsAfter = new Map(after.subjects.map((x) => [x.key, x]));
+  const subjectsBefore = new Map(before.subjects.map((x) => [x.key, x]));
+  const termsAfter = new Set(after.terms.map((t) => t.key));
+  const problems: string[] = [];
+  for (const k of new Set(used.map((r) => r.test_key))) {
+    const b = testsBefore.get(k); const a = testsAfter.get(k);
+    const rows = used.filter((r) => r.test_key === k);
+    if (!a) { problems.push(`${b?.name ?? 'A test'} cannot be removed: marks are entered for ${classesOf(rows)}`); continue; }
+    if (b && a.maxMarks !== b.maxMarks) problems.push(`Max marks of ${a.name} cannot change from ${b.maxMarks}: marks are entered for ${classesOf(rows)}`);
+    if (a.term !== rows[0].term_key) problems.push(`${a.name} cannot move to another term: marks are entered for ${classesOf(rows)}`);
+  }
+  for (const k of new Set(used.map((r) => r.subject_key))) {
+    const a = subjectsAfter.get(k); const b = subjectsBefore.get(k);
+    const rows = used.filter((r) => r.subject_key === k);
+    if (!a) { problems.push(`${b?.name ?? 'A subject'} cannot be removed: marks are entered for ${classesOf(rows)}`); continue; }
+    if (a.kind !== 'SCHOLASTIC') problems.push(`${a.name} cannot become co-scholastic: marks are entered for ${classesOf(rows)}`);
+    for (const t of new Set(rows.map((r) => r.test_key))) {
+      if (a.skipTests.includes(t)) problems.push(`${a.name} cannot skip ${testsAfter.get(t)?.name ?? 'a test'}: marks are entered for ${classesOf(rows.filter((r) => r.test_key === t))}`);
+    }
+  }
+  for (const k of new Set(term.map((r) => r.term_key))) {
+    if (!termsAfter.has(k)) problems.push(`${before.terms.find((t) => t.key === k)?.name ?? 'A term'} cannot be removed: attendance, remarks or grades are entered for ${classesOf(term.filter((r) => r.term_key === k))}`);
+  }
+  for (const k of new Set(term.map((r) => r.subject_key).filter(Boolean))) {
+    const a = subjectsAfter.get(k);
+    const rows = term.filter((r) => r.subject_key === k);
+    if (!a) problems.push(`${subjectsBefore.get(k)?.name ?? 'A subject'} cannot be removed: grades are entered for ${classesOf(rows)}`);
+    else if (a.kind !== 'CO_SCHOLASTIC') problems.push(`${a.name} cannot become scholastic: grades are entered for ${classesOf(rows)}`);
+  }
+  if (classIds) {
+    const keep = new Set(classIds);
+    for (const r of [...used, ...term]) if (!keep.has(r.class_id)) problems.push(`${r.class_name} cannot be taken out of this group: marks are already entered for it`);
+  }
+  const unique = [...new Set(problems)];
+  if (unique.length) throw badRequest('IN_USE', unique.join('. '), unique);
+}
+
 router.put('/groups/:id', h(async (req, res) => {
   const u = me(req); const gid = id.parse(req.params.id);
   const b = z.object({
@@ -153,14 +209,14 @@ router.put('/groups/:id', h(async (req, res) => {
     structure: structureSchema,
   }).parse(req.body);
   const out = await withTx(async (c) => {
-    const g = await one(c, 'SELECT id, session_id FROM exam_groups WHERE id = $1 AND school_id = $2 FOR UPDATE', [gid, u.schoolId]);
+    const g = await one(c, 'SELECT id, session_id, structure FROM exam_groups WHERE id = $1 AND school_id = $2 FOR UPDATE', [gid, u.schoolId]);
     if (!g) throw notFound('Class group');
+    await checkFrozen(c, gid, g.structure as Structure, b.structure, b.classIds);
     if (await one(c, 'SELECT 1 FROM exam_groups WHERE session_id = $1 AND lower(name) = lower($2) AND id <> $3', [g.session_id, b.name, gid])) throw conflict('DUPLICATE', `A class group named ${b.name} already exists`);
     await checkGroupRefs(c, u.schoolId, b.classIds, b.structure, [b.scholasticScaleId, b.coScholasticScaleId]);
     if (b.scholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1', [b.scholasticScaleId])).kind !== 'SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a scholastic scale for marks');
     if (b.coScholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1', [b.coScholasticScaleId])).kind !== 'CO_SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a co-scholastic scale for grades');
     await checkClassesFree(c, g.session_id, b.classIds, gid);
-    // Note: once marks are entered (Marks Entry module), max marks and tests in use will be frozen here.
     await c.query(`UPDATE exam_groups SET name = $2, scholastic_scale_id = $3, co_scholastic_scale_id = $4, structure = $5, updated_by = $6, updated_at = now() WHERE id = $1`,
       [gid, b.name, b.scholasticScaleId, b.coScholasticScaleId, JSON.stringify(b.structure), u.userId]);
     await c.query('DELETE FROM exam_group_classes WHERE group_id = $1', [gid]);
@@ -172,8 +228,12 @@ router.put('/groups/:id', h(async (req, res) => {
 
 router.delete('/groups/:id', h(async (req, res) => {
   const u = me(req); const gid = id.parse(req.params.id);
-  const r = await pool.query('DELETE FROM exam_groups WHERE id = $1 AND school_id = $2', [gid, u.schoolId]);
-  if (!r.rowCount) throw notFound('Class group');
+  await withTx(async (c) => {
+    const g = await one(c, 'SELECT structure FROM exam_groups WHERE id = $1 AND school_id = $2 FOR UPDATE', [gid, u.schoolId]);
+    if (!g) throw notFound('Class group');
+    await checkFrozen(c, gid, g.structure as Structure, null, null);
+    await c.query('DELETE FROM exam_groups WHERE id = $1', [gid]);
+  });
   ok(res, { id: gid });
 }));
 

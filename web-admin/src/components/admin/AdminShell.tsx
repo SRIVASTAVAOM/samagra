@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Topbar } from '@/components/Topbar';
 import { HeaderNav } from '@/components/HeaderNav';
-import { readNavLayout, saveNavLayout, schoolNav, type NavLayout } from '@/lib/navConfig';
+import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
 import { canOpenPath, loadMenuAccess } from '@/lib/menuAccess';
 import { getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
@@ -46,7 +46,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const permittedRoles = ['SUPER_ADMIN', 'ADMIN'];
+    const permittedRoles = ['SUPER_ADMIN', 'ADMIN', 'TEACHER'];
     const hasRole = user.roles?.some((r: string) => permittedRoles.includes(r));
 
     if (!hasRole) {
@@ -72,6 +72,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    // Teachers on the web panel use only Marks Entry
+    if (isTeacherOnly(user.roles)) {
+      if (pathname !== TEACHER_HOME) router.replace(TEACHER_HOME);
+      let live = true;
+      Promise.resolve().then(() => { if (live) setAuthorized(true); });
+      return () => { live = false; };
+    }
+
     // Admin users can be limited to chosen menus: load that before showing any page
     let live = true;
     (isSuperAdmin ? Promise.resolve() : loadMenuAccess()).finally(() => { if (live) setAuthorized(true); });
@@ -79,8 +87,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   // A page outside the user's menus shows a notice instead of the page (the server refuses its data too)
-  const blocked = authorized && !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin');
-  const page = blocked ? <NoAccess /> : children;
+  const teacher = isTeacherOnly(getCurrentUser()?.roles);
+  const blocked = authorized && (teacher ? pathname !== TEACHER_HOME : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
+  // A teacher on another page is being sent to Marks Entry: show nothing meanwhile
+  const page = blocked ? (teacher ? null : <NoAccess />) : children;
 
   if (!authorized) {
     return (

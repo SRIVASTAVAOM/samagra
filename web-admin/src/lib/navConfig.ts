@@ -104,7 +104,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Homework', href: '/homework', icon: BookOpen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
       { name: 'Exam Setup', href: '/academics/exam-setup', icon: ClipboardList, section: 'Exams' },
-      { name: 'Marks Entry', icon: PenLine, section: 'Exams' },
+      { name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine, section: 'Exams' },
       { name: 'Report Cards', icon: FileSpreadsheet, section: 'Exams' },
       { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },
       { name: 'Push Notifications', href: '/notifications', icon: Bell, section: 'Notices' },
@@ -140,6 +140,15 @@ export const schoolNav: NavGroup[] = [
     ],
   },
 ];
+
+/** Teachers on the web panel open only Marks Entry. */
+export const teacherNav: NavGroup[] = [
+  { title: 'Marks Entry', icon: PenLine, items: [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine }] },
+];
+export const TEACHER_HOME = '/academics/marks-entry';
+
+/** A teacher (not an admin) signed in to the web panel. */
+export const isTeacherOnly = (roles?: string[]) => !!roles?.includes('TEACHER') && !roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN');
 
 export const superAdminNav: NavGroup[] = [
   {

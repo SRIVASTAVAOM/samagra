@@ -26,6 +26,7 @@ import studentReportRoutes from './modules/student_reports/report.routes';
 import examSetupRoutes from './modules/exam_setup/setup.routes';
 import adminUserRoutes from './modules/admin_users/users.routes';
 import classMasterRoutes from './modules/class_master/class.routes';
+import marksRoutes from './modules/marks_entry/marks.routes';
 import { menuAccessGuard } from './modules/admin_users/access.guard';
 
 const app = express();
@@ -72,6 +73,7 @@ app.use('/api/v1/student-reports', studentReportRoutes);
 app.use('/api/v1/exam-setup', examSetupRoutes);
 app.use('/api/v1/admin-users', adminUserRoutes);
 app.use('/api/v1/class-master', classMasterRoutes);
+app.use('/api/v1/marks', marksRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 

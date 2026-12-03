@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
-import { schoolNav, superAdminNav, activeHref } from '@/lib/navConfig';
+import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, activeHref } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
 
 type SidebarProps = {
@@ -34,8 +34,8 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   };
 
   const sectionsToRender = React.useMemo(() => {
-    return isSuperAdmin ? superAdminNav : filterNav(schoolNav);
-  }, [isSuperAdmin]);
+    return isSuperAdmin ? superAdminNav : isTeacherOnly(user?.roles) ? teacherNav : filterNav(schoolNav);
+  }, [isSuperAdmin, user]);
   const currentHref = activeHref(pathname, sectionsToRender);
 
   return (

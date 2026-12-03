@@ -36,6 +36,7 @@ export const MENU: MenuGroup[] = [
     { key: '/homework', label: 'Homework' },
     { key: '/academics/study-material', label: 'Study Material' },
     { key: '/academics/exam-setup', label: 'Exam Setup' },
+    { key: '/academics/marks-entry', label: 'Marks Entry' },
     { key: '/notices', label: 'Notices & Circulars' },
     { key: '/notifications', label: 'Push Notifications' },
     { key: '/feedback', label: 'Feedback & Grievances' },

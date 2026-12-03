@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Menu } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
-import { schoolNav, superAdminNav, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
+import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, TEACHER_HOME, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
 import { HeaderActions } from '@/components/Topbar';
 
@@ -35,7 +35,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
   const navRef = React.useRef<HTMLElement>(null);
 
   const isSuperAdmin = !!user?.roles?.includes('SUPER_ADMIN');
-  const groups: NavGroup[] = React.useMemo(() => (isSuperAdmin ? superAdminNav : filterNav(schoolNav)), [isSuperAdmin]);
+  const teacher = isTeacherOnly(user?.roles);
+  const groups: NavGroup[] = React.useMemo(() => (isSuperAdmin ? superAdminNav : teacher ? teacherNav : filterNav(schoolNav)), [isSuperAdmin, teacher]);
   const currentHref = activeHref(pathname, groups);
 
   // Close the open dropdown on outside click and Escape.
@@ -75,7 +76,7 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
       {/* Brand */}
       {/* Logo click opens the dashboard (Dashboard has no separate header menu item) */}
       <Link
-        href={isSuperAdmin ? '/super-admin' : '/dashboard'}
+        href={isSuperAdmin ? '/super-admin' : teacher ? TEACHER_HOME : '/dashboard'}
         title="Dashboard"
         aria-label="Go to dashboard"
         className="flex items-center gap-2 min-w-0 shrink-0 mr-2 rounded-xl"
