@@ -24,6 +24,8 @@ import admissionRoutes from './modules/admissions/admission.routes';
 import documentRoutes from './modules/documents/doc.routes';
 import studentReportRoutes from './modules/student_reports/report.routes';
 import examSetupRoutes from './modules/exam_setup/setup.routes';
+import adminUserRoutes from './modules/admin_users/users.routes';
+import { menuAccessGuard } from './modules/admin_users/access.guard';
 
 const app = express();
 
@@ -42,6 +44,9 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 // API Routes
+// Menu access for admin users with limited menus (runs before every API router)
+app.use(menuAccessGuard);
+
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/academics', academicsRoutes);
 app.use('/api/v1/profiles', profileRoutes);
@@ -64,6 +69,7 @@ app.use('/api/v1/admissions', admissionRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/student-reports', studentReportRoutes);
 app.use('/api/v1/exam-setup', examSetupRoutes);
+app.use('/api/v1/admin-users', adminUserRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 

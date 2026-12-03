@@ -44,6 +44,7 @@ export function clearSession() {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('school_erp_token');
   localStorage.removeItem('school_erp_user');
+  localStorage.removeItem('samagra_menu_access');
   document.cookie = 'school_erp_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 

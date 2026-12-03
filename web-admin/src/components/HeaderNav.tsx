@@ -8,6 +8,7 @@ import { ChevronDown, LogOut, Menu } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
+import { filterNav } from '@/lib/menuAccess';
 import { HeaderActions } from '@/components/Topbar';
 
 type HeaderNavProps = {
@@ -34,7 +35,7 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
   const navRef = React.useRef<HTMLElement>(null);
 
   const isSuperAdmin = !!user?.roles?.includes('SUPER_ADMIN');
-  const groups: NavGroup[] = isSuperAdmin ? superAdminNav : schoolNav;
+  const groups: NavGroup[] = React.useMemo(() => (isSuperAdmin ? superAdminNav : filterNav(schoolNav)), [isSuperAdmin]);
   const currentHref = activeHref(pathname, groups);
 
   // Close the open dropdown on outside click and Escape.

@@ -8,6 +8,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CalendarRange, Check, ChevronDown, Loader2 } from 'lucide-react';
 import { API_BASE_URL, getCurrentUser } from '@/lib/api';
+import { canOpenHref } from '@/lib/menuAccess';
 
 interface Session { id: string; label: string; is_current: boolean; is_active: boolean }
 
@@ -32,7 +33,7 @@ export function SessionSwitcher() {
     const u = getCurrentUser();
     const roles: string[] = u?.roles ?? [];
     // Only school admins; sessions stay null (nothing shown) for anyone else
-    if (!token() || !roles.includes('ADMIN') || roles.includes('SUPER_ADMIN')) return;
+    if (!token() || !roles.includes('ADMIN') || roles.includes('SUPER_ADMIN') || !canOpenHref('/masters/session')) return;
     let live = true;
     call<Session[]>('GET', '/sessions').then((r) => { if (live) setSessions(r); }).catch(() => { if (live) setSessions(null); });
     return () => { live = false; };

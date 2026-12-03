@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { canOpenHref } from '@/lib/menuAccess';
 import { Download, FileSpreadsheet, Printer, Search, Star } from 'lucide-react';
 import { API_BASE_URL, ApiError } from '@/lib/api';
 import { feeApi } from '@/lib/feeApi';
@@ -125,7 +126,7 @@ function Reports() {
                 </div>
               );
             })}
-            {!term && (
+            {!term && canOpenHref('/fees/reports') && (
               <div className="mb-2">
                 <div className="px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Fees</div>
                 <Link href="/fees/reports" className="block rounded-lg px-2.5 py-1.5 text-sm hover:bg-[#F5F7FF]">Fee reports & due list →</Link>

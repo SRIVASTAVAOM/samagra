@@ -135,7 +135,7 @@ export const schoolNav: NavGroup[] = [
     icon: Settings,
     items: [
       { name: 'School Profile', href: '/settings', icon: Building2 },
-      { name: 'Users & Roles', icon: ShieldCheck },
+      { name: 'Users & Roles', href: '/settings/users', icon: ShieldCheck },
       { name: 'Change Password', icon: Lock },
     ],
   },
