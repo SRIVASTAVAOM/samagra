@@ -115,7 +115,7 @@ export class AdmissionService {
       `SELECT c.name AS class_name,
               COALESCE(json_agg(s.name ORDER BY s.name) FILTER (WHERE s.id IS NOT NULL), '[]') AS sections
          FROM classes c LEFT JOIN sections s ON s.class_id = c.id
-        WHERE c.school_id = $1 GROUP BY c.id, c.name ORDER BY c.name`,
+        WHERE c.school_id = $1 GROUP BY c.id, c.name ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name`,
       [user.schoolId]
     );
     return rows as Array<{ class_name: string; sections: string[] }>;

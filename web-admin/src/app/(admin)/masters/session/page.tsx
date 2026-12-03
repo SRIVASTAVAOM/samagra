@@ -63,7 +63,13 @@ function SessionMaster() {
     });
     if (!ok) return;
     setBusy(true);
-    try { await feeApi('POST', `/sessions/${target.id}/make-current`); toast(`${target.label} is now the current session`); await load(); }
+    try {
+      await feeApi('POST', `/sessions/${target.id}/make-current`);
+      // Reload so the header and every screen open the new current session
+      try { localStorage.removeItem('samagra_fee_year'); } catch { /* ignore */ }
+      toast(`${target.label} is now the current session`);
+      window.location.reload();
+    }
     catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
   };
 

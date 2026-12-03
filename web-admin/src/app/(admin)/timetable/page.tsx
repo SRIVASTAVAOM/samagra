@@ -314,8 +314,8 @@ export default function MasterTimetablePage() {
         id: c.id,
         name: c.name,
         sections: Array.from(c.sections.values()),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      }));
+      // Classes keep the server's order (the school's class order from Promote Class)
   }, [academicClasses, sections]);
 
   // Sections for currently selected class

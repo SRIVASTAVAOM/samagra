@@ -369,7 +369,7 @@ export class AdminRepository {
        FROM sections s
        JOIN classes c ON s.class_id = c.id
        WHERE c.school_id = $1
-       ORDER BY c.name ASC, s.name ASC;`,
+       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC;`,
       [schoolId]
     );
 
@@ -434,7 +434,7 @@ export class AdminRepository {
        LEFT JOIN classes c ON sar.class_id = c.id
        LEFT JOIN sections s ON sar.section_id = s.id
        WHERE u.school_id = $1 AND sar.attendance_date = $2
-       ORDER BY c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;`,
+       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;`,
       [schoolId, today]
     );
 
@@ -1750,7 +1750,7 @@ export class AdminRepository {
           sp.admission_number ILIKE '%' || $4 || '%' OR
           u.identifier ILIKE '%' || $4 || '%'
         )
-      ORDER BY c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
     `;
     const { rows } = await pool.query(query, [
       schoolId,
@@ -3817,7 +3817,7 @@ export class AdminRepository {
       FROM classes c
       LEFT JOIN sections s ON s.class_id = c.id
       WHERE c.school_id = $1
-      ORDER BY c.name ASC, s.name ASC NULLS LAST;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC NULLS LAST;
     `;
     const { rows: sectionsList } = await pool.query(classesQuery, [schoolId]);
 
@@ -4219,7 +4219,7 @@ export class AdminRepository {
       JOIN sections s ON tsa.section_id = s.id
       JOIN subjects sub ON tsa.subject_id = sub.id
       WHERE tsa.staff_id = $1
-      ORDER BY c.name ASC, s.name ASC, sub.name ASC;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sub.name ASC;
     `;
     const { rows: subjectsTaught } = await pool.query(subQuery, [teacherId]);
 
