@@ -897,8 +897,8 @@ export class AdminRepository {
     // 10. Fee Overview: the school's whole outstanding (every session, carried balances included).
     // With a class/section filter it is the outstanding of the students now in that class/section.
     const studentFilter = [
-      filterClassId && filterClassId !== 'ALL' ? `AND v.student_id IN ${inClass('class_id', filterClassId)}` : '',
-      filterSectionId && filterSectionId !== 'ALL' ? `AND v.student_id IN ${inClass('section_id', filterSectionId)}` : '',
+      filterClassId && filterClassId !== 'ALL' ? `AND v.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')` : '',
+      filterSectionId && filterSectionId !== 'ALL' ? `AND v.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')` : '',
     ].join(' ');
     const feeOverviewRes = await pool.query(
       `SELECT

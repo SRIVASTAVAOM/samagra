@@ -127,7 +127,7 @@ export class AttendanceService {
       throw new Error('INVALID_WING');
     }
     if (user.roles.includes('SUPER_ADMIN')) {
-      return await AttendanceRepository.getWingStaffAttendance(wingId, attendanceDate);
+      return await AttendanceRepository.getWingStaffAttendance(user.schoolId, wingId, attendanceDate);
     }
     // A school admin sees every wing of their own school only; others only their own wing
     const own = await pool.query('SELECT 1 FROM wings WHERE id = $1 AND school_id = $2', [wingId, user.schoolId]);
