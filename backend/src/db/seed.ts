@@ -467,6 +467,10 @@ export async function runSeeds(): Promise<void> {
     }
 
     // 19. Seed Examination (Mid-Term Examination 2026)
+    const legacyExamsTable = await client.query(
+      `SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'exams' LIMIT 1;`
+    );
+    if (legacyExamsTable.rows.length > 0) {
     let examId: string;
     const existingExam = await client.query(
       `SELECT id FROM exams WHERE school_id = $1 AND academic_year_id = $2 AND name = $3;`,
@@ -569,6 +573,7 @@ export async function runSeeds(): Promise<void> {
          ) ON CONFLICT (exam_id, student_id) DO NOTHING;`,
         [examId, s1Id, classId, sectionId, tId]
       );
+    }
     }
 
     // 23. Seed Sample Notices
