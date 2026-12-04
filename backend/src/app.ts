@@ -30,6 +30,13 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(cors({ origin: '*' }));
+// Every API answer is live data: browsers and proxies must not keep a copy, so opening or
+// refreshing a page always shows the data of that moment. A route may still set its own header.
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+app.set('etag', false);
 // Payment gateway webhook needs the raw body for signature checks, so it is mounted before the JSON parser
 app.use('/api/v1/fees', feeWebhookRouter);
 app.use(express.json({ limit: '10mb' }));
