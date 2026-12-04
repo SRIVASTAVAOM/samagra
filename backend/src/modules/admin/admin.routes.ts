@@ -8,6 +8,8 @@ const router = Router();
 
 // All Admin web portal endpoints require authentication and ADMIN or SUPER_ADMIN role
 router.use(authenticateToken);
+// The school's name and branding (read only) are shown in the web header to teachers too
+router.get('/tenant-config', requireRole(['ADMIN', 'SUPER_ADMIN', 'TEACHER']), AdminController.getTenantConfig);
 router.use(requireRole(['ADMIN', 'SUPER_ADMIN']));
 
 // Require explicit x-school-id header when SUPER_ADMIN accesses school-scoped admin routes without a token schoolId
@@ -94,7 +96,6 @@ router.patch('/materials/:id', MaterialsController.updateAdminMaterial);
 router.delete('/materials/:id', MaterialsController.deleteAdminMaterial);
 
 // Tenant Configuration (Dynamic Branding & Feature Switches)
-router.get('/tenant-config', AdminController.getTenantConfig);
 router.patch('/tenant-config', AdminController.updateTenantConfig);
 
 export default router;
