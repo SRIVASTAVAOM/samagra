@@ -123,11 +123,16 @@ export class AttendanceService {
       throw new Error('INVALID_DATE');
     }
 
-    // School ADMIN and SUPER_ADMIN have full access
-    if (!user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
-      if (user.wingId !== wingId) {
-        throw new Error('FORBIDDEN_SCOPE');
-      }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(wingId)) {
+      throw new Error('INVALID_WING');
+    }
+    if (user.roles.includes('SUPER_ADMIN')) {
+      return await AttendanceRepository.getWingStaffAttendance(wingId, attendanceDate);
+    }
+    // A school admin sees every wing of their own school only; others only their own wing
+    const own = await pool.query('SELECT 1 FROM wings WHERE id = $1 AND school_id = $2', [wingId, user.schoolId]);
+    if (!own.rows.length || (!user.roles.includes('ADMIN') && user.wingId !== wingId)) {
+      throw new Error('FORBIDDEN_SCOPE');
     }
 
     return await AttendanceRepository.getWingStaffAttendance(user.schoolId, wingId, attendanceDate);

@@ -2,6 +2,7 @@ import request from 'supertest';
 import bcrypt from 'bcrypt';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1ClassTeacher } from './support/seedTeacher';
 
 describe('Multi-Tenant SaaS Synchronization & Cross-Tenant Security Tests', () => {
   // School 1 (Apex International)
@@ -25,6 +26,8 @@ describe('Multi-Tenant SaaS Synchronization & Cross-Tenant Security Tests', () =
   const testAttendanceDate = '2026-09-18';
 
   beforeAll(async () => {
+    // teacher1's homeroom and Maths allocation (other tests may change allocations)
+    await ensureTeacher1ClassTeacher();
     // 1. Fetch School 1 details and log in School 1 users
     const s1Res = await request(app)
       .post('/api/v1/auth/login')
@@ -345,9 +348,10 @@ describe('Multi-Tenant SaaS Synchronization & Cross-Tenant Security Tests', () =
           classId: school1ClassId,
           sectionId: school1SectionId,
           subjectId: school1SubjectId,
-          title: 'SaaS Sync Quadratic Equations Practice',
+          title: `SaaS Sync Quadratic Equations Practice ${Date.now()}`,
           description: 'Solve exercises 4.1 to 4.3 from textbook.',
-          dueDate: '2026-10-30',
+          // always a week ahead (a fixed date passes with time and is then rightly refused)
+          dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
         });
 
       expect(createRes.status).toBe(201);
@@ -445,135 +449,22 @@ describe('Multi-Tenant SaaS Synchronization & Cross-Tenant Security Tests', () =
     });
   });
 
-  describe('6. Examination Publication & Cross-Tenant Results Isolation', () => {
-    let examId: string;
-    let datesheetId: string;
-    let coordinatorToken: string;
-
-    beforeAll(async () => {
-      const cRes = await request(app)
-        .post('/api/v1/auth/login')
-        .send({ identifier: 'coordinator1', password: 'Password@123' });
-      coordinatorToken = cRes.body.data.token;
-
-      // Fetch School 1 Academic Year & Senior Wing
-      const ayRes = await pool.query(
-        `SELECT id FROM academic_years WHERE school_id = $1 LIMIT 1;`,
-        [school1Id]
-      );
-      const wingRes = await pool.query(
-        `SELECT id FROM wings WHERE school_id = $1 AND name = 'Senior Wing' LIMIT 1;`,
-        [school1Id]
-      );
-
-      // Create an unpublished exam in School 1
-      const examRes = await request(app)
-        .post('/api/v1/exams')
-        .set('Authorization', `Bearer ${coordinatorToken}`)
-        .send({
-          academicYearId: ayRes.rows[0].id,
-          wingId: wingRes.rows[0].id,
-          name: 'Multi-Tenant Term Assessment 2026',
-          startDate: '2026-11-01',
-          endDate: '2026-11-10',
-        });
-      examId = examRes.body.data.id;
-
-      // Create datesheet for Math
-      const dsRes = await request(app)
-        .post(`/api/v1/exams/${examId}/datesheets`)
-        .set('Authorization', `Bearer ${coordinatorToken}`)
-        .send({
-          classId: school1ClassId,
-          sectionId: school1SectionId,
-          subjectId: school1SubjectId,
-          examDate: '2026-11-02',
-          startTime: '09:00:00',
-          endTime: '12:00:00',
-          maxMarks: 100,
-          passingMarks: 33,
-        });
-      datesheetId = dsRes.body.data.id;
+  describe('6. Marks Entry Cross-Tenant Isolation', () => {
+    it('a teacher of School 2 sees no class of School 1 and cannot open its marks', async () => {
+      const ay = await pool.query(`SELECT id FROM academic_years WHERE school_id = $1 AND is_current LIMIT 1;`, [school1Id]);
+      const ctx = await request(app).get('/api/v1/marks/context').set('Authorization', `Bearer ${teacherHorizonToken}`);
+      expect(ctx.status).toBe(200);
+      expect(ctx.body.data.classes.some((c: { id: string }) => c.id === school1ClassId)).toBe(false);
+      const sheet = await request(app)
+        .get(`/api/v1/marks/sheet?sessionId=${ay.rows[0].id}&classId=${school1ClassId}&sectionId=${school1SectionId}&testKey=pt_one`)
+        .set('Authorization', `Bearer ${teacherHorizonToken}`);
+      expect([400, 403, 404]).toContain(sheet.status);
+      expect(sheet.body.success).toBe(false);
     });
 
-    it('should REJECT student accessing unpublished exam details with 403', async () => {
-      const res = await request(app)
-        .get(`/api/v1/exams/${examId}`)
-        .set('Authorization', `Bearer ${student1Token}`);
-
+    it('a student cannot use Marks Entry at all', async () => {
+      const res = await request(app).get('/api/v1/marks/context').set('Authorization', `Bearer ${student1Token}`);
       expect(res.status).toBe(403);
-      const errMsg = typeof res.body.error === 'string' ? res.body.error : res.body.error?.message || res.body.message;
-      expect(errMsg).toContain('not been published yet');
-    });
-
-    it('should REJECT student accessing results for unpublished exam with 403', async () => {
-      const res = await request(app)
-        .get(`/api/v1/exams/${examId}/results/me`)
-        .set('Authorization', `Bearer ${student1Token}`);
-
-      expect(res.status).toBe(403);
-    });
-
-    it('should enforce report card approval workflow before student can view results', async () => {
-      // 1. Teacher enters marks
-      const marksRes = await request(app)
-        .post(`/api/v1/exams/${examId}/datesheets/${datesheetId}/marks`)
-        .set('Authorization', `Bearer ${teacher1Token}`)
-        .send({
-          submitForVerification: true,
-          entries: [
-            { student_id: student1ProfileId, marks_obtained: 88.5, is_absent: false },
-          ],
-        });
-      expect(marksRes.status).toBe(200);
-
-      // 2. Coordinator verifies marks
-      await request(app)
-        .patch(`/api/v1/exams/${examId}/datesheets/${datesheetId}/verify-marks`)
-        .set('Authorization', `Bearer ${coordinatorToken}`);
-
-      // 3. Class teacher generates report cards (state: GENERATED)
-      await request(app)
-        .post(`/api/v1/exams/${examId}/classes/${school1ClassId}/sections/${school1SectionId}/generate-report-cards`)
-        .set('Authorization', `Bearer ${teacher1Token}`)
-        .send({ remarks: 'Excellent performance' });
-
-      // 4. Coordinator publishes the exam
-      await request(app)
-        .patch(`/api/v1/exams/${examId}/publish`)
-        .set('Authorization', `Bearer ${coordinatorToken}`)
-        .send({ isPublished: true });
-
-      // 5. Student result still forbidden because report card is not APPROVED yet
-      const preApprovalRes = await request(app)
-        .get(`/api/v1/exams/${examId}/results/me`)
-        .set('Authorization', `Bearer ${student1Token}`);
-
-      expect(preApprovalRes.status).toBe(403);
-      const preErrMsg = typeof preApprovalRes.body.error === 'string' ? preApprovalRes.body.error : preApprovalRes.body.error?.message || preApprovalRes.body.message;
-      expect(preErrMsg).toContain('not been approved and published yet');
-
-      // 6. Coordinator approves report cards
-      await request(app)
-        .patch(`/api/v1/exams/${examId}/classes/${school1ClassId}/sections/${school1SectionId}/approve-report-cards`)
-        .set('Authorization', `Bearer ${coordinatorToken}`);
-
-      // 7. Student can now see their approved result
-      const approvedRes = await request(app)
-        .get(`/api/v1/exams/${examId}/results/me`)
-        .set('Authorization', `Bearer ${student1Token}`);
-
-      expect(approvedRes.status).toBe(200);
-      expect(approvedRes.body.success).toBe(true);
-      expect(approvedRes.body.data.reportCard.status).toBe('APPROVED');
-      expect(Number(approvedRes.body.data.reportCard.percentage)).toBe(88.5);
-
-      // 8. School 2 student must NOT see School 1 exam results
-      const s2ExamRes = await request(app)
-        .get(`/api/v1/exams/${examId}/results/me`)
-        .set('Authorization', `Bearer ${studentHorizonToken}`);
-
-      expect(s2ExamRes.status).toBe(404); // Exam belongs to school 1, not school 2
     });
   });
 });

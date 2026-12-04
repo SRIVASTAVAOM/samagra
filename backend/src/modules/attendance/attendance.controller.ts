@@ -187,6 +187,10 @@ export class AttendanceController {
         });
         return;
       }
+      if (err.message === 'INVALID_WING' || err.message === 'INVALID_DATE') {
+        res.status(400).json({ success: false, error: err.message === 'INVALID_WING' ? 'Invalid wing' : 'Invalid date' });
+        return;
+      }
       res.status(500).json({ success: false, error: err.message || 'Internal server error' });
     }
   }

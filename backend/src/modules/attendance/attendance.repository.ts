@@ -236,24 +236,31 @@ export class AttendanceRepository {
     attendanceDate: string
   ): Promise<StaffAttendanceRecord[]> {
     const query = `
-      SELECT 
-        sar.id,
-        sp.id AS staff_id,
-        sp.employee_code,
-        CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
-        COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $3::text) AS attendance_date,
-        COALESCE(sar.status, 'ABSENT') AS status,
-        sar.in_time,
-        sar.out_time,
-        sar.remarks
-      FROM staff_profiles sp
-      JOIN users u ON sp.user_id = u.id
-      JOIN staff_assignments sa ON sp.id = sa.staff_id
-      JOIN wings w ON sa.wing_id = w.id
-      LEFT JOIN staff_attendance_records sar 
-        ON sp.id = sar.staff_id AND sar.attendance_date = $3::date AND sar.school_id = $1
-      WHERE u.school_id = $1 AND w.school_id = $1 AND sa.wing_id = $2
-      ORDER BY sp.first_name ASC;
+      -- Staff of a wing: assigned to the wing, or to a class of the wing (assignments made in the
+      -- app often have no wing of their own); each staff member once, scoped to school_id
+      SELECT * FROM (
+        SELECT DISTINCT ON (sp.id)
+          sar.id,
+          sp.id AS staff_id,
+          sp.employee_code,
+          CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
+          sp.first_name,
+          COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $3::text) AS attendance_date,
+          COALESCE(sar.status, 'ABSENT') AS status,
+          sar.in_time,
+          sar.out_time,
+          sar.remarks
+        FROM staff_profiles sp
+        JOIN users u ON sp.user_id = u.id
+        JOIN staff_assignments sa ON sp.id = sa.staff_id
+        LEFT JOIN classes c ON c.id = sa.class_id
+        JOIN wings w ON COALESCE(sa.wing_id, c.wing_id) = w.id
+        LEFT JOIN staff_attendance_records sar
+          ON sp.id = sar.staff_id AND sar.attendance_date = $3::date AND sar.school_id = $1
+        WHERE u.school_id = $1 AND w.school_id = $1 AND COALESCE(sa.wing_id, c.wing_id) = $2
+        ORDER BY sp.id
+      ) x
+      ORDER BY x.first_name ASC;
     `;
 
     const { rows } = await pool.query(query, [schoolId, wingId, attendanceDate]);

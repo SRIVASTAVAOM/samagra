@@ -27,7 +27,7 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
     // 2. Authenticate Coordinator
     const coordLogin = await request(app)
       .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
+      .send({ identifier: 'management1', password: 'Password@123' });
     expect(coordLogin.status).toBe(200);
     coordinatorToken = coordLogin.body.data.token;
 
@@ -262,55 +262,11 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
   });
 
   describe('GET /api/v1/admin/reports/greensheet', () => {
-    it('returns 400 if class_id or section_id is missing', async () => {
-      const res = await request(app)
-        .get('/api/v1/admin/reports/greensheet')
-        .set('Authorization', `Bearer ${managementToken}`);
-
-      expect(res.status).toBe(400);
-      expect(res.body.success).toBe(false);
-    });
-
-    it('returns master tabulation report card (greensheet) with student-wise subject marks, totals, and ranks', async () => {
+    it('is removed together with the old exam module (report cards now come from Marks Entry)', async () => {
       const res = await request(app)
         .get(`/api/v1/admin/reports/greensheet?class_id=${classId}&section_id=${sectionId}`)
         .set('Authorization', `Bearer ${managementToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-
-      const greensheet = res.body.data;
-      expect(greensheet).toHaveProperty('class_name');
-      expect(greensheet).toHaveProperty('section_name');
-      expect(greensheet).toHaveProperty('subjects');
-      expect(Array.isArray(greensheet.subjects)).toBe(true);
-
-      expect(greensheet).toHaveProperty('students');
-      expect(Array.isArray(greensheet.students)).toBe(true);
-      expect(greensheet.students.length).toBeGreaterThan(0);
-
-      // Inspect student row
-      const firstStudent = greensheet.students[0];
-      expect(firstStudent).toHaveProperty('student_id');
-      expect(firstStudent).toHaveProperty('student_name');
-      expect(firstStudent).toHaveProperty('roll_number');
-      expect(firstStudent).toHaveProperty('subject_marks');
-      expect(firstStudent).toHaveProperty('total_marks_obtained');
-      expect(firstStudent).toHaveProperty('total_max_marks');
-      expect(firstStudent).toHaveProperty('percentage');
-      expect(firstStudent).toHaveProperty('grade');
-      expect(firstStudent).toHaveProperty('rank');
-
-      // Verify summary statistics
-      expect(greensheet).toHaveProperty('statistics');
-      expect(greensheet.statistics).toHaveProperty('total_enrolled');
-      expect(greensheet.statistics).toHaveProperty('total_appeared');
-      expect(greensheet.statistics).toHaveProperty('total_passed');
-      expect(greensheet.statistics).toHaveProperty('total_failed');
-      expect(greensheet.statistics).toHaveProperty('class_average_percentage');
-      expect(greensheet.statistics).toHaveProperty('highest_percentage');
-      expect(greensheet.statistics).toHaveProperty('lowest_percentage');
-      expect(greensheet.statistics).toHaveProperty('pass_percentage');
+      expect(res.status).toBe(404);
     });
   });
 
@@ -470,6 +426,17 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
     let uploadedTeacherId: string;
 
     it('POST /api/v1/admin/students/bulk-upload - uploads students and auto-maps to classes/sections', async () => {
+      // Classes and sections must exist in the Class & Section master (bulk upload no longer creates them)
+      for (const [name, section] of [['Grade 10', 'Section A'], ['Grade 9', 'Section B']]) {
+        const add = await request(app).post('/api/v1/class-master').set('Authorization', `Bearer ${managementToken}`).send({ name, sections: [section] });
+        if (add.status === 409) {
+          const m = await request(app).get('/api/v1/class-master').set('Authorization', `Bearer ${managementToken}`);
+          const c = m.body.data.classes.find((x: { name: string }) => x.name === name);
+          if (!c.sections.some((x: { name: string }) => x.name === section)) {
+            await request(app).post(`/api/v1/class-master/${c.id}/sections`).set('Authorization', `Bearer ${managementToken}`).send({ name: section });
+          }
+        } else expect(add.status).toBe(201);
+      }
       const uniqueSuffix = Date.now().toString().slice(-4);
       const res = await request(app)
         .post('/api/v1/admin/students/bulk-upload')

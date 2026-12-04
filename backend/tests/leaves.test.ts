@@ -2,6 +2,8 @@ import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
 import { CloudinaryService } from '../src/services/cloudinary.service';
+import { env } from '../src/config/env.config';
+import { wingRecommender } from './support/seedTeacher';
 
 describe('Leave Management API Tests', () => {
   let studentToken: string;
@@ -23,11 +25,8 @@ describe('Leave Management API Tests', () => {
       .send({ identifier: 'teacher1', password: 'Password@123' });
     teacherToken = tRes.body.data.token;
 
-    // Login Coordinator 1
-    const cRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
-    coordinatorToken = cRes.body.data.token;
+    // A second teacher of teacher1's wing recommends staff leave (only the admin sanctions)
+    coordinatorToken = await wingRecommender(env.JWT_SECRET);
 
     // Login Management 1
     const mRes = await request(app)
@@ -119,8 +118,8 @@ describe('Leave Management API Tests', () => {
     });
   });
 
-  describe('Staff Leave Coordinator Recommendation', () => {
-    it('should allow coordinator to recommend a pending teacher leave', async () => {
+  describe('Staff Leave Recommendation (by another teacher of the same wing)', () => {
+    it('should allow a teacher of the same wing to recommend a pending teacher leave', async () => {
       const res = await request(app)
         .patch(`/api/v1/leaves/staff/${createdStaffLeaveId}/recommend`)
         .set('Authorization', `Bearer ${coordinatorToken}`)
@@ -169,13 +168,13 @@ describe('Leave Management API Tests', () => {
       expect(res.body.data.every((l: any) => l.status === 'PENDING')).toBe(true);
     });
 
-    it('should REJECT coordinator trying to execute final sanction with 403 Forbidden', async () => {
+    it('should REJECT a teacher trying to execute final sanction with 403 Forbidden', async () => {
       const res = await request(app)
         .patch(`/api/v1/leaves/staff/${createdStaffLeaveId}/decide`)
         .set('Authorization', `Bearer ${coordinatorToken}`)
         .send({
           decision: 'APPROVED',
-          comment: 'Coordinator unauthorized to approve',
+          comment: 'Teacher unauthorized to approve',
         });
 
       expect(res.status).toBe(403);
@@ -231,7 +230,7 @@ describe('Leave Management API Tests', () => {
       studentLeaveId = res.body.data.id;
     });
 
-    it('should allow coordinator to recommend a pending teacher leave using note field from mobile client', async () => {
+    it('should allow a teacher of the same wing to recommend a pending teacher leave using note field from mobile client', async () => {
       // First create another leave to recommend with note
       const createRes = await request(app)
         .post('/api/v1/leaves/staff')
