@@ -83,6 +83,8 @@ export interface FeeOverviewSummary {
   total_fee: number;
   paid_fee: number;
   due_fee: number;
+  /** Students who still owe something (any session) */
+  students_with_dues?: number;
   paid_percentage: number;
   due_percentage: number;
 }
@@ -861,22 +863,26 @@ export class AdminRepository {
     );
     const overallParsed = parseModeBreakdown(overallFeeRes.rows);
 
-    // 10. Fee Overview Calculation (Total Fee, Paid, Due)
+    // 10. Fee Overview: the school's whole outstanding (every session, carried balances included).
+    // With a class/section filter it is the outstanding of the students now in that class/section.
+    const studentFilter = [
+      filterClassId && filterClassId !== 'ALL' ? `AND v.student_id IN ${inClass('class_id', filterClassId)}` : '',
+      filterSectionId && filterSectionId !== 'ALL' ? `AND v.student_id IN ${inClass('section_id', filterSectionId)}` : '',
+    ].join(' ');
     const feeOverviewRes = await pool.query(
-      `SELECT 
-         COALESCE(SUM(amount), 0)::float AS total_fee,
-         COALESCE(SUM(amount_paid), 0)::float AS paid_fee
-       FROM v_fee_due_lines sf
-       WHERE sf.school_id = $1
-         ${classFilterFees}
-         ${sectionFilterFees};`,
+      `SELECT
+         COALESCE(SUM(v.net_amount), 0)::float AS total_fee,
+         COALESCE(SUM(v.paid), 0)::float AS paid_fee,
+         COALESCE(SUM(GREATEST(v.balance, 0)), 0)::float AS due_fee,
+         COUNT(DISTINCT v.student_id) FILTER (WHERE v.balance > 0)::int AS students_with_dues
+       FROM v_due_status v
+       WHERE v.school_id = $1 ${studentFilter};`,
       [schoolId]
     );
-    const dbTotalFee = Number(feeOverviewRes.rows[0]?.total_fee || 0);
-    const dbPaidFee = Number(feeOverviewRes.rows[0]?.paid_fee || 0);
-    const effectivePaid = Math.max(dbPaidFee, overallParsed.totalReceived);
-    const effectiveTotal = Math.max(dbTotalFee, effectivePaid);
-    const effectiveDue = Math.max(0, effectiveTotal - effectivePaid);
+    const effectiveTotal = Number(feeOverviewRes.rows[0]?.total_fee || 0);
+    const effectivePaid = Number(feeOverviewRes.rows[0]?.paid_fee || 0);
+    const effectiveDue = Number(feeOverviewRes.rows[0]?.due_fee || 0);
+    const studentsWithDues = Number(feeOverviewRes.rows[0]?.students_with_dues || 0);
     const paidPercentage = effectiveTotal > 0 ? Math.round((effectivePaid / effectiveTotal) * 100) : 100;
     const duePercentage = 100 - paidPercentage;
 
@@ -1024,6 +1030,7 @@ export class AdminRepository {
         total_fee: effectiveTotal,
         paid_fee: effectivePaid,
         due_fee: effectiveDue,
+        students_with_dues: studentsWithDues,
         paid_percentage: paidPercentage,
         due_percentage: duePercentage,
       },

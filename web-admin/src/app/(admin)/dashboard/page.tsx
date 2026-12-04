@@ -519,7 +519,8 @@ export default function DashboardPage() {
     const paid = data?.fee_overview?.paid_fee ?? 0;
     const due = data?.fee_overview?.due_fee ?? 0;
     const paidPct = data?.fee_overview?.paid_percentage ?? (total > 0 ? Math.round((paid / total) * 100) : 0);
-    return { total, paid, due, paidPct };
+    const dueStudents = (data?.fee_overview as { students_with_dues?: number } | undefined)?.students_with_dues;
+    return { total, paid, due, paidPct, dueStudents };
   }, [data?.fee_overview]);
   const monthlyMatrix = data?.monthly_matrix || [];
   const activeModes = activeFeeView === 'TODAY' ? daily.byMode : monthly.byMode;
@@ -700,7 +701,9 @@ export default function DashboardPage() {
           <ColorStat
             label="Pending dues"
             value={dash(inr(fee.due))}
-            sub={`${100 - Math.min(100, fee.paidPct)}% of total fee`}
+            sub={fee.dueStudents !== undefined
+              ? `${fee.dueStudents} student${fee.dueStudents === 1 ? '' : 's'} · all sessions · ${100 - Math.min(100, fee.paidPct)}% of total fee`
+              : `${100 - Math.min(100, fee.paidPct)}% of total fee`}
             color={SKY.coral}
             icon={AlertCircle}
             onClick={() => router.push('/fees')}

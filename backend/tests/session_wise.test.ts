@@ -172,6 +172,23 @@ describe('Admission into a session and session-wise Student List', () => {
     }
   });
 
+  it('dashboard Pending dues is the whole outstanding of every student, in every session', async () => {
+    const fees = (m: 'get' | 'post', url: string, body?: any) => call(m, `/api/v1/fees${url}`, body);
+    const head = (await expectStatus(fees('post', '/heads', { code: 'TUITION', name: 'Tuition Fee', headType: 'RECURRING', priority: 10 }), 201)).id;
+    for (const sid of [ids.old, ids.cur]) {
+      await expectStatus(fees('post', '/fee-structure', { sessionId: sid, classIds: [ids.c5, ids.c6], headId: head, amountEveryPeriod: 100 }), 200);
+      await expectStatus(fees('post', '/enrollments/sync', { sessionId: sid }), 200);
+    }
+    const exp = await q1(`SELECT SUM(balance)::float AS due, SUM(net_amount)::float AS total, COUNT(DISTINCT student_id) FILTER (WHERE balance > 0)::int AS n,
+                                 COUNT(DISTINCT session_id)::int AS sessions FROM v_due_status WHERE school_id = $1`, [ids.school]);
+    expect(exp.sessions).toBe(2); // dues exist in both sessions
+    const d = await expectStatus(call('get', '/api/v1/admin/dashboard/summary'), 200);
+    expect(d.fee_overview.due_fee).toBeCloseTo(exp.due);
+    expect(d.fee_overview.total_fee).toBeCloseTo(exp.total);
+    expect(d.fee_overview.students_with_dues).toBe(exp.n);
+    expect(exp.n).toBeGreaterThan(1);
+  });
+
   it('dashboard counts the students of the current session only', async () => {
     const d = await expectStatus(call('get', '/api/v1/admin/dashboard/summary'), 200);
     // current session: TRX, CUR1 (class 5), OLD1 (now class 6) and NoSession; the old-session-only bulk student is not counted
