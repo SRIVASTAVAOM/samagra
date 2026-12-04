@@ -25,10 +25,6 @@ describe('Role-Based Authorization & Scope Tests', () => {
     tok.superAdmin = (await login('superadmin')).token;
   });
 
-  afterAll(async () => {
-    await pool.end();
-  });
-
   const zone = (z: string, who: string) => request(app).get(`/api/v1/test-rbac/${z}`).set('Authorization', `Bearer ${tok[who]}`);
 
   describe('Role-Based Restrictions (Cross-Role Protection)', () => {
@@ -82,4 +78,23 @@ describe('Fresh data on every open', () => {
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.headers.etag).toBeUndefined();
   });
+});
+
+describe('School branding for teachers', () => {
+  it('a teacher can read the school branding but not change it', async () => {
+    const t = await request(app).post('/api/v1/auth/login').send({ identifier: 'teacher1', password: 'Password@123' });
+    const token = t.body.data.token;
+    const get = await request(app).get('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${token}`);
+    expect(get.status).toBe(200);
+    expect(get.body.data.name).toBeDefined();
+    const patch = await request(app).patch('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${token}`).send({ name: 'Hacked' });
+    expect(patch.status).toBe(403);
+    const s = await request(app).post('/api/v1/auth/login').send({ identifier: 'student1', password: 'Password@123' });
+    const sg = await request(app).get('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${s.body.data.token}`);
+    expect(sg.status).toBe(403);
+  });
+});
+
+afterAll(async () => {
+  await pool.end();
 });
