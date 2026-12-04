@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1ClassTeacher } from './support/seedTeacher';
 
 describe('Daily Attendance API Tests', () => {
   let studentToken: string;
@@ -14,6 +15,8 @@ describe('Daily Attendance API Tests', () => {
   let wingId: string;
 
   beforeAll(async () => {
+    // teacher1's homeroom and allocation (other test files may change allocations)
+    await ensureTeacher1ClassTeacher();
     // Login Student 1
     const sRes = await request(app)
       .post('/api/v1/auth/login')
@@ -32,7 +35,7 @@ describe('Daily Attendance API Tests', () => {
     // Login Coordinator 1
     const cRes = await request(app)
       .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
+      .send({ identifier: 'management1', password: 'Password@123' });
     coordinatorToken = cRes.body.data.token;
     wingId = cRes.body.data.user.wingId;
 
@@ -233,7 +236,11 @@ describe('Daily Attendance API Tests', () => {
       expect(res.body.data[0].employee_code).toBe('EMP-TEACHER1');
     });
 
-    it('GET /api/v1/attendance/staff/wing/:wingId returns wing staff attendance for Coordinator', async () => {
+    it('GET /api/v1/attendance/staff/wing/:wingId returns wing staff attendance for the school admin', async () => {
+      // The seed school's Senior Wing (the admin is not tied to one wing)
+      const w = await pool.query(
+        `SELECT w.id FROM wings w JOIN users u ON u.school_id = w.school_id WHERE u.identifier = 'management1' AND w.name = 'Senior Wing' LIMIT 1`);
+      wingId = w.rows[0].id;
       const res = await request(app)
         .get(`/api/v1/attendance/staff/wing/${wingId}?date=2026-10-09`)
         .set('Authorization', `Bearer ${coordinatorToken}`);
@@ -244,8 +251,12 @@ describe('Daily Attendance API Tests', () => {
       expect(res.body.data.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('Coordinator CANNOT view staff attendance for an unassigned wing (returns 403)', async () => {
-      const unassignedWingId = '00000000-0000-0000-0000-000000000077';
+    it('Admin CANNOT view staff attendance of a wing of another school (returns 403)', async () => {
+      const other = await pool.query(`INSERT INTO schools (name, code) VALUES ('Other School', $1) RETURNING id`, [`OTH${Date.now().toString().slice(-6)}`]);
+      const ow = await pool.query(`INSERT INTO wings (school_id, name) VALUES ($1, 'Other Wing') RETURNING id`, [other.rows[0].id]);
+      const unassignedWingId = ow.rows[0].id;
+      const bad = await request(app).get('/api/v1/attendance/staff/wing/not-a-uuid?date=2026-10-09').set('Authorization', `Bearer ${coordinatorToken}`);
+      expect(bad.status).toBe(400);
       const res = await request(app)
         .get(`/api/v1/attendance/staff/wing/${unassignedWingId}?date=2026-10-09`)
         .set('Authorization', `Bearer ${coordinatorToken}`);

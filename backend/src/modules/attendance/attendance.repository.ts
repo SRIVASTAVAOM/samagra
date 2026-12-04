@@ -230,22 +230,29 @@ export class AttendanceRepository {
     attendanceDate: string
   ): Promise<StaffAttendanceRecord[]> {
     const query = `
-      SELECT 
-        sar.id,
-        sp.id AS staff_id,
-        sp.employee_code,
-        CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
-        COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $2::text) AS attendance_date,
-        COALESCE(sar.status, 'ABSENT') AS status,
-        sar.in_time,
-        sar.out_time,
-        sar.remarks
-      FROM staff_profiles sp
-      JOIN staff_assignments sa ON sp.id = sa.staff_id
-      LEFT JOIN staff_attendance_records sar 
-        ON sp.id = sar.staff_id AND sar.attendance_date = $2::date
-      WHERE sa.wing_id = $1
-      ORDER BY sp.first_name ASC;
+      -- Staff of a wing: assigned to the wing, or to a class of the wing (assignments made in the
+      -- app often have no wing of their own); each staff member once
+      SELECT * FROM (
+        SELECT DISTINCT ON (sp.id)
+          sar.id,
+          sp.id AS staff_id,
+          sp.employee_code,
+          CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
+          sp.first_name,
+          COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $2::text) AS attendance_date,
+          COALESCE(sar.status, 'ABSENT') AS status,
+          sar.in_time,
+          sar.out_time,
+          sar.remarks
+        FROM staff_profiles sp
+        JOIN staff_assignments sa ON sp.id = sa.staff_id
+        LEFT JOIN classes c ON c.id = sa.class_id
+        LEFT JOIN staff_attendance_records sar
+          ON sp.id = sar.staff_id AND sar.attendance_date = $2::date
+        WHERE COALESCE(sa.wing_id, c.wing_id) = $1
+        ORDER BY sp.id
+      ) x
+      ORDER BY x.first_name ASC;
     `;
 
     const { rows } = await pool.query(query, [wingId, attendanceDate]);

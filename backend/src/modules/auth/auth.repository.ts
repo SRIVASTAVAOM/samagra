@@ -245,8 +245,8 @@ export class AuthRepository {
         COALESCE(
           array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL),
           CASE 
-            WHEN MAX(sp.id) IS NOT NULL THEN ARRAY['TEACHER']::text[]
-            WHEN MAX(stp.id) IS NOT NULL THEN ARRAY['STUDENT']::text[]
+            WHEN MAX(sp.id::text) IS NOT NULL THEN ARRAY['TEACHER']::text[]
+            WHEN MAX(stp.id::text) IS NOT NULL THEN ARRAY['STUDENT']::text[]
             ELSE '{}'::text[]
           END
         ) AS roles,

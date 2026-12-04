@@ -1,8 +1,13 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1Maths } from './support/seedTeacher';
+import { mockCloudinary } from './support/mockCloudinary';
 
 describe('Homework Management API Tests', () => {
+  // jest resets mocks before every test (resetMocks), so the storage stand-in is set each time
+  beforeEach(() => mockCloudinary());
+
   let teacherToken: string;
   let studentToken: string;
   let student2Token: string;
@@ -28,18 +33,15 @@ describe('Homework Management API Tests', () => {
     // 3. Login Coordinator1
     const cLogin = await request(app)
       .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
+      .send({ identifier: 'management1', password: 'Password@123' });
     coordinatorToken = cLogin.body.data.token;
 
     // 4. Fetch Class, Section, and Math Subject IDs
-    const classRes = await pool.query(`SELECT id FROM classes WHERE name = 'Grade 10' LIMIT 1;`);
-    classId = classRes.rows[0].id;
-
-    const secRes = await pool.query(`SELECT id FROM sections WHERE class_id = $1 LIMIT 1;`, [classId]);
-    sectionId = secRes.rows[0].id;
-
-    const subRes = await pool.query(`SELECT id FROM subjects WHERE code = 'MATH10' LIMIT 1;`);
-    mathSubjectId = subRes.rows[0].id;
+    // The class, section and Maths subject that teacher1 teaches (restored if another test changed allocations)
+    const alloc = await ensureTeacher1Maths();
+    classId = alloc.classId;
+    sectionId = alloc.sectionId;
+    mathSubjectId = alloc.subjectId;
   });
 
   afterAll(async () => {
