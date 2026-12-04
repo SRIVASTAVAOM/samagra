@@ -14,9 +14,9 @@ const excelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
 
 /** Sends 4xx errors raised by the service as JSON; anything else goes to the error handler. */
 function fail(res: Response, next: NextFunction, error: unknown) {
-  const e = error as { statusCode?: number; message?: string; fields?: Record<string, string> };
+  const e = error as { statusCode?: number; message?: string; fields?: Record<string, string>; rows?: unknown[] };
   if (e?.statusCode && e.statusCode < 500) {
-    res.status(e.statusCode).json({ success: false, error: e.message, fields: e.fields });
+    res.status(e.statusCode).json({ success: false, error: e.message, fields: e.fields, rows: e.rows });
     return;
   }
   next(error);
@@ -75,7 +75,7 @@ router.post('/import', (req: Request, res: Response, next: NextFunction) => {
     const file = (req as Request & { file?: Express.Multer.File }).file;
     if (!file) { res.status(400).json({ success: false, error: 'Choose the Excel file to import' }); return; }
     if (!/\.xlsx$/i.test(file.originalname)) { res.status(400).json({ success: false, error: 'Please upload the .xlsx template file' }); return; }
-    res.status(200).json({ success: true, data: await AdmissionService.importExcel(req.user!, file.buffer) });
+    res.status(200).json({ success: true, data: await AdmissionService.importExcel(req.user!, file.buffer, req.body?.session_id) });
   } catch (e) { fail(res, next, e); }
 });
 

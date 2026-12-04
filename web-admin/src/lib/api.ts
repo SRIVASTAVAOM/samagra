@@ -1,12 +1,10 @@
 import {
   DashboardSummaryResponse,
-  GreensheetResponse,
   LoginResponse,
   SubjectItem,
   SubjectMasterItem,
   TimetableGridResponse,
   TimetableSlotEntry,
-  ExamItem,
   ClassItem,
   AdminNoticeItem,
   SuperAdminMetrics,
@@ -46,6 +44,7 @@ export function clearSession() {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('school_erp_token');
   localStorage.removeItem('school_erp_user');
+  localStorage.removeItem('samagra_menu_access');
   document.cookie = 'school_erp_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 
@@ -199,17 +198,6 @@ export const api = {
       });
     },
 
-    getGreensheet: async (
-      classId: string,
-      sectionId: string,
-      examId?: string
-    ): Promise<GreensheetResponse> => {
-      const examQuery = examId ? `&exam_id=${encodeURIComponent(examId)}` : '';
-      return request<GreensheetResponse>(
-        `/admin/reports/greensheet?class_id=${encodeURIComponent(classId)}&section_id=${encodeURIComponent(sectionId)}${examQuery}`
-      );
-    },
-
     getTeachers: async (): Promise<any[]> => {
       return request<any[]>('/admin/staff/teachers');
     },
@@ -248,8 +236,11 @@ export const api = {
       class_ids?: string[];
       section_ids?: string[];
       search?: string;
+      /** Students of this session; blank = current session */
+      session_id?: string;
     }): Promise<any[]> => {
       const params = new URLSearchParams();
+      if (filters?.session_id) params.set('session_id', filters.session_id);
       if (filters?.class_id) params.set('class_id', filters.class_id);
       if (filters?.section_id) params.set('section_id', filters.section_id);
       if (filters?.class_ids && filters.class_ids.length > 0) {
@@ -270,10 +261,10 @@ export const api = {
       });
     },
 
-    bulkUploadStudents: async (students: any[]): Promise<any> => {
+    bulkUploadStudents: async (students: any[], sessionId?: string): Promise<any> => {
       return request<any>('/admin/students/bulk-upload', {
         method: 'POST',
-        body: JSON.stringify({ students }),
+        body: JSON.stringify({ students, ...(sessionId ? { sessionId } : {}) }),
       });
     },
 
@@ -652,12 +643,6 @@ export const api = {
     },
     getClasses: async (): Promise<ClassItem[]> => {
       return request<ClassItem[]>('/academics/classes');
-    },
-  },
-
-  exams: {
-    list: async (): Promise<ExamItem[]> => {
-      return request<ExamItem[]>('/exams');
     },
   },
 

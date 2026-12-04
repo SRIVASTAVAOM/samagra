@@ -205,10 +205,15 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
           return;
         }
 
+        if (!isAdmin && isTeacher) {
+          // Teachers use the web panel for Marks Entry only
+          persistRememberMe(identifier.trim());
+          setSession(data.token, data.user);
+          router.push('/academics/marks-entry');
+          return;
+        }
         if (!isAdmin) {
-          if (isTeacher) {
-            setError('Access Restricted: Teacher accounts must log in via the SAMAGRA School Mobile App.');
-          } else if (isStudent) {
+          if (isStudent) {
             setError('Access Restricted: Student & Parent accounts must log in via the SAMAGRA School Mobile App.');
           } else {
             setError('Access Restricted: Administrative credentials required to access the Web Portal.');

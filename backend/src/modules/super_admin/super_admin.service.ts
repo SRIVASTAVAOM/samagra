@@ -160,7 +160,7 @@ export class SuperAdminService {
       LEFT JOIN student_profiles stp ON stp.current_class_id = c.id AND stp.is_active = true
       WHERE c.school_id = $1
       GROUP BY c.id, c.name, w.name
-      ORDER BY c.name;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name;
     `, [schoolId]);
 
     return {

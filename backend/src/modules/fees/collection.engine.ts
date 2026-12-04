@@ -36,8 +36,8 @@ const rs = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
 export async function planCollection(db: Db, enrollmentId: number, receiptDate: string, alloc: Allocation,
   opts: { skipFine?: boolean; fixedFine?: FineLine[]; waiver?: number } = {}): Promise<Plan> {
   const open = await many(db, `
-    SELECT due_id, head_code, head_name, head_type, head_id, period_id, period_code, period_sort, due_date, balance
-      FROM v_due_status WHERE enrollment_id = $1 AND balance > 0
+    SELECT due_id, head_code, head_name, head_type, head_id, period_id, period_code, period_sort, due_date, balance, is_carried
+      FROM v_due_status WHERE collect_enrollment_id = $1 AND balance > 0
      ORDER BY due_date NULLS LAST, period_sort NULLS LAST, head_priority, due_id`, [enrollmentId]);
   const byId = new Map(open.map((d) => [d.due_id, d]));
   const items: PlanItem[] = [];
@@ -93,9 +93,9 @@ async function computeFine(db: Db, enrollmentId: number, receiptDate: string, du
   const rule = await one(db, `SELECT fr.* FROM fine_rules fr JOIN fee_enrollments e ON e.session_id = fr.session_id
                               WHERE e.id = $1 AND fr.is_active`, [enrollmentId]);
   if (!rule) return [];
-  // Once per period; late fees do not apply to FINE or MISC heads
+  // Once per period; late fees do not apply to FINE or MISC heads, or to Last Year Balance
   const periods = new Map<number, any>();
-  for (const d of dues) if (d.period_id && !['FINE', 'MISC'].includes(d.head_type) && !periods.has(d.period_id)) periods.set(d.period_id, d);
+  for (const d of dues) if (d.period_id && !d.is_carried && !['FINE', 'MISC'].includes(d.head_type) && !periods.has(d.period_id)) periods.set(d.period_id, d);
   if (!periods.size) return [];
   const already = new Set((await many(db, `SELECT period_id FROM student_fee_dues WHERE enrollment_id = $1 AND source = 'FINE' AND NOT is_void`, [enrollmentId])).map((r) => r.period_id));
   const lines: FineLine[] = [];
@@ -210,10 +210,12 @@ export async function getReceipt(db: Db, schoolId: string, receiptId: number) {
      WHERE r.id = $1 AND r.school_id = $2`, [receiptId, schoolId]);
   if (!r) throw notFound('Receipt');
   r.items = await many(db, `
-    SELECT ri.id, ri.due_id, ri.amount, h.code AS head_code, h.name AS head_name, p.code AS period_code, p.name AS period_name
+    SELECT ri.id, ri.due_id, ri.amount, h.code AS head_code, h.name AS head_name, p.code AS period_code, p.name AS period_name,
+           (d.enrollment_id <> $2) AS is_last_year, y.label AS due_session_name
       FROM receipt_items ri JOIN student_fee_dues d ON d.id = ri.due_id JOIN fee_heads h ON h.id = d.head_id
       LEFT JOIN fee_periods p ON p.id = d.period_id
-     WHERE ri.receipt_id = $1 ORDER BY p.sort_order NULLS LAST, h.priority, ri.id`, [receiptId]);
+      JOIN fee_enrollments de ON de.id = d.enrollment_id JOIN academic_years y ON y.id = de.session_id
+     WHERE ri.receipt_id = $1 ORDER BY (d.enrollment_id <> $2) DESC, y.start_date, p.sort_order NULLS LAST, h.priority, ri.id`, [receiptId, r.enrollment_id]);
   r.payments = await many(db, `SELECT p.*, b.name AS bank_name FROM receipt_payments p LEFT JOIN banks b ON b.id = p.bank_id WHERE p.receipt_id = $1 ORDER BY p.id`, [receiptId]);
   return r;
 }

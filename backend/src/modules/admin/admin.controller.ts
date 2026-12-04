@@ -166,37 +166,6 @@ export class AdminController {
   }
 
   /**
-   * GET /api/v1/admin/reports/greensheet
-   */
-  static async getGreensheet(req: Request, res: Response): Promise<void> {
-    try {
-      const user = (req as any).user;
-      const classId = (req.query.class_id || req.query.classId) as string;
-      const sectionId = (req.query.section_id || req.query.sectionId) as string;
-      const examId = (req.query.exam_id || req.query.examId) as string | undefined;
-
-      if (!classId || !sectionId) {
-        res.status(400).json({
-          success: false,
-          error: 'class_id and section_id query parameters are required',
-        });
-        return;
-      }
-
-      const greensheet = await AdminService.getGreensheet(user, classId, sectionId, examId);
-      res.status(200).json({
-        success: true,
-        data: greensheet,
-      });
-    } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to generate greensheet tabulation',
-      });
-    }
-  }
-
-  /**
    * GET /api/v1/admin/staff/teachers
    */
   static async getTeachers(req: Request, res: Response): Promise<void> {
@@ -283,6 +252,7 @@ export class AdminController {
       const classIdsParam = (req.query.class_ids || req.query.classIds) as string | string[] | undefined;
       const sectionIdsParam = (req.query.section_ids || req.query.sectionIds) as string | string[] | undefined;
       const search = req.query.search as string | undefined;
+      const sessionId = (req.query.session_id || req.query.sessionId) as string | undefined;
 
       const classIds = Array.isArray(classIdsParam)
         ? classIdsParam
@@ -302,6 +272,7 @@ export class AdminController {
         classIds,
         sectionIds,
         search,
+        sessionId,
       });
       res.status(200).json({ success: true, data: students });
     } catch (error: any) {
@@ -547,8 +518,8 @@ export class AdminController {
   static async bulkUploadStudents(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { students } = req.body;
-      const result = await AdminService.bulkUploadStudents(user, students);
+      const { students, sessionId, session_id } = req.body;
+      const result = await AdminService.bulkUploadStudents(user, students, sessionId || session_id || null);
       res.status(200).json({ success: true, message: 'Students successfully processed and allocated', data: result });
     } catch (error: any) {
       res.status(error.statusCode || 500).json({ success: false, error: error.message });

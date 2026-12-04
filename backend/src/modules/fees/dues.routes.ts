@@ -39,11 +39,15 @@ export async function studentLedger(db: Db, schoolId: string, enrollmentId: numb
       LEFT JOIN fee_categories cat ON cat.id = e.fee_category_id LEFT JOIN fee_periods xp ON xp.id = e.exit_period_id
      WHERE e.id = $1 AND e.school_id = $2`, [enrollmentId, schoolId]);
   if (!info) throw notFound('Student fee record');
+  // This year's dues, plus a previous year's dues whose balance is collected here (Last Year Balance).
+  // last_year = due of a previous year collected here; is_carried on this year's own due = collected next year.
   const dues = await many(db, `
-    SELECT due_id, head_id, head_code, head_name, head_type, period_id, period_code, period_sort, due_date, source,
-           gross_amount, concession, net_amount, paid, balance, refunded
-      FROM v_due_status WHERE enrollment_id = $1
-     ORDER BY period_sort NULLS LAST, head_priority, due_id`, [enrollmentId]);
+    SELECT v.due_id, v.head_id, v.head_code, v.head_name, v.head_type, v.period_id, v.period_code, v.period_sort, v.due_date, v.source,
+           v.gross_amount, v.concession, v.net_amount, v.paid, v.balance, v.refunded,
+           v.is_carried, (v.enrollment_id <> $1) AS last_year, dy.label AS due_session_name, cy.label AS collect_session_name
+      FROM v_due_status v JOIN academic_years dy ON dy.id = v.session_id JOIN academic_years cy ON cy.id = v.collect_session_id
+     WHERE v.enrollment_id = $1 OR v.collect_enrollment_id = $1
+     ORDER BY (v.enrollment_id <> $1) DESC, dy.start_date, v.period_sort NULLS LAST, v.head_priority, v.due_id`, [enrollmentId]);
   const concessions = await many(db, `
     SELECT sc.id, sc.due_id, sc.amount, sc.source, sc.reason, sc.created_at, h.name AS head_name, p.code AS period_code
       FROM student_concessions sc JOIN student_fee_dues d ON d.id = sc.due_id AND NOT d.is_void
@@ -59,12 +63,48 @@ export async function studentLedger(db: Db, schoolId: string, enrollmentId: numb
       FROM student_transport t JOIN transport_stops ts ON ts.id = t.stop_id JOIN transport_routes r ON r.id = ts.route_id
       JOIN fee_periods f ON f.id = t.from_period_id LEFT JOIN fee_periods tp ON tp.id = t.to_period_id
      WHERE t.enrollment_id = $1 ORDER BY f.sort_order`, [enrollmentId]);
-  const t = dues.reduce((a, d) => ({
-    gross: a.gross + toPaise(d.gross_amount), concession: a.concession + toPaise(d.concession),
-    net: a.net + toPaise(d.net_amount), paid: a.paid + toPaise(d.paid), balance: a.balance + toPaise(d.balance),
-  }), { gross: 0, concession: 0, net: 0, paid: 0, balance: 0 });
+  // gross/net/paid: this year's own dues. balance: what is collected here (this year's own,
+  // except any carried to next year, plus Last Year Balance).
+  const t = dues.reduce((a, d) => {
+    const bal = toPaise(d.balance);
+    if (d.last_year) return { ...a, balance: a.balance + bal, lastYearBalance: a.lastYearBalance + bal };
+    return {
+      ...a,
+      gross: a.gross + toPaise(d.gross_amount), concession: a.concession + toPaise(d.concession),
+      net: a.net + toPaise(d.net_amount), paid: a.paid + toPaise(d.paid),
+      balance: a.balance + (d.is_carried ? 0 : bal), carriedForward: a.carriedForward + (d.is_carried ? bal : 0),
+    };
+  }, { gross: 0, concession: 0, net: 0, paid: 0, balance: 0, lastYearBalance: 0, carriedForward: 0 });
   const totals = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, (v as number) / 100]));
-  return { student: info, totals, dues, concessions, receipts, transport };
+  const lastYear = await previousYearBalance(db, enrollmentId);
+  const carriedTo = await one(db, `
+    SELECT ne.id AS enrollment_id, y.label AS session_name FROM fee_enrollments ne JOIN academic_years y ON y.id = ne.session_id
+     WHERE ne.promoted_from_enrollment_id = $1 AND ne.last_year_balance_in = 'NEW'`, [enrollmentId]);
+  return { student: info, totals, dues, concessions, receipts, transport, lastYear, carriedTo };
+}
+
+/**
+ * Unpaid balance of the student's earlier academic years, for the Last Year Balance alert.
+ * collectHere = true when it is collected in this year (promotion with "collect in new year").
+ */
+export async function previousYearBalance(db: Db, enrollmentId: number) {
+  const rows = await many(db, `
+    SELECT pe.id AS enrollment_id, py.label AS session_name, py.start_date,
+           SUM(v.balance) AS balance, bool_or(v.collect_enrollment_id = $1) AS collect_here
+      FROM fee_enrollments e JOIN academic_years y ON y.id = e.session_id
+      JOIN fee_enrollments pe ON pe.student_id = e.student_id AND pe.id <> e.id
+      JOIN academic_years py ON py.id = pe.session_id AND py.start_date < y.start_date
+      JOIN v_due_status v ON v.enrollment_id = pe.id
+     WHERE e.id = $1
+     GROUP BY pe.id, py.label, py.start_date
+    HAVING SUM(v.balance) > 0
+     ORDER BY py.start_date`, [enrollmentId]);
+  const total = rows.reduce((a, r) => a + toPaise(r.balance), 0) / 100;
+  return {
+    total,
+    collectHere: rows.filter((r) => r.collect_here).reduce((a, r) => a + toPaise(r.balance), 0) / 100,
+    years: rows.map((r) => ({ enrollmentId: Number(r.enrollment_id), sessionName: r.session_name, balance: Number(r.balance), collectHere: !!r.collect_here })),
+  };
 }
 
 duesRouter.get('/ledger/:enrollmentId', h(async (req, res) => {

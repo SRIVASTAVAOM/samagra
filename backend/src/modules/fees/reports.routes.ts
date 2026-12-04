@@ -95,7 +95,7 @@ reportsRouter.get('/reports/student-summary', h(async (req, res) => {
   await own(pool, 'session', q.sessionId, u.schoolId);
   const rows = await many(pool, `
     SELECT st.adm_no, st.name, st.father_name, c.name AS class, s.name AS section, cat.name AS category, e.exit_status,
-           b.gross, b.concession, b.net, b.paid, b.balance
+           b.gross, b.concession, b.net, b.paid, b.last_year_balance, b.balance, b.carried_forward
       FROM v_student_balance b JOIN fee_enrollments e ON e.id = b.enrollment_id JOIN v_fee_students st ON st.id = b.student_id
       JOIN classes c ON c.id = b.class_id LEFT JOIN sections s ON s.id = e.section_id LEFT JOIN fee_categories cat ON cat.id = e.fee_category_id
      WHERE b.school_id = $1 AND b.session_id = $2 AND ($3::uuid IS NULL OR b.class_id = $3)
@@ -113,9 +113,9 @@ reportsRouter.get('/reports/defaulters', h(async (req, res) => {
            SUM(v.balance) AS overdue,
            string_agg(DISTINCT v.period_code, ',') FILTER (WHERE v.balance > 0) AS pending_months,
            MIN(v.due_date) FILTER (WHERE v.balance > 0) AS oldest_due
-      FROM v_due_status v JOIN v_fee_students st ON st.id = v.student_id JOIN fee_enrollments e ON e.id = v.enrollment_id
-      JOIN classes c ON c.id = v.class_id LEFT JOIN sections s ON s.id = e.section_id
-     WHERE v.school_id = $1 AND v.session_id = $2 AND ($3::uuid IS NULL OR v.class_id = $3) AND v.due_date <= $4
+      FROM v_due_status v JOIN v_fee_students st ON st.id = v.student_id JOIN fee_enrollments e ON e.id = v.collect_enrollment_id
+      JOIN classes c ON c.id = v.collect_class_id LEFT JOIN sections s ON s.id = e.section_id
+     WHERE v.school_id = $1 AND v.collect_session_id = $2 AND ($3::uuid IS NULL OR v.collect_class_id = $3) AND v.due_date <= $4
      GROUP BY e.id, st.adm_no, st.name, st.father_name, st.phone, c.id, c.name, s.name
     HAVING SUM(v.balance) >= $5
      ORDER BY ${CLASS_ORDER}, s.name, overdue DESC`, [u.schoolId, q.sessionId, q.classId ?? null, q.asOfDate, q.minBalance]);
@@ -222,7 +222,8 @@ reportsRouter.get('/reports/health', h(async (req, res) => {
     studentsNotEnrolled: await many(pool, `
       SELECT st.adm_no, st.name FROM v_fee_students st
        WHERE st.school_id = $1 AND st.is_active AND st.current_class_id IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id AND e.session_id = $2)`, p),
+         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id)
+         AND $2::uuid IS NOT NULL`, p),
   });
 }));
 
@@ -238,7 +239,7 @@ reportsRouter.get('/reports/dashboard', h(async (req, res) => {
     session: await one(pool, `SELECT COALESCE(SUM(net),0) AS net, COALESCE(SUM(paid),0) AS paid, COALESCE(SUM(balance),0) AS balance, count(*)::int AS students
                               FROM v_student_balance WHERE school_id = $1 AND session_id = $2`, [u.schoolId, sid]),
     overdue: await one(pool, `SELECT COALESCE(SUM(balance),0) AS amount, count(DISTINCT student_id)::int AS students FROM v_due_status
-                              WHERE school_id = $1 AND session_id = $2 AND due_date <= $3 AND balance > 0`, [u.schoolId, sid, t]),
+                              WHERE school_id = $1 AND collect_session_id = $2 AND due_date <= $3 AND balance > 0`, [u.schoolId, sid, t]),
     pendingCheques: await one(pool, `SELECT count(*)::int AS n, COALESCE(SUM(p.amount),0) AS amount FROM receipt_payments p JOIN receipts r ON r.id = p.receipt_id
                                      WHERE r.school_id = $1 AND r.status = 'ACTIVE' AND p.status = 'PENDING'`, [u.schoolId]),
     onlineReview: await one(pool, `SELECT count(*)::int AS n FROM payment_orders WHERE school_id = $1 AND status = 'REVIEW'`, [u.schoolId]),

@@ -1,6 +1,8 @@
 import { pool } from '../../config/db.config';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import bcrypt from 'bcrypt';
+import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
+import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
 export interface SectionSummary {
@@ -208,66 +210,6 @@ export interface TimetableGridResponse {
   matrix: Record<number, Record<number, TimetableSlotEntry[]>>; // day (1..6) -> period (1..8) -> slots[]
 }
 
-export interface GreensheetSubjectHeader {
-  datesheet_id: string;
-  subject_id: string;
-  subject_name: string;
-  subject_code: string;
-  max_marks: number;
-  passing_marks: number;
-}
-
-export interface GreensheetStudentSubjectMark {
-  datesheet_id: string;
-  subject_id: string;
-  subject_name: string;
-  subject_code: string;
-  max_marks: number;
-  passing_marks: number;
-  marks_obtained: number | null;
-  is_absent: boolean;
-  status: 'PASS' | 'FAIL' | 'ABSENT' | 'NOT_ENTERED';
-}
-
-export interface GreensheetStudentRow {
-  student_id: string;
-  admission_number: string;
-  roll_number: string;
-  student_name: string;
-  gender: string;
-  subject_marks: GreensheetStudentSubjectMark[];
-  total_marks_obtained: number;
-  total_max_marks: number;
-  percentage: number;
-  grade: string;
-  result_status: 'PASS' | 'FAIL' | 'ABSENT';
-  rank: number;
-}
-
-export interface GreensheetResponse {
-  exam: {
-    id: string;
-    name: string;
-    start_date: string;
-    end_date: string;
-  };
-  class_id: string;
-  class_name: string;
-  section_id: string;
-  section_name: string;
-  subjects: GreensheetSubjectHeader[];
-  students: GreensheetStudentRow[];
-  statistics: {
-    total_enrolled: number;
-    total_appeared: number;
-    total_passed: number;
-    total_failed: number;
-    pass_percentage: number;
-    class_average_percentage: number;
-    highest_percentage: number;
-    lowest_percentage: number;
-  };
-}
 
 /**
  * Robust date parser for bulk CSV uploads and user input.
@@ -371,12 +313,28 @@ export class AdminRepository {
        FROM sections s
        JOIN classes c ON s.class_id = c.id
        WHERE c.school_id = $1
-       ORDER BY c.name ASC, s.name ASC;`,
+       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC;`,
       [schoolId]
     );
 
-    // 2. Total students per section
-    const studentsCountRes = await pool.query(
+    // Current session: student strength and fee figures follow it (session switch in the header)
+    const curSession = (await pool.query(
+      `SELECT id, label, start_date::text AS start_date FROM academic_years WHERE school_id = $1 AND is_current LIMIT 1`,
+      [schoolId]
+    )).rows[0] as { id: string; label: string; start_date: string } | undefined;
+
+    // 2. Total students per section (current session; students who left are not counted)
+    const studentsCountRes = curSession
+      ? await pool.query(
+          `SELECT e.class_id, e.section_id, COUNT(*) AS count
+             FROM fee_enrollments e
+             JOIN student_profiles sp ON sp.id = e.student_id
+             JOIN users u ON sp.user_id = u.id
+            WHERE e.school_id = $1 AND e.session_id = $2 AND e.exit_status IS NULL AND u.is_active = true
+            GROUP BY e.class_id, e.section_id;`,
+          [schoolId, curSession.id]
+        )
+      : await pool.query(
       `SELECT 
          current_class_id AS class_id,
          current_section_id AS section_id,
@@ -436,7 +394,7 @@ export class AdminRepository {
        LEFT JOIN classes c ON sar.class_id = c.id
        LEFT JOIN sections s ON sar.section_id = s.id
        WHERE u.school_id = $1 AND sar.attendance_date = $2
-       ORDER BY c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;`,
+       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;`,
       [schoolId, today]
     );
 
@@ -608,18 +566,26 @@ export class AdminRepository {
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (filterClassId && filterClassId !== 'ALL' && !UUID_RE.test(filterClassId)) filterClassId = undefined;
     if (filterSectionId && filterSectionId !== 'ALL' && !UUID_RE.test(filterSectionId)) filterSectionId = undefined;
+    // With a current session, class/section mean the class of that session; fee totals are of that session
+    const inClass = (col: 'class_id' | 'section_id', id: string) => curSession
+      ? `(SELECT student_id FROM fee_enrollments WHERE session_id = '${curSession.id}' AND ${col} = '${id}')`
+      : `(SELECT id FROM student_profiles WHERE current_${col} = '${id}')`;
     const classFilterReceipts = filterClassId && filterClassId !== 'ALL'
-      ? `AND fr.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')`
+      ? `AND fr.student_id IN ${inClass('class_id', filterClassId)}`
       : '';
     const sectionFilterReceipts = filterSectionId && filterSectionId !== 'ALL'
-      ? `AND fr.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')`
+      ? `AND fr.student_id IN ${inClass('section_id', filterSectionId)}`
       : '';
 
-    const classFilterFees = filterClassId && filterClassId !== 'ALL'
-      ? `AND sf.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')`
+    const sessionFees = curSession
+      ? `AND sf.id IN (SELECT d.id FROM student_fee_dues d JOIN fee_enrollments e ON e.id = d.enrollment_id WHERE e.session_id = '${curSession.id}')`
       : '';
+    const sessionReceipts = curSession ? `AND fr.receipt_id IN (SELECT id FROM receipts WHERE session_id = '${curSession.id}')` : '';
+    const classFilterFees = (filterClassId && filterClassId !== 'ALL'
+      ? `AND sf.student_id IN ${inClass('class_id', filterClassId)}`
+      : '') + ` ${sessionFees}`;
     const sectionFilterFees = filterSectionId && filterSectionId !== 'ALL'
-      ? `AND sf.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')`
+      ? `AND sf.student_id IN ${inClass('section_id', filterSectionId)}`
       : '';
 
     // Mode parser helper
@@ -708,7 +674,9 @@ export class AdminRepository {
     const todayDateObj = new Date(today);
     const currentCalMonth = !isNaN(todayDateObj.getTime()) ? todayDateObj.getMonth() + 1 : 10;
     const currentCalYear = !isNaN(todayDateObj.getTime()) ? todayDateObj.getFullYear() : 2026;
-    const academicStartYear = currentCalMonth >= 4 ? currentCalYear : currentCalYear - 1;
+    const academicStartYear = curSession
+      ? Number(curSession.start_date.slice(0, 4))
+      : currentCalMonth >= 4 ? currentCalYear : currentCalYear - 1;
 
     let targetMonthNum = currentCalMonth;
     let targetYearNum = currentCalYear;
@@ -887,6 +855,7 @@ export class AdminRepository {
          COUNT(*)::int AS count
        FROM v_fee_payment_lines fr
        WHERE fr.school_id = $1
+         ${sessionReceipts}
          ${classFilterReceipts}
          ${sectionFilterReceipts}
        GROUP BY payment_mode;`,
@@ -897,8 +866,8 @@ export class AdminRepository {
     // 10. Fee Overview: the school's whole outstanding (every session, carried balances included).
     // With a class/section filter it is the outstanding of the students now in that class/section.
     const studentFilter = [
-      filterClassId && filterClassId !== 'ALL' ? `AND v.student_id IN (SELECT id FROM student_profiles WHERE current_class_id = '${filterClassId}')` : '',
-      filterSectionId && filterSectionId !== 'ALL' ? `AND v.student_id IN (SELECT id FROM student_profiles WHERE current_section_id = '${filterSectionId}')` : '',
+      filterClassId && filterClassId !== 'ALL' ? `AND v.student_id IN ${inClass('class_id', filterClassId)}` : '',
+      filterSectionId && filterSectionId !== 'ALL' ? `AND v.student_id IN ${inClass('section_id', filterSectionId)}` : '',
     ].join(' ');
     const feeOverviewRes = await pool.query(
       `SELECT
@@ -1276,259 +1245,6 @@ export class AdminRepository {
   }
 
   /**
-   * 4. Compute and Return Master Greensheet (Tabulation Marksheet)
-   */
-  static async getGreensheet(
-    schoolId: string,
-    classId: string,
-    sectionId: string,
-    examId?: string
-  ): Promise<GreensheetResponse> {
-    // 1. Resolve exam
-    let targetExamId = examId;
-    if (!targetExamId) {
-      const examRes = await pool.query(
-        `SELECT id, name, TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date, TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date 
-         FROM exams 
-         WHERE school_id = $1 
-         ORDER BY start_date DESC LIMIT 1;`,
-        [schoolId]
-      );
-      if (examRes.rows.length === 0) {
-        const error: any = new Error('No examinations found for this school');
-        error.statusCode = 404;
-        throw error;
-      }
-      targetExamId = examRes.rows[0].id;
-    }
-
-    const examDetailsRes = await pool.query(
-      `SELECT id, name, TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date, TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date 
-       FROM exams 
-       WHERE id = $1 AND school_id = $2;`,
-      [targetExamId, schoolId]
-    );
-
-    if (examDetailsRes.rows.length === 0) {
-      const error: any = new Error('Examination not found');
-      error.statusCode = 404;
-      throw error;
-    }
-    const examInfo = examDetailsRes.rows[0];
-
-    // 2. Resolve Class and Section names
-    const classSecRes = await pool.query(
-      `SELECT c.name AS class_name, s.name AS section_name 
-       FROM sections s 
-       JOIN classes c ON s.class_id = c.id 
-       WHERE c.school_id = $1 AND c.id = $2 AND s.id = $3 LIMIT 1;`,
-      [schoolId, classId, sectionId]
-    );
-    const className = classSecRes.rows[0]?.class_name || 'Class';
-    const sectionName = classSecRes.rows[0]?.section_name || 'Section';
-
-    // 3. Get all scheduled datesheets / subjects for this exam & class
-    const datesheetsRes = await pool.query(
-      `SELECT 
-         ed.id AS datesheet_id,
-         ed.subject_id,
-         sub.name AS subject_name,
-         sub.code AS subject_code,
-         ed.max_marks::float,
-         ed.passing_marks::float
-       FROM exam_datesheets ed
-       JOIN subjects sub ON ed.subject_id = sub.id
-       WHERE ed.exam_id = $1 AND ed.class_id = $2
-         AND (ed.section_id IS NULL OR ed.section_id = $3)
-       ORDER BY ed.exam_date ASC, ed.start_time ASC;`,
-      [targetExamId, classId, sectionId]
-    );
-
-    const subjects: GreensheetSubjectHeader[] = datesheetsRes.rows;
-    const datesheetIds = subjects.map((s) => s.datesheet_id);
-
-    // 4. Get all enrolled students in that class & section
-    const studentsRes = await pool.query(
-      `SELECT 
-         stp.id AS student_id,
-         stp.admission_number,
-         COALESCE(stp.roll_number, '') AS roll_number,
-         CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
-         COALESCE(stp.gender, 'Unspecified') AS gender
-       FROM student_profiles stp
-       JOIN users u ON stp.user_id = u.id
-       WHERE u.school_id = $1 AND u.is_active = true
-         AND stp.current_class_id = $2 AND stp.current_section_id = $3
-       ORDER BY LPAD(COALESCE(stp.roll_number, '999'), 5, '0') ASC, stp.first_name ASC;`,
-      [schoolId, classId, sectionId]
-    );
-
-    // 5. Get marks for all these students in datesheetIds
-    const marksMap = new Map<string, { marks_obtained: number | null; is_absent: boolean }>();
-    if (datesheetIds.length > 0) {
-      const marksRes = await pool.query(
-        `SELECT 
-           student_id,
-           exam_datesheet_id,
-           marks_obtained::float,
-           is_absent
-         FROM exam_marks
-         WHERE exam_datesheet_id = ANY($1::uuid[]);`,
-        [datesheetIds]
-      );
-      for (const m of marksRes.rows) {
-        marksMap.set(`${m.student_id}_${m.exam_datesheet_id}`, {
-          marks_obtained: m.marks_obtained,
-          is_absent: m.is_absent,
-        });
-      }
-    }
-
-    // Total possible maximum marks across all subjects
-    const totalPossibleMaxMarks = subjects.reduce((acc, s) => acc + s.max_marks, 0);
-
-    // 6. Compute rows for each student
-    const studentRows: GreensheetStudentRow[] = [];
-
-    for (const student of studentsRes.rows) {
-      let totalObtained = 0;
-      let allPassed = subjects.length > 0;
-      let allAbsent = subjects.length > 0;
-      const subjectMarks: GreensheetStudentSubjectMark[] = [];
-
-      for (const sub of subjects) {
-        const markEntry = marksMap.get(`${student.student_id}_${sub.datesheet_id}`);
-
-        if (!markEntry) {
-          subjectMarks.push({
-            datesheet_id: sub.datesheet_id,
-            subject_id: sub.subject_id,
-            subject_name: sub.subject_name,
-            subject_code: sub.subject_code,
-            max_marks: sub.max_marks,
-            passing_marks: sub.passing_marks,
-            marks_obtained: null,
-            is_absent: false,
-            status: 'NOT_ENTERED',
-          });
-          allPassed = false;
-        } else if (markEntry.is_absent) {
-          subjectMarks.push({
-            datesheet_id: sub.datesheet_id,
-            subject_id: sub.subject_id,
-            subject_name: sub.subject_name,
-            subject_code: sub.subject_code,
-            max_marks: sub.max_marks,
-            passing_marks: sub.passing_marks,
-            marks_obtained: null,
-            is_absent: true,
-            status: 'ABSENT',
-          });
-          allPassed = false;
-        } else {
-          allAbsent = false;
-          const score = markEntry.marks_obtained ?? 0;
-          totalObtained += score;
-          const isPassed = score >= sub.passing_marks;
-          if (!isPassed) allPassed = false;
-
-          subjectMarks.push({
-            datesheet_id: sub.datesheet_id,
-            subject_id: sub.subject_id,
-            subject_name: sub.subject_name,
-            subject_code: sub.subject_code,
-            max_marks: sub.max_marks,
-            passing_marks: sub.passing_marks,
-            marks_obtained: score,
-            is_absent: false,
-            status: isPassed ? 'PASS' : 'FAIL',
-          });
-        }
-      }
-
-      const percentage =
-        totalPossibleMaxMarks > 0
-          ? Math.round((totalObtained / totalPossibleMaxMarks) * 10000) / 100
-          : 0.0;
-
-      // Grade calculation
-      let grade = 'F';
-      if (percentage >= 90) grade = 'A+';
-      else if (percentage >= 80) grade = 'A';
-      else if (percentage >= 70) grade = 'B+';
-      else if (percentage >= 60) grade = 'B';
-      else if (percentage >= 50) grade = 'C';
-      else if (percentage >= 33) grade = 'D';
-
-      const resultStatus: 'PASS' | 'FAIL' | 'ABSENT' = allAbsent
-        ? 'ABSENT'
-        : allPassed
-        ? 'PASS'
-        : 'FAIL';
-
-      studentRows.push({
-        student_id: student.student_id,
-        admission_number: student.admission_number,
-        roll_number: student.roll_number,
-        student_name: student.student_name,
-        gender: student.gender,
-        subject_marks: subjectMarks,
-        total_marks_obtained: totalObtained,
-        total_max_marks: totalPossibleMaxMarks,
-        percentage,
-        grade,
-        result_status: resultStatus,
-        rank: 0, // Assigned below
-      });
-    }
-
-    // 7. Assign Ranks based on percentage descending
-    const sortedForRank = [...studentRows].sort((a, b) => b.percentage - a.percentage);
-    sortedForRank.forEach((s, idx) => {
-      s.rank = idx + 1;
-    });
-
-    // 8. Calculate Class Statistics
-    const totalEnrolled = studentRows.length;
-    const appearedList = studentRows.filter((s) => s.result_status !== 'ABSENT');
-    const totalAppeared = appearedList.length;
-    const totalPassed = studentRows.filter((s) => s.result_status === 'PASS').length;
-    const totalFailed = totalAppeared - totalPassed;
-
-    const passPercentage =
-      totalAppeared > 0 ? Math.round((totalPassed / totalAppeared) * 10000) / 100 : 0.0;
-
-    const sumPercentage = appearedList.reduce((acc, s) => acc + s.percentage, 0);
-    const classAvg =
-      totalAppeared > 0 ? Math.round((sumPercentage / totalAppeared) * 100) / 100 : 0.0;
-
-    const highest =
-      appearedList.length > 0 ? Math.max(...appearedList.map((s) => s.percentage)) : 0.0;
-    const lowest =
-      appearedList.length > 0 ? Math.min(...appearedList.map((s) => s.percentage)) : 0.0;
-
-    return {
-      exam: examInfo,
-      class_id: classId,
-      class_name: className,
-      section_id: sectionId,
-      section_name: sectionName,
-      subjects,
-      students: studentRows,
-      statistics: {
-        total_enrolled: totalEnrolled,
-        total_appeared: totalAppeared,
-        total_passed: totalPassed,
-        total_failed: totalFailed,
-        pass_percentage: passPercentage,
-        class_average_percentage: classAvg,
-        highest_percentage: highest,
-        lowest_percentage: lowest,
-      },
-    };
-  }
-
-  /**
    * 4. Get active teachers for allocations and substitutions
    */
   static async getTeachers(schoolId: string): Promise<any[]> {
@@ -1676,8 +1392,13 @@ export class AdminRepository {
    */
   static async getStudentsList(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
   ): Promise<any[]> {
+    // Session-wise: once the school has sessions, the list is the students of one session
+    // (the chosen one, else the current session), with that session's class and section.
+    const hasSessions = (await pool.query('SELECT 1 FROM academic_years WHERE school_id = $1 LIMIT 1', [schoolId])).rows.length > 0;
+    if (hasSessions) return this.getSessionStudents(schoolId, filters);
+
     const classIds = filters.classIds && filters.classIds.length > 0
       ? filters.classIds
       : filters.classId ? [filters.classId] : null;
@@ -1718,6 +1439,7 @@ export class AdminRepository {
         u.email,
         u.phone,
         u.is_active,
+        (SELECT d.doc_no FROM issued_documents d WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED' LIMIT 1) AS tc_no,
         c.id AS class_id,
         c.name AS class_name,
         s.id AS section_id,
@@ -1757,7 +1479,7 @@ export class AdminRepository {
           sp.admission_number ILIKE '%' || $4 || '%' OR
           u.identifier ILIKE '%' || $4 || '%'
         )
-      ORDER BY c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
     `;
     const { rows } = await pool.query(query, [
       schoolId,
@@ -1765,6 +1487,102 @@ export class AdminRepository {
       sectionIds,
       filters.search ? filters.search.trim() : null,
     ]);
+    return rows;
+  }
+
+  /** Students of one session (fee_enrollments), with that session's class, section, attendance and fees. */
+  private static async getSessionStudents(
+    schoolId: string,
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
+  ): Promise<any[]> {
+    const classIds = filters.classIds?.length ? filters.classIds : filters.classId ? [filters.classId] : null;
+    const sectionIds = filters.sectionIds?.length ? filters.sectionIds : filters.sectionId ? [filters.sectionId] : null;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const sessionId = filters.sessionId && uuidRe.test(filters.sessionId) ? filters.sessionId : null;
+    if (filters.sessionId && !sessionId) return [];
+    const query = `
+      WITH sess AS (
+        SELECT id, label, is_current FROM academic_years
+         WHERE school_id = $1 AND (($5::uuid IS NULL AND is_current) OR id = $5::uuid)
+      )
+      SELECT
+        sp.id,
+        sp.user_id,
+        sp.admission_number,
+        sp.roll_number,
+        CONCAT(sp.first_name, ' ', sp.last_name) AS full_name,
+        sp.first_name,
+        sp.last_name,
+        sp.gender,
+        sp.date_of_birth::text AS date_of_birth,
+        sp.admission_date::text AS admission_date,
+        sp.father_name,
+        sp.mother_name,
+        COALESCE(sp.guardian_name, sp.extra_data->>'guard_name') AS guardian_name,
+        sp.emergency_phone,
+        sp.blood_group,
+        sp.medical_notes,
+        sp.address,
+        sp.caste,
+        sp.religion,
+        sp.nationality,
+        sp.photo_url,
+        sp.photo_url AS avatar_url,
+        COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
+        COALESCE(sp.can_reupload_photo, FALSE) AS can_reupload_photo,
+        sp.photo_updated_at,
+        COALESCE(sp.login_password, 'Student@123') AS password,
+        u.identifier,
+        u.email,
+        u.phone,
+        u.is_active,
+        (SELECT d.doc_no FROM issued_documents d WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED' LIMIT 1) AS tc_no,
+        c.id AS class_id,
+        c.name AS class_name,
+        s.id AS section_id,
+        s.name AS section_name,
+        sess.id AS session_id,
+        sess.label AS session_label,
+        sess.is_current AS is_current_session,
+        e.id AS enrollment_id,
+        e.exit_status,
+        e.exit_date::text AS exit_date,
+        e.is_new_admission,
+        COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
+        COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
+        COALESCE(fee.total_paid, 0.0) AS total_fee_paid
+      FROM sess
+      JOIN fee_enrollments e ON e.session_id = sess.id AND e.school_id = $1
+      JOIN student_profiles sp ON sp.id = e.student_id
+      JOIN users u ON sp.user_id = u.id
+      LEFT JOIN classes c ON e.class_id = c.id
+      LEFT JOIN sections s ON e.section_id = s.id
+      LEFT JOIN (
+        SELECT a.student_id,
+               ROUND((COUNT(CASE WHEN a.status IN ('PRESENT', 'LATE') THEN 1 END)::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 1) AS attendance_percentage
+          FROM student_attendance_records a JOIN sess ON a.session_id = sess.id
+         WHERE a.school_id = $1
+         GROUP BY a.student_id
+      ) att ON att.student_id = sp.id
+      LEFT JOIN (
+        SELECT v.enrollment_id, SUM(v.net_amount) AS total_dues, SUM(v.paid) AS total_paid
+          FROM v_due_status v JOIN sess ON v.session_id = sess.id
+         WHERE v.school_id = $1
+         GROUP BY v.enrollment_id
+      ) fee ON fee.enrollment_id = e.id
+      WHERE u.school_id = $1
+        AND ($2::uuid[] IS NULL OR e.class_id = ANY($2::uuid[]))
+        AND ($3::uuid[] IS NULL OR e.section_id = ANY($3::uuid[]))
+        AND (
+          $4::text IS NULL OR
+          sp.first_name ILIKE '%' || $4 || '%' OR
+          sp.last_name ILIKE '%' || $4 || '%' OR
+          sp.admission_number ILIKE '%' || $4 || '%' OR
+          u.identifier ILIKE '%' || $4 || '%'
+        )
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
+    `;
+    const { rows } = await pool.query(query, [schoolId, classIds, sectionIds, filters.search ? filters.search.trim() : null, sessionId]);
     return rows;
   }
 
@@ -1991,6 +1809,21 @@ export class AdminRepository {
         } else {
           throw err;
         }
+      }
+    }
+
+    // Class or section changed: the current-session record follows (dues re-synced)
+    if (updates.current_class_id !== undefined || updates.current_section_id !== undefined) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        await moveCurrentEnrollment(c, schoolId, studentId);
+        await c.query('COMMIT');
+      } catch (err) {
+        await c.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        c.release();
       }
     }
 
@@ -2250,84 +2083,19 @@ export class AdminRepository {
       const fatherPan = data.father_pan || null;
       const panMother = data.pan_mother || data.pan_mot || null;
 
-      // Dynamic Class & Section Resolution (supports UUID or Class Name like "Class 7", "7th")
-      let resolvedClassId: string | null = null;
-      let resolvedClassName: string | null = null;
-
+      // Class & Section from the Class & Section master (id or exact name); nothing is created here
       const rawClass = (data.current_class_id || data.class_id || data.class || data.adm_class || data.class_name || '').toString().trim();
-      if (rawClass) {
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawClass);
-        if (isUuid) {
-          const clsRes = await client.query('SELECT id, name FROM classes WHERE id = $1 AND school_id = $2', [rawClass, schoolId]);
-          if (clsRes.rows.length > 0) {
-            resolvedClassId = clsRes.rows[0].id;
-            resolvedClassName = clsRes.rows[0].name;
-          }
-        }
-        if (!resolvedClassId) {
-          const clsRes = await client.query(
-            'SELECT id, name FROM classes WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))',
-            [schoolId, rawClass]
-          );
-          if (clsRes.rows.length > 0) {
-            resolvedClassId = clsRes.rows[0].id;
-            resolvedClassName = clsRes.rows[0].name;
-          } else {
-            let wingRes = await client.query(
-              'SELECT id FROM wings WHERE school_id = $1 ORDER BY created_at ASC LIMIT 1',
-              [schoolId]
-            );
-            let wingId = wingRes.rows[0]?.id;
-            if (!wingId) {
-              const newWing = await client.query(
-                'INSERT INTO wings (school_id, name) VALUES ($1, $2) RETURNING id',
-                [schoolId, 'Main Wing']
-              );
-              wingId = newWing.rows[0].id;
-            }
-            const newClass = await client.query(
-              'INSERT INTO classes (school_id, wing_id, name) VALUES ($1, $2, $3) ON CONFLICT (school_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id, name',
-              [schoolId, wingId, rawClass]
-            );
-            resolvedClassId = newClass.rows[0].id;
-            resolvedClassName = newClass.rows[0].name;
-          }
-        }
-      }
-
-      // Resolve Section
-      let resolvedSectionId: string | null = null;
-      let resolvedSectionName: string | null = null;
-
       const rawSection = (data.current_section_id || data.section_id || data.sec || data.section || data.section_name || '').toString().trim();
-      const effectiveSection = rawSection || (opts.keepBlank ? '' : 'A');
-      if (resolvedClassId && effectiveSection) {
-        const isSecUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveSection);
-        if (isSecUuid) {
-          const secRes = await client.query('SELECT id, name FROM sections WHERE id = $1 AND class_id = $2', [effectiveSection, resolvedClassId]);
-          if (secRes.rows.length > 0) {
-            resolvedSectionId = secRes.rows[0].id;
-            resolvedSectionName = secRes.rows[0].name;
-          }
-        }
-        if (!resolvedSectionId) {
-          const secRes = await client.query(
-            'SELECT id, name FROM sections WHERE class_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))',
-            [resolvedClassId, effectiveSection]
-          );
-          if (secRes.rows.length > 0) {
-            resolvedSectionId = secRes.rows[0].id;
-            resolvedSectionName = secRes.rows[0].name;
-          } else {
-            const newSec = await client.query(
-              'INSERT INTO sections (class_id, name) VALUES ($1, $2) RETURNING id, name',
-              [resolvedClassId, effectiveSection]
-            );
-            resolvedSectionId = newSec.rows[0].id;
-            resolvedSectionName = newSec.rows[0].name;
-          }
-        }
+      const match = matchClassSection(await loadMaster(client, schoolId), rawClass, rawSection);
+      if (!match.ok) {
+        const err: any = new Error(match.error);
+        err.statusCode = 400;
+        throw err;
       }
+      const resolvedClassId: string | null = match.cls.id;
+      const resolvedClassName: string | null = match.cls.name;
+      const resolvedSectionId: string | null = match.sec?.id ?? null;
+      const resolvedSectionName: string | null = match.sec?.name ?? null;
 
       // Safe phone for users table to avoid unique constraint collision
       let safeUserPhone = phone;
@@ -2440,10 +2208,16 @@ export class AdminRepository {
       }
       const profileId = profileRes.rows[0].id;
 
+      // Put the student in the chosen session (default: current) so session-wise lists find them
+      const enrolled = await enrollStudents(client, {
+        schoolId, studentIds: [profileId], sessionId: data.session_id || data.sessionId || null, newAdmission: !opts.keepBlank,
+      });
+
       await client.query('COMMIT');
 
       return {
         id: profileId,
+        session_id: enrolled.sessionId,
         user_id: userId,
         admission_number: admissionNumber,
         identifier: admissionNumber,
@@ -3147,7 +2921,7 @@ export class AdminRepository {
   /**
    * 17. Bulk Upload Students with Auto-Class/Section Resolution
    */
-  static async bulkUploadStudents(schoolId: string, students: any[]): Promise<any> {
+  static async bulkUploadStudents(schoolId: string, students: any[], sessionId: string | null = null): Promise<any> {
     await this.ensureStudentPhotoColumns();
     const client = await pool.connect();
     try {
@@ -3169,25 +2943,17 @@ export class AdminRepository {
         defaultWingId = wingRes.rows[0].id;
       }
 
-      // Fetch existing classes & sections for quick caching
-      const classesRes = await client.query(
-        'SELECT id, name FROM classes WHERE school_id = $1',
-        [schoolId]
-      );
-      const classMap = new Map<string, string>(); // lowercase name -> id
-      classesRes.rows.forEach((r: any) => classMap.set(r.name.trim().toLowerCase(), r.id));
-
-      const sectionsRes = await client.query(
-        `SELECT s.id, s.class_id, s.name 
-         FROM sections s 
-         JOIN classes c ON s.class_id = c.id 
-         WHERE c.school_id = $1`,
-        [schoolId]
-      );
-      const sectionMap = new Map<string, string>(); // `${classId}_${lowercase sectionName}` -> id
-      sectionsRes.rows.forEach((r: any) =>
-        sectionMap.set(`${r.class_id}_${r.name.trim().toLowerCase()}`, r.id)
-      );
+      // Class & Section master: every row is checked first; one wrong class or section rejects the file
+      const master = await loadMaster(client, schoolId);
+      const rowClass = (row: any) => (row.class_name || row.class || row.adm_class || '').toString().trim();
+      const rowSection = (row: any) => (row.section_name || row.section || row.sec || '').toString().trim();
+      const problems = checkRows(master, students.map((row: any, i: number) => ({
+        row: i + 1,
+        name: String(row.stu_name || row.name || [row.first_name, row.last_name].filter(Boolean).join(' ') || '').trim() || undefined,
+        cls: rowClass(row),
+        sec: rowSection(row),
+      })));
+      if (problems.length) throw fileRejected(problems);
 
       // Student role id
       const studentRoleRes = await client.query(
@@ -3199,12 +2965,15 @@ export class AdminRepository {
       let updatedCount = 0;
       const passwordHashCache = new Map<string, string>();
       const classBreakdown: { [key: string]: number } = {};
+      const admissionNumbers: string[] = [];
 
       let rowIdx = 0;
       for (const row of students) {
         rowIdx++;
-        const rawClassName = (row.class_name || row.class || row.adm_class || 'Grade 10').toString().trim();
-        const rawSectionName = (row.section_name || row.section || row.sec || 'Section A').toString().trim();
+        const placed = matchClassSection(master, rowClass(row), rowSection(row));
+        if (!placed.ok) throw fileRejected([{ row: rowIdx, message: placed.error }]);
+        const rawClassName = placed.cls.name;
+        const rawSectionName = placed.sec?.name ?? '';
         
         // Name parsing: support stu_name (e.g. "Aarav Sharma")
         let firstName = (row.first_name || '').toString().trim();
@@ -3237,6 +3006,7 @@ export class AdminRepository {
           rawAdm = `ADM-${Date.now()}-${rowIdx}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
         }
         const admissionNumber = rawAdm;
+        admissionNumbers.push(admissionNumber);
 
         const rollNumber = row.roll_no ? String(row.roll_no).trim() : (row.roll_number ? String(row.roll_number).trim() : null);
         const gender = row.gender ? String(row.gender).trim().toUpperCase() : 'MALE';
@@ -3282,29 +3052,9 @@ export class AdminRepository {
           }
         }
 
-        // 1. Resolve Class
-        const classKey = rawClassName.toLowerCase();
-        let classId = classMap.get(classKey);
-        if (!classId) {
-          const newClass = await client.query(
-            'INSERT INTO classes (school_id, wing_id, name) VALUES ($1, $2, $3) ON CONFLICT (school_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id',
-            [schoolId, defaultWingId, rawClassName]
-          );
-          classId = String(newClass.rows[0].id);
-          classMap.set(classKey, classId);
-        }
-
-        // 2. Resolve Section
-        const secKey = `${classId}_${rawSectionName.toLowerCase()}`;
-        let sectionId = sectionMap.get(secKey);
-        if (!sectionId) {
-          const newSec = await client.query(
-            'INSERT INTO sections (class_id, name) VALUES ($1, $2) ON CONFLICT (class_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id',
-            [classId, rawSectionName]
-          );
-          sectionId = String(newSec.rows[0].id);
-          sectionMap.set(secKey, sectionId);
-        }
+        // 1-2. Class and section from the master (checked above)
+        const classId: string = placed.cls.id;
+        const sectionId: string | null = placed.sec?.id ?? null;
 
         // 3. User Credentials & Profile: Case-insensitive check across users table
         const existingUserRes = await client.query(
@@ -3614,12 +3364,21 @@ export class AdminRepository {
         classBreakdown[breakdownKey] = (classBreakdown[breakdownKey] || 0) + 1;
       }
 
+      // Put every uploaded student in the chosen session (default: current)
+      const ids = (await client.query(
+        `SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+          WHERE u.school_id = $1 AND LOWER(TRIM(sp.admission_number)) = ANY($2::text[])`,
+        [schoolId, admissionNumbers.map((a) => a.toLowerCase().trim())]
+      )).rows.map((r: any) => r.id);
+      const enrolled = await enrollStudents(client, { schoolId, studentIds: ids, sessionId });
+
       await client.query('COMMIT');
       return {
         success: true,
         total: students.length,
         created: createdCount,
         updated: updatedCount,
+        session_id: enrolled.sessionId,
         breakdown: classBreakdown,
       };
     } catch (err) {
@@ -3824,7 +3583,7 @@ export class AdminRepository {
       FROM classes c
       LEFT JOIN sections s ON s.class_id = c.id
       WHERE c.school_id = $1
-      ORDER BY c.name ASC, s.name ASC NULLS LAST;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC NULLS LAST;
     `;
     const { rows: sectionsList } = await pool.query(classesQuery, [schoolId]);
 
@@ -4226,7 +3985,7 @@ export class AdminRepository {
       JOIN sections s ON tsa.section_id = s.id
       JOIN subjects sub ON tsa.subject_id = sub.id
       WHERE tsa.staff_id = $1
-      ORDER BY c.name ASC, s.name ASC, sub.name ASC;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sub.name ASC;
     `;
     const { rows: subjectsTaught } = await pool.query(subQuery, [teacherId]);
 

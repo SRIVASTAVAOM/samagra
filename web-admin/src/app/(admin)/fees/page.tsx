@@ -31,7 +31,7 @@ export default function FeeCounterPage() {
 
   if (!setup) return <PageHeader title="Fee Collection" />;
   if (!setup.years.length) {
-    return (<><PageHeader title="Fee Collection" /><Notice kind="warn">No academic year exists yet. Add one under School Contact &amp; Settings, then set up billing months in Fee Setup.</Notice></>);
+    return (<><PageHeader title="Fee Collection" /><Notice kind="warn">No academic year exists yet. Add one in Masters → Session, then set up billing months in Fee Setup.</Notice></>);
   }
   if (year && !periods.length && year.periods === 0) {
     return (<><PageHeader title="Fee Collection" /><Notice kind="warn">Billing months are not set up for {year.label}. <Link className="underline" href="/fees/setup">Open Fee Setup</Link> to add them and the fee structure.</Notice></>);
@@ -152,6 +152,29 @@ function StudentCounter({ enrollmentId }: { enrollmentId: number }) {
   const [mode, setMode] = useState<'AUTO' | 'ITEMS'>('AUTO');
   const [picked, setPicked] = useState<Record<number, string>>({});
   const [showSettled, setShowSettled] = useState(false);
+  const ask = useDialog();
+  const alerted = useRef(false);
+
+  // Last Year Balance popup, once when the student is opened
+  useEffect(() => {
+    const ly = L?.lastYear;
+    if (!L || alerted.current || !ly || ly.total <= 0) return;
+    alerted.current = true;
+    ask({
+      heading: 'Last Year Balance',
+      text: (
+        <div className="space-y-2">
+          <p><b>{L.student.name}</b> ({L.student.adm_no}) has an unpaid balance of <b className="text-red-700">{inr(ly.total, 2)}</b> from previous years.</p>
+          <ul className="text-sm">
+            {ly.years.map((y) => (
+              <li key={y.enrollmentId}>{y.sessionName}: <b>{inr(y.balance, 2)}</b> — {y.collectHere ? 'collect here, shown as Last Year Balance' : `collect in ${y.sessionName} (switch the academic year at the top)`}</li>
+            ))}
+          </ul>
+        </div>
+      ),
+      confirm: 'OK', cancel: null,
+    });
+  }, [L, ask]);
 
   if (!L) return <Panel><Empty>Loading…</Empty></Panel>;
   const st = L.student, t = L.totals;
@@ -170,8 +193,21 @@ function StudentCounter({ enrollmentId }: { enrollmentId: number }) {
         </div>
         <Figure label="Fee for the year" value={inr(t.net)} sub={t.concession ? `after ${inr(t.concession)} concession` : undefined} />
         <Figure label="Paid" value={inr(t.paid)} tone="ok" />
-        <Figure label="Outstanding" value={inr(t.balance)} tone={t.balance > 0 ? 'due' : 'ok'} />
+        <Figure label="Outstanding" value={inr(t.balance + (t.carriedForward ?? 0))} tone={t.balance + (t.carriedForward ?? 0) > 0 ? 'due' : 'ok'}
+          sub={(t.lastYearBalance ?? 0) > 0 ? `includes ${inr(t.lastYearBalance)} Last Year Balance`
+            : (t.carriedForward ?? 0) > 0 ? `${inr(t.carriedForward)} to be collected in ${L.carriedTo?.session_name ?? 'next year'}` : undefined} />
       </section>
+
+      {(L.lastYear?.total ?? 0) > (L.lastYear?.collectHere ?? 0) && (
+        <div className="mb-4"><Notice kind="warn">
+          Last Year Balance of {inr((L.lastYear!.total) - (L.lastYear!.collectHere))} is collected in {L.lastYear!.years.filter((y) => !y.collectHere).map((y) => y.sessionName).join(', ')}. Switch the academic year at the top to collect it.
+        </Notice></div>
+      )}
+      {L.carriedTo && (t.carriedForward ?? 0) > 0 && (
+        <div className="mb-4"><Notice kind="warn">
+          Balance of {inr(t.carriedForward)} from this year is collected in {L.carriedTo.session_name} as Last Year Balance. It is shown here but cannot be collected in this year.
+        </Notice></div>
+      )}
 
       <StudentActions ledger={L} onChanged={load} />
 
@@ -215,9 +251,13 @@ function LedgerTable({ L, picking, picked, setPicked, showSettled, onChanged }: 
     if (on) next[d.due_id] = String(Number(d.balance)); else delete next[d.due_id];
     setPicked(next);
   };
+  // All Last Year Balance items of a year sit under one heading
+  const groupKey = (d: Due) => (d.last_year ? `LY:${d.due_session_name}` : d.period_code ?? 'OTHER');
+  // This year's due whose balance moved to next year: shown, not collected here
+  const movedOut = (d: Due) => !!d.is_carried && !d.last_year;
   const pickMonth = (code: string) => {
     const next = { ...picked };
-    for (const d of L.dues) if ((d.period_code ?? 'OTHER') === code && Number(d.balance) > 0) next[d.due_id] = String(Number(d.balance));
+    for (const d of L.dues) if (groupKey(d) === code && Number(d.balance) > 0 && !movedOut(d)) next[d.due_id] = String(Number(d.balance));
     setPicked(next);
   };
 
@@ -249,30 +289,33 @@ function LedgerTable({ L, picking, picked, setPicked, showSettled, onChanged }: 
     body.push(<tr key="empty"><td colSpan={cols} className="px-4 py-6 text-center text-sm text-slate-500">{showSettled ? 'No fee items for this year.' : 'Nothing outstanding. All fees for this year are paid.'}</td></tr>);
   }
   for (const d of rows) {
-    const key = d.period_code ?? 'OTHER';
+    const key = groupKey(d);
     if (key !== last) {
-      const p = periods.find((x) => x.code === d.period_code);
+      const p = d.last_year ? undefined : periods.find((x) => x.code === d.period_code);
       body.push(
-        <tr key={`m-${key}`} className="bg-slate-50 border-y border-slate-100">
+        <tr key={`m-${key}`} className={cx('border-y', d.last_year ? 'bg-amber-50 border-amber-100' : 'bg-slate-50 border-slate-100')}>
           <th colSpan={cols} className="px-4 py-1.5 text-left text-xs font-semibold text-slate-700">
-            {p ? p.name : 'Other charges'}{d.due_date && <span className="ml-2 font-normal text-slate-500">due {fmtDate(p?.due_date ?? d.due_date)}</span>}
-            {picking && <button type="button" className="ml-3 font-normal text-indigo-600 hover:underline" onClick={() => pickMonth(key)}>Select month</button>}
+            {d.last_year ? <span className="text-amber-800">Last Year Balance ({d.due_session_name})</span> : <>
+              {p ? p.name : 'Other charges'}{d.due_date && <span className="ml-2 font-normal text-slate-500">due {fmtDate(p?.due_date ?? d.due_date)}</span>}
+            </>}
+            {picking && <button type="button" className="ml-3 font-normal text-indigo-600 hover:underline" onClick={() => pickMonth(key)}>{d.last_year ? 'Select all' : 'Select month'}</button>}
           </th>
         </tr>,
       );
       last = key;
     }
-    const open = Number(d.balance) > 0;
+    const open = Number(d.balance) > 0 && !movedOut(d);
     const on = picked[d.due_id] !== undefined;
     const canRefund = refundable.has(d.head_id) && Number(d.paid) - Number(d.refunded) > 0;
     body.push(
-      <tr key={d.due_id} className={cx('border-b border-slate-100 last:border-0', !open && 'text-slate-400')}>
+      <tr key={d.due_id} className={cx('border-b border-slate-100 last:border-0', Number(d.balance) <= 0 && 'text-slate-400')}>
         {picking && <td className="pl-4 w-6">{open && <input type="checkbox" checked={on} onChange={(e) => toggle(d, e.target.checked)} aria-label={`Select ${d.head_name}`} />}</td>}
         <td className="px-4 py-1.5">
-          {d.head_name}
+          {d.head_name}{d.last_year && d.period_code && <span className="text-slate-500"> · {title(d.period_code)}</span>}
           {d.source === 'FINE' && <> <Tag tone="hold">Late fee</Tag></>}
           {d.source === 'BOUNCE' && <> <Tag tone="bad">Cheque return</Tag></>}
           {d.source === 'MANUAL' && <> <Tag>Added</Tag></>}
+          {movedOut(d) && Number(d.balance) > 0 && <> <Tag tone="hold">Collect in {d.collect_session_name}</Tag></>}
           {Number(d.refunded) > 0 && <> <Tag tone="info">Refunded {inr(d.refunded)}</Tag></>}
           {['MANUAL', 'BOUNCE'].includes(d.source) && Number(d.paid) === 0 && <button type="button" className="ml-2 text-xs text-red-600 hover:underline" onClick={() => removeCharge(d)}>Remove</button>}
           {canRefund && <button type="button" className="ml-2 text-xs text-indigo-600 hover:underline" onClick={() => refund(d)}>Refund</button>}
@@ -280,7 +323,7 @@ function LedgerTable({ L, picking, picked, setPicked, showSettled, onChanged }: 
         <td className="px-2 py-1.5 text-right tabular-nums">{inr(d.gross_amount)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums">{Number(d.concession) ? inr(d.concession) : ''}</td>
         <td className="px-2 py-1.5 text-right tabular-nums">{Number(d.paid) ? inr(d.paid) : ''}</td>
-        <td className="px-4 py-1.5 text-right tabular-nums">{open ? <span className="font-medium text-slate-900">{inr(d.balance)}</span> : <Tag tone="ok">Paid</Tag>}</td>
+        <td className="px-4 py-1.5 text-right tabular-nums">{Number(d.balance) > 0 ? <span className={cx('font-medium', open ? 'text-slate-900' : 'text-slate-500')}>{inr(d.balance)}</span> : <Tag tone="ok">Paid</Tag>}</td>
         {picking && (
           <td className="pr-4 py-1 w-28">
             {open && on && <Input type="number" inputMode="decimal" min={0} step="0.01" max={Number(d.balance)} value={picked[d.due_id]}
@@ -417,8 +460,10 @@ function CollectPanel({ L, mode, setMode, picked, onIssued }: { L: Ledger; mode:
   const billLines = useMemo(() => {
     if (!plan) return [];
     const m = new Map<string, { months: string[]; amount: number }>();
+    const lastYear = new Map(L.dues.filter((d) => d.last_year).map((d) => [d.due_id, d.due_session_name]));
     for (const i of plan.items) {
-      const k = headName(i.headCode);
+      const ly = lastYear.get(i.dueId);
+      const k = ly ? `Last Year Balance (${ly}) - ${headName(i.headCode)}` : headName(i.headCode);
       const e = m.get(k) ?? { months: [], amount: 0 };
       if (i.periodCode) e.months.push(title(i.periodCode));
       e.amount += paise(i.amount); m.set(k, e);

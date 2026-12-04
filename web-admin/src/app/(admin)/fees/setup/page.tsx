@@ -38,7 +38,7 @@ function SetupInner() {
     <>
       <PageHeader title="Fee Setup" sub={year ? `Academic year ${year.label} · go through the steps in order. Fee heads, banks and receipt settings apply to all years.` : undefined} />
       {!setup.years.length ? (
-        <Notice kind="warn">No academic year exists yet. Add one under School Contact &amp; Settings first.</Notice>
+        <Notice kind="warn">No academic year exists yet. Add one in Masters → Session first.</Notice>
       ) : (
         <>
           {(() => {

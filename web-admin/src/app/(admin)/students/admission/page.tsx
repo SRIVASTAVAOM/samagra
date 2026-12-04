@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL, apiRequest } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
+import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
 
 type FieldKind = 'text' | 'date' | 'enum' | 'mobile' | 'email' | 'digits' | 'number';
 type Field = {
@@ -166,6 +167,10 @@ export default function AdmissionPage() {
   const school = { name: branding?.name ?? '', logoUrl: branding?.logoUrl ?? '', address: branding?.address ?? '', phone: branding?.phone ?? '' };
 
   const [tab, setTab] = React.useState<'form' | 'import'>('form');
+  // Session the admission or import goes into ('' = current session)
+  const sessions = useSessions();
+  const [sessionId, setSessionId] = React.useState('');
+  const admitSession = resolveSession(sessions, sessionId);
   const [fields, setFields] = React.useState<Field[]>([]);
   const [classes, setClasses] = React.useState<ClassRow[]>([]);
   const [setupError, setSetupError] = React.useState('');
@@ -348,10 +353,10 @@ export default function AdmissionPage() {
       const fd = new FormData();
       const payload: Record<string, string> = {};
       for (const f of fields) if ((values[f.key] ?? '').trim()) payload[f.key] = values[f.key].trim();
-      fd.append('data', JSON.stringify({ ...payload, ...(enquiry ? { enquiry_id: enquiry.id } : {}) }));
+      fd.append('data', JSON.stringify({ ...payload, ...(enquiry ? { enquiry_id: enquiry.id } : {}), ...(sessionId ? { session_id: sessionId } : {}) }));
       docs.filter(d => d.file).forEach(d => { fd.append('documents', d.file as File); fd.append('doc_types', d.type); });
       const saved = await postForm<Admitted>('/admissions', fd);
-      setMessage({ type: 'ok', text: `Admission done — ${saved.fields.student_name}, Admission No. ${saved.admission_number}${enquiry ? ` (from enquiry ${enquiry.enquiry_no})` : ''}` });
+      setMessage({ type: 'ok', text: `Admission done — ${saved.fields.student_name}, Admission No. ${saved.admission_number}${admitSession ? `, session ${admitSession.label}` : ''}${enquiry ? ` (from enquiry ${enquiry.enquiry_no})` : ''}` });
       resetForm();
       void loadRecent(recentSearch);
       void openPrint(saved);
@@ -384,6 +389,7 @@ export default function AdmissionPage() {
     try {
       const fd = new FormData();
       fd.append('file', importFile);
+      if (sessionId) fd.append('session_id', sessionId);
       setImportResult(await postForm<ImportResult>('/admissions/import', fd));
       setImportFile(null);
       void loadRecent(recentSearch);
@@ -456,6 +462,7 @@ export default function AdmissionPage() {
       <div className="no-print flex flex-wrap items-center gap-3">
         <span className="w-10 h-10 rounded-xl bg-[#eaf4ff] text-[#0060e0] flex items-center justify-center"><UserPlus className="w-5 h-5" /></span>
         <h1 className="text-xl font-bold text-[#0f1d3a] mr-auto">Admission</h1>
+        <SessionSelect id="admission-session" sessions={sessions} value={sessionId} onChange={setSessionId} activeOnly label="Admission into session" />
         <div className="inline-flex rounded-lg bg-slate-100 p-1">
           {([['form', 'New Admission', UserPlus], ['import', 'Import from Excel', FileSpreadsheet]] as const).map(([k, label, Icon]) => (
             <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}

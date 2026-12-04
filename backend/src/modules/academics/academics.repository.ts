@@ -88,7 +88,7 @@ export class AcademicsRepository {
       LEFT JOIN sections s ON s.class_id = c.id
       WHERE c.school_id = $1
       GROUP BY c.id, c.name
-      ORDER BY c.name ASC;
+      ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC;
     `;
     const { rows } = await pool.query(query, [schoolId]);
     return rows;
@@ -520,7 +520,7 @@ export class AcademicsRepository {
       query += ` AND u.school_id = $2 AND c.school_id = $2 AND sub.school_id = $2`;
       params.push(schoolId);
     }
-    query += ` ORDER BY c.name ASC, s.name ASC, sub.name ASC;`;
+    query += ` ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sub.name ASC;`;
     const { rows } = await pool.query(query, params);
     return rows;
   }
@@ -672,7 +672,7 @@ export class AcademicsRepository {
       JOIN teacher_scopes ts ON ts.class_id = stp.current_class_id AND ts.section_id = stp.current_section_id
       WHERE stp.is_active = TRUE
         AND ($2::uuid IS NULL OR (u_stu.school_id = $2::uuid AND c.school_id = $2::uuid))
-      ORDER BY stp.id, c.name ASC, sec.name ASC;
+      ORDER BY stp.id, c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, sec.name ASC;
     `;
     const { rows } = await pool.query(query, [staffProfileId, schoolId || null]);
     rows.sort((a: StudentRosterItem, b: StudentRosterItem) => {

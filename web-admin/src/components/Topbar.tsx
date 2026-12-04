@@ -3,6 +3,7 @@
 import React from 'react';
 import { AlertCircle, Menu, PanelLeft, PanelTop } from 'lucide-react';
 import type { NavLayout } from '@/lib/navConfig';
+import { SessionSwitcher } from '@/components/SessionSwitcher';
 
 /** Opens the support / grievance window. Shared by the header and the sidebar layout. */
 export function raiseComplain() {
@@ -16,7 +17,7 @@ type ActionProps = {
   tone: 'dark' | 'light';
 };
 
-/** Raise Complain + the header/sidebar switch. Labels show on wide screens, icons only below. */
+/** Session switch, Raise Complain and the header/sidebar switch. Labels show on wide screens, icons only below. */
 export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
   const toSidebar = layout === 'header';
   const switchCls = tone === 'dark'
@@ -25,6 +26,7 @@ export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
 
   return (
     <div className="flex items-center gap-2 shrink-0">
+      <SessionSwitcher />
       <button
         type="button"
         onClick={raiseComplain}

@@ -324,8 +324,9 @@ export function StudentsTab() {
     <div className="space-y-4">
       <Panel title={`Students for ${year?.label ?? ''}`}>
         <p className="text-sm text-slate-600 mb-3">
-          Students come from the Student Directory. Syncing adds every active student with a class to fees for this year and creates their fees from the fee structure.
-          Students whose class changed in the directory are moved too, unless they already have receipts. New admissions are detected from the admission date.
+          Syncing creates the fees of this session&apos;s students from the fee structure. Students of another session are not added here: they come in by
+          Admission or Promote Class. Only a student who is in no session yet is added to this one. In the current session, a class or section changed in
+          Student List is followed too, unless the student already has receipts.
         </p>
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Class">
@@ -333,11 +334,11 @@ export function StudentsTab() {
               <option value="">All classes</option>{(setup?.classes ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
-          <Btn kind="primary" disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync from Student Directory'}</Btn>
+          <Btn kind="primary" disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync students &amp; fees'}</Btn>
         </div>
       </Panel>
-      <Panel title="Students not yet added to fees" bodyClass="p-0">
-        {!missing ? <Empty>Checking…</Empty> : !missing.length ? <Empty>All active students are added.</Empty> : (
+      <Panel title="Students not in any session" bodyClass="p-0">
+        {!missing ? <Empty>Checking…</Empty> : !missing.length ? <Empty>Every active student is in a session.</Empty> : (
           <table className="w-full text-sm"><tbody>
             {missing.slice(0, 200).map((m: any) => (
               <tr key={m.adm_no} className="border-b border-[#F0F1FA] last:border-0 hover:bg-[#FAFBFF]"><td className="px-4 py-1.5 w-32">{m.adm_no}</td><td className="px-4 py-1.5">{m.name}</td></tr>

@@ -4,6 +4,8 @@ import {
   UserPlus,
   ArrowUpCircle,
   IdCard,
+  FileText,
+  FileCog,
   Receipt,
   Wallet,
   BarChart3,
@@ -69,10 +71,10 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Admission', href: '/students/admission', icon: UserPlus },
       { name: 'Student List', href: '/students', icon: Users },
-      { name: 'Promote Class', icon: ArrowUpCircle },
-      { name: 'TC / ID Card', icon: IdCard },
-      { name: 'Student Report', icon: FileBarChart, section: 'Reports' },
-      { name: 'Attendance Report', icon: UserCheck, section: 'Reports' },
+      { name: 'Promote Class', href: '/students/promote', icon: ArrowUpCircle },
+      { name: 'Generate Transfer Certificate', href: '/students/tc', icon: FileText },
+      { name: 'ID Card', icon: IdCard },
+      { name: 'Student Report', href: '/students/reports', icon: FileBarChart, section: 'Reports' },
     ],
   },
   {
@@ -91,6 +93,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Student Attendance', href: '/attendance/students', icon: UserCheck },
       { name: 'Staff Attendance', href: '/attendance/staff', icon: ClipboardCheck },
+      { name: 'Attendance Report', href: '/students/reports?r=attendance-register', icon: FileBarChart, section: 'Reports' },
     ],
   },
   {
@@ -100,9 +103,9 @@ export const schoolNav: NavGroup[] = [
       { name: 'Class Timetable', href: '/timetable', icon: CalendarDays },
       { name: 'Homework', href: '/homework', icon: BookOpen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
-      { name: 'Exam Setup', icon: ClipboardList, section: 'Exams' },
-      { name: 'Marks Entry', icon: PenLine, section: 'Exams' },
-      { name: 'Report Cards', href: '/reports/greensheet', icon: FileSpreadsheet, section: 'Exams' },
+      { name: 'Exam Setup', href: '/academics/exam-setup', icon: ClipboardList, section: 'Exams' },
+      { name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine, section: 'Exams' },
+      { name: 'Report Cards', icon: FileSpreadsheet, section: 'Exams' },
       { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },
       { name: 'Push Notifications', href: '/notifications', icon: Bell, section: 'Notices' },
       { name: 'Feedback & Grievances', href: '/feedback', icon: MessageSquare, section: 'Notices' },
@@ -120,10 +123,11 @@ export const schoolNav: NavGroup[] = [
     title: 'Masters',
     icon: Database,
     items: [
-      { name: 'Session', icon: CalendarRange },
-      { name: 'Class & Section', icon: Layers },
+      { name: 'Session', href: '/masters/session', icon: CalendarRange },
+      { name: 'Class & Section', href: '/masters/classes', icon: Layers },
       { name: 'Subjects', href: '/subjects', icon: Library },
       { name: 'Teacher Allocations', href: '/academics/allocations', icon: UserCog },
+      { name: 'Document Templates', href: '/masters/document-templates', icon: FileCog },
     ],
   },
   {
@@ -131,17 +135,29 @@ export const schoolNav: NavGroup[] = [
     icon: Settings,
     items: [
       { name: 'School Profile', href: '/settings', icon: Building2 },
-      { name: 'Users & Roles', icon: ShieldCheck },
+      { name: 'Users & Roles', href: '/settings/users', icon: ShieldCheck },
       { name: 'Change Password', icon: Lock },
     ],
   },
 ];
 
+/** Teachers on the web panel open only Marks Entry. */
+export const teacherNav: NavGroup[] = [
+  { title: 'Marks Entry', icon: PenLine, items: [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine }] },
+];
+export const TEACHER_HOME = '/academics/marks-entry';
+
+/** A teacher (not an admin) signed in to the web panel. */
+export const isTeacherOnly = (roles?: string[]) => !!roles?.includes('TEACHER') && !roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN');
+
 export const superAdminNav: NavGroup[] = [
   {
     title: 'Platform',
     icon: Building2,
-    items: [{ name: 'Schools', href: '/super-admin', icon: Building2 }],
+    items: [
+      { name: 'Schools', href: '/super-admin', icon: Building2 },
+      { name: 'Document Templates', href: '/super-admin/document-templates', icon: FileCog },
+    ],
   },
 ];
 

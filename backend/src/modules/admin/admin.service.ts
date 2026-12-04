@@ -2,7 +2,6 @@ import {
   AdminRepository,
   DashboardSummaryResponse,
   TimetableGridResponse,
-  GreensheetResponse,
 } from './admin.repository';
 import { TokenPayload } from '../../types/auth.types';
 import { NoticeService } from '../notices/notice.service';
@@ -65,23 +64,6 @@ export class AdminService {
     return AdminRepository.saveTimetableGrid(user.schoolId, data);
   }
 
-  /**
-   * Computes Master Tabulation Marksheet (Greensheet) for Class & Section.
-   */
-  static async getGreensheet(
-    user: TokenPayload,
-    classId: string,
-    sectionId: string,
-    examId?: string
-  ): Promise<GreensheetResponse> {
-    if (!classId || !sectionId) {
-      const error: any = new Error('class_id and section_id are required');
-      error.statusCode = 400;
-      throw error;
-    }
-    return AdminRepository.getGreensheet(user.schoolId, classId, sectionId, examId);
-  }
-
   static async getTeachers(user: TokenPayload): Promise<any[]> {
     return AdminRepository.getTeachers(user.schoolId);
   }
@@ -118,7 +100,7 @@ export class AdminService {
 
   static async getStudentsList(
     user: TokenPayload,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
   ): Promise<any[]> {
     return AdminRepository.getStudentsList(user.schoolId, filters);
   }
@@ -367,13 +349,13 @@ export class AdminService {
   }
 
   // Bulk Ingestion & Academic Allocation Hub
-  static async bulkUploadStudents(user: TokenPayload, students: any[]): Promise<any> {
+  static async bulkUploadStudents(user: TokenPayload, students: any[], sessionId: string | null = null): Promise<any> {
     if (!Array.isArray(students) || students.length === 0) {
       const error: any = new Error('Students list is required and must not be empty');
       error.statusCode = 400;
       throw error;
     }
-    return AdminRepository.bulkUploadStudents(user.schoolId, students);
+    return AdminRepository.bulkUploadStudents(user.schoolId, students, sessionId);
   }
 
   static async bulkUploadStaff(user: TokenPayload, staffList: any[]): Promise<any> {

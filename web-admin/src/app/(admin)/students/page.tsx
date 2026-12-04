@@ -44,7 +44,8 @@ import {
   Camera,
   Trash2,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
+import { api, apiRequest } from '@/lib/api';
 import { ClassItem } from '@/lib/types';
 
 /**
@@ -128,6 +129,28 @@ function formatSectionName(name?: string | null): string {
 
 export default function StudentsDirectoryPage() {
   const [students, setStudents] = useState<any[]>([]);
+  // Session-wise list: '' = current session. Old sessions are view-only for class/section.
+  const sessions = useSessions();
+  const [sessionId, setSessionId] = useState('');
+  const viewSession = resolveSession(sessions, sessionId);
+  const isOldSession = !!viewSession && !viewSession.is_current;
+  // Class & Section master: new admissions only into active classes and sections
+  const [masterActive, setMasterActive] = useState<{ classes: Set<string>; sections: Set<string> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiRequest<{ classes: { id: string; is_active: boolean; sections: { id: string; is_active: boolean }[] }[] }>('/class-master')
+      .then((m) => {
+        if (!live) return;
+        setMasterActive({
+          classes: new Set(m.classes.filter((c) => c.is_active).map((c) => c.id)),
+          sections: new Set(m.classes.flatMap((c) => c.sections.filter((x) => x.is_active).map((x) => x.id))),
+        });
+      })
+      .catch(() => { /* older server: show every class */ });
+    return () => { live = false; };
+  }, []);
+  // Session for new admissions and bulk upload ('' = current)
+  const [admitSessionId, setAdmitSessionId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -649,10 +672,11 @@ export default function StudentsDirectoryPage() {
     try {
       setBulkUploading(true);
       setBulkError(null);
-      const res = await api.admin.bulkUploadStudents(csvPreview);
+      const res = await api.admin.bulkUploadStudents(csvPreview, admitSessionId || undefined);
       setBulkSuccess(res.data || res);
       showToast(`Successfully processed ${csvPreview.length} students!`);
-      await loadData();
+      if (admitSessionId !== sessionId) setSessionId(admitSessionId);
+      else await loadData();
     } catch (err: any) {
       setBulkError(err?.message || 'Failed to upload students data');
     } finally {
@@ -708,6 +732,8 @@ export default function StudentsDirectoryPage() {
       setAdmissionError(null);
       const res = await api.admin.createStudent({
         ...admissionForm,
+        ...(admitSessionId ? { session_id: admitSessionId } : {}),
+        session: resolveSession(sessions, admitSessionId)?.label ?? admissionForm.session,
         first_name: studentName,
         last_name: admissionForm.last_name.trim(),
         admission_number: admissionNumber,
@@ -749,8 +775,10 @@ export default function StudentsDirectoryPage() {
       setAdmissionForm(initialAdmissionForm);
       showToast(`Admission confirmed for ${created.full_name || created.first_name}!`);
 
-      // Refresh live server state
-      await loadData();
+      // Show the session the student was admitted into, then refresh
+      const admittedIn = created.session_id && !sessions.find((x) => x.id === created.session_id)?.is_current ? created.session_id : '';
+      if (admittedIn !== sessionId) setSessionId(admittedIn);
+      else await loadData();
 
       // Automatically focus on this student's class (e.g. Class 7) so they show right there with classmates!
       if (created.class_id) {
@@ -785,11 +813,11 @@ export default function StudentsDirectoryPage() {
     }, 4000);
   };
 
-  const loadData = async () => {
+  const loadData = async (sid: string = sessionId) => {
     try {
       setLoading(true);
       const [studentsData, classesData] = await Promise.all([
-        api.admin.getStudents(),
+        api.admin.getStudents({ session_id: sid || undefined }),
         api.academics.getClasses().catch(() => []),
       ]);
       setStudents(studentsData || []);
@@ -802,8 +830,9 @@ export default function StudentsDirectoryPage() {
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    loadData(sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
 
   // Compute unified classes dynamically from BOTH classes API and student records
   // This guarantees Class & Section filters are NEVER empty if any students exist
@@ -854,16 +883,16 @@ export default function StudentsDirectoryPage() {
         id: c.id,
         name: c.name,
         sections: Array.from(c.sections.values()),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      }));
+      // Classes keep the server's order (the school's class order from Promote Class)
   }, [classes, students]);
 
   // Admission Form Available Sections
   const admissionClassSections = useMemo(() => {
-    if (!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__') return [];
+    if (!admissionForm.current_class_id) return [];
     const cls = allClasses.find((c) => c.id === admissionForm.current_class_id);
-    return cls ? cls.sections : [];
-  }, [allClasses, admissionForm.current_class_id]);
+    return cls ? cls.sections.filter((x) => !masterActive || masterActive.sections.has(x.id)) : [];
+  }, [allClasses, admissionForm.current_class_id, masterActive]);
 
   // Compute available sections based on selected classes (only show sections of selected classes)
   const availableSections = useMemo(() => {
@@ -1058,8 +1087,11 @@ export default function StudentsDirectoryPage() {
         last_name: editForm.last_name.trim(),
         admission_number: editForm.admission_number.trim() || undefined,
         roll_number: editForm.roll_number.trim() || null,
-        current_class_id: editForm.current_class_id || null,
-        current_section_id: editForm.current_section_id || null,
+        // Class and section can be changed only in the current session
+        ...(isOldSession ? {} : {
+          current_class_id: editForm.current_class_id || null,
+          current_section_id: editForm.current_section_id || null,
+        }),
         phone: editForm.phone.trim() || null,
         emergency_phone: editForm.emergency_phone.trim() || null,
         email: editForm.email.trim() || null,
@@ -1097,10 +1129,10 @@ export default function StudentsDirectoryPage() {
               last_name: editForm.last_name,
               full_name: `${editForm.first_name} ${editForm.last_name}`.trim(),
               roll_number: editForm.roll_number,
-              class_id: editForm.current_class_id,
-              class_name: classObj ? classObj.name : s.class_name,
-              section_id: editForm.current_section_id,
-              section_name: secObj ? secObj.name : s.section_name,
+              class_id: isOldSession ? s.class_id : editForm.current_class_id,
+              class_name: !isOldSession && classObj ? classObj.name : s.class_name,
+              section_id: isOldSession ? s.section_id : editForm.current_section_id,
+              section_name: !isOldSession && secObj ? secObj.name : s.section_name,
               father_name: editForm.father_name,
               mother_name: editForm.mother_name,
               guardian_name: editForm.guardian_name,
@@ -1233,6 +1265,7 @@ export default function StudentsDirectoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SessionSelect id="list-session" sessions={sessions} value={sessionId} onChange={(v) => { setSessionId(v); setActiveTab('directory'); }} className="mr-1" />
           <button
             onClick={() => {
               setAdmissionError(null);
@@ -1273,7 +1306,7 @@ export default function StudentsDirectoryPage() {
             <span>Export Credentials</span>
           </button>
           <button
-            onClick={loadData}
+            onClick={() => loadData()}
             title="Refresh Directory"
             className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-2xs transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
           >
@@ -1282,6 +1315,13 @@ export default function StudentsDirectoryPage() {
           </button>
         </div>
       </div>
+
+      {isOldSession && viewSession && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          You are viewing session <b>{viewSession.label}</b>. Class and section shown are of that session. Student details can be edited here;
+          class and section can be changed only in the current session.
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1747,6 +1787,13 @@ export default function StudentsDirectoryPage() {
                           <div>
                             <div className="font-bold text-slate-900 text-xs">
                               {s.full_name || `${s.first_name || ''} ${s.last_name || ''}`}
+                              {(s as { tc_no?: string | null }).tc_no ? (
+                                <span title={`TC ${(s as { tc_no?: string | null }).tc_no}`} className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">TC Issued</span>
+                              ) : s.exit_status === 'LEFT' ? (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">Left</span>
+                              ) : s.exit_status === 'PASSED_OUT' ? (
+                                <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">Passed Out</span>
+                              ) : null}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">
                               User: {s.identifier}
@@ -1854,7 +1901,7 @@ export default function StudentsDirectoryPage() {
 
             <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 relative z-10">
               <div className="text-xs text-indigo-200">
-                Enrolling in Session: <strong className="text-white">{admissionForm.session || '2026-2027'}</strong> | Initial Password: <code className="bg-white/20 px-1.5 py-0.5 rounded text-white font-mono">Student@123</code>
+                Enrolling in Session: <strong className="text-white">{resolveSession(sessions, admitSessionId)?.label ?? 'Current session'}</strong> | Initial Password: <code className="bg-white/20 px-1.5 py-0.5 rounded text-white font-mono">Student@123</code>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1939,22 +1986,13 @@ export default function StudentsDirectoryPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
                   >
                     <option value="">-- Select Class --</option>
-                    {allClasses.map((c) => (
+                    {allClasses.filter((c) => !masterActive || masterActive.classes.has(c.id)).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Class (e.g. Class 7)</option>
                   </select>
-                  {admissionForm.current_class_id === '__custom__' && (
-                    <input
-                      type="text"
-                      placeholder="Type Class Name (e.g. Class 7)"
-                      value={admissionForm.custom_class_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_class_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
+                  <p className="mt-1 text-[10px] text-slate-400">Classes come from Masters → Class &amp; Section.</p>
                 </div>
 
                 {/* Section */}
@@ -1963,7 +2001,7 @@ export default function StudentsDirectoryPage() {
                   <select
                     value={admissionForm.current_section_id}
                     onChange={(e) => setAdmissionForm((prev) => ({ ...prev, current_section_id: e.target.value }))}
-                    disabled={!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__'}
+                    disabled={!admissionForm.current_class_id}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">-- Select Section --</option>
@@ -1972,17 +2010,7 @@ export default function StudentsDirectoryPage() {
                         {s.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Section (e.g. Section B)</option>
                   </select>
-                  {(admissionForm.current_section_id === '__custom__' || admissionForm.current_class_id === '__custom__') && (
-                    <input
-                      type="text"
-                      placeholder="Type Section (e.g. Section A)"
-                      value={admissionForm.custom_section_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_section_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
                 </div>
 
                 {/* Roll Number */}
@@ -2010,14 +2038,18 @@ export default function StudentsDirectoryPage() {
 
                 {/* Session */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Session</label>
-                  <input
-                    type="text"
-                    placeholder="2026-2027"
-                    value={admissionForm.session}
-                    onChange={(e) => setAdmissionForm((prev) => ({ ...prev, session: e.target.value }))}
+                  <label htmlFor="admit-session" className="block text-xs font-semibold text-slate-700 mb-1">Session</label>
+                  <select
+                    id="admit-session"
+                    value={admitSessionId || resolveSession(sessions, '')?.id || ''}
+                    onChange={(e) => setAdmitSessionId(sessions.find((x) => x.id === e.target.value)?.is_current ? '' : e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
-                  />
+                  >
+                    {!resolveSession(sessions, '') && <option value="">Current session</option>}
+                    {sessions.filter((x) => x.is_active).map((x) => (
+                      <option key={x.id} value={x.id}>{x.label}{x.is_current ? ' (current)' : ''}</option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Enrollment Type */}
@@ -3054,13 +3086,16 @@ export default function StudentsDirectoryPage() {
                 Bulk Upload Students via CSV / Excel
               </h2>
               <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-                Import your entire school roster in seconds. Classes &amp; Sections are automatically detected and created, student accounts are provisioned, and login credentials are generated instantly.
+                Import your entire school roster in seconds. Class and Section must be written exactly as in Masters → Class &amp; Section; if any row has a class or section that is not there, the whole file is rejected so you can fix it. Student accounts and login credentials are created instantly.
               </p>
             </div>
 
             <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 relative z-10">
               <span className="text-xs text-slate-400">
                 Supports standard headers: <code>id, adm_no, stu_name, class, sec, mobile, dob, fat_name...</code>
+              </span>
+              <span className="rounded-xl bg-white px-2 py-1">
+                <SessionSelect id="bulk-session" sessions={sessions} value={admitSessionId} onChange={setAdmitSessionId} activeOnly label="Upload into session" />
               </span>
               <button
                 type="button"
@@ -3646,6 +3681,8 @@ export default function StudentsDirectoryPage() {
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Assigned Class</label>
                   <select
+                    disabled={isOldSession}
+                    title={isOldSession ? 'Class can be changed only in the current session' : undefined}
                     value={editForm.current_class_id}
                     onChange={(e) => {
                       const newClassId = e.target.value;
@@ -3672,6 +3709,8 @@ export default function StudentsDirectoryPage() {
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Assigned Section</label>
                   <select
+                    disabled={isOldSession}
+                    title={isOldSession ? 'Section can be changed only in the current session' : undefined}
                     value={editForm.current_section_id}
                     onChange={(e) => setEditForm({ ...editForm, current_section_id: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
@@ -4102,6 +4141,7 @@ export default function StudentsDirectoryPage() {
                 {csvPreview.length === 0 ? 'Select a valid CSV file with student rows to enable Import.' : `${csvPreview.length} student(s) ready to import`}
               </span>
               <div className="flex items-center gap-2">
+              <SessionSelect id="bulk-modal-session" sessions={sessions} value={admitSessionId} onChange={setAdmitSessionId} activeOnly label="Into session" />
               <button
                 type="button"
                 onClick={() => setIsBulkModalOpen(false)}

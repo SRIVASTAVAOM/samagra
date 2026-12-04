@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { pool } from '../../config/db.config';
 import { TokenPayload } from '../../types/auth.types';
+import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { AdminRepository } from '../admin/admin.repository';
 import { ADMISSION_FIELDS, checkValue } from './admission.fields';
 
@@ -110,12 +111,23 @@ export class AdmissionService {
     throw httpError(500, 'Could not find a free admission number');
   }
 
+  /** Session chosen on the form or upload: must belong to the school and be active. Blank = current session. */
+  static async checkSession(user: TokenPayload, raw: unknown): Promise<string | null> {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id) return null;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw httpError(400, 'Invalid session');
+    const { rows } = await pool.query('SELECT label, is_active FROM academic_years WHERE id = $1 AND school_id = $2', [id, user.schoolId]);
+    if (!rows.length) throw httpError(400, 'Session not found');
+    if (!rows[0].is_active) throw httpError(400, `Session ${rows[0].label} is inactive. Make it active in Session Master first`);
+    return id;
+  }
+
   static async classes(user: TokenPayload) {
     const { rows } = await pool.query(
       `SELECT c.name AS class_name,
               COALESCE(json_agg(s.name ORDER BY s.name) FILTER (WHERE s.id IS NOT NULL), '[]') AS sections
-         FROM classes c LEFT JOIN sections s ON s.class_id = c.id
-        WHERE c.school_id = $1 GROUP BY c.id, c.name ORDER BY c.name`,
+         FROM classes c LEFT JOIN sections s ON s.class_id = c.id AND s.is_active
+        WHERE c.school_id = $1 AND c.is_active GROUP BY c.id, c.name ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name`,
       [user.schoolId]
     );
     return rows as Array<{ class_name: string; sections: string[] }>;
@@ -123,6 +135,7 @@ export class AdmissionService {
 
   /** Admission from the form. Validates the required fields, then creates the student. */
   static async admit(user: TokenPayload, raw: Record<string, unknown>, docs: UploadedDoc[]) {
+    const sessionId = await this.checkSession(user, raw.session_id);
     const { clean, errors } = cleanRecord(raw);
     for (const f of ADMISSION_FIELDS) {
       if (f.required && !clean[f.key] && !errors[f.key]) errors[f.key] = `${f.label} is required`;
@@ -137,6 +150,13 @@ export class AdmissionService {
       const first = Object.values(errors)[0];
       throw Object.assign(httpError(400, first), { fields: errors });
     }
+    const placed = matchClassSection(await loadMaster(pool, user.schoolId), clean.class_name, clean.section_name);
+    if (!placed.ok) {
+      const key = /^Section/.test(placed.error) ? 'section_name' : 'class_name';
+      throw Object.assign(httpError(400, placed.error), { fields: { [key]: placed.error } });
+    }
+    clean.class_name = placed.cls.name;
+    clean.section_name = placed.sec?.name ?? null;
     if (await this.isNumberTaken(clean.admission_number!)) {
       throw Object.assign(httpError(409, `Admission No ${clean.admission_number} already exists`), { fields: { admission_number: 'This admission number already exists' } });
     }
@@ -151,7 +171,7 @@ export class AdmissionService {
       if (e.rows[0].admitted_student_id) throw httpError(409, 'This enquiry has already been admitted');
     }
 
-    const created = await AdminRepository.createStudent(user.schoolId, toStudentPayload(clean));
+    const created = await AdminRepository.createStudent(user.schoolId, { ...toStudentPayload(clean), session_id: sessionId });
 
     for (const d of docs) {
       await pool.query(
@@ -314,7 +334,8 @@ export class AdmissionService {
    * Imports students from a filled template. Rows without Student Name or Class are skipped;
    * any other wrong value is left blank and reported, and the student is still created.
    */
-  static async importExcel(user: TokenPayload, file: Buffer) {
+  static async importExcel(user: TokenPayload, file: Buffer, rawSession?: unknown) {
+    const sessionId = await this.checkSession(user, rawSession);
     const wb = new ExcelJS.Workbook();
     try {
       await wb.xlsx.load(file as unknown as ArrayBuffer);
@@ -326,7 +347,7 @@ export class AdmissionService {
 
     // Columns are matched by header text, so the template is required.
     const colOf: Record<string, number> = {};
-    ws.getRow(1).eachCell((cell: any, colNo: number) => {
+    ws.getRow(1).eachCell((cell, colNo) => {
       const label = String(cell.value ?? '').trim().toLowerCase();
       const f = ADMISSION_FIELDS.find((x) => x.label.toLowerCase() === label);
       if (f) colOf[f.key] = colNo;
@@ -336,13 +357,10 @@ export class AdmissionService {
       throw httpError(400, `This is not the admission template. Missing columns: ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''}. Please download the template again.`);
     }
 
-    const classes = await this.classes(user);
-    const classByLower = new Map(classes.map((c) => [c.class_name.toLowerCase(), c]));
-    // "A", "a" and "Section A" all mean the same section.
-    const secKey = (v: string) => v.trim().toLowerCase().replace(/^sec(tion)?\.?\s*/, '');
+    const master = await loadMaster(pool, user.schoolId);
 
     const rows: Array<{ rowNo: number; raw: Record<string, unknown> }> = [];
-    ws.eachRow({ includeEmpty: false }, (row: any, rowNo: number) => {
+    ws.eachRow({ includeEmpty: false }, (row, rowNo) => {
       if (rowNo === 1) return;
       const raw: Record<string, unknown> = {};
       let any = false;
@@ -356,6 +374,15 @@ export class AdmissionService {
     if (!rows.length) throw httpError(400, 'The Students sheet has no rows to import');
     if (rows.length > MAX_IMPORT_ROWS) throw httpError(400, `Too many rows (${rows.length}). Up to ${MAX_IMPORT_ROWS} students per file.`);
 
+    // One wrong class or section rejects the whole file (checked before anything is saved)
+    const toCheck: { row: number; name: string; cls: unknown; sec: unknown }[] = [];
+    for (const { rowNo, raw } of rows) {
+      const { clean } = cleanRecord(raw);
+      if (clean.student_name) toCheck.push({ row: rowNo, name: clean.student_name, cls: clean.class_name, sec: clean.section_name });
+    }
+    const problems = checkRows(master, toCheck);
+    if (problems.length) throw fileRejected(problems);
+
     const created: Array<{ row: number; admission_number: string; name: string; class_name: string }> = [];
     const skipped: Array<{ row: number; name: string; reason: string }> = [];
     const warnings: Array<{ row: number; name: string; message: string }> = [];
@@ -366,19 +393,10 @@ export class AdmissionService {
       const name = clean.student_name ?? '';
       if (!clean.student_name) { skipped.push({ row: rowNo, name, reason: errors.student_name ?? 'Student Name is blank' }); continue; }
       if (!clean.class_name) { skipped.push({ row: rowNo, name, reason: errors.class_name ?? 'Class is blank' }); continue; }
-      if (classes.length) {
-        const known = classByLower.get(clean.class_name.toLowerCase());
-        if (!known) { skipped.push({ row: rowNo, name, reason: `Class '${clean.class_name}' does not exist in this school` }); continue; }
-        clean.class_name = known.class_name;
-        if (clean.section_name && known.sections.length) {
-          const sec = known.sections.find((x) => secKey(x) === secKey(clean.section_name!));
-          if (sec) clean.section_name = sec;
-          else {
-            warnings.push({ row: rowNo, name, message: `Section '${clean.section_name}' does not exist in ${known.class_name} — left blank` });
-            clean.section_name = null;
-          }
-        }
-      }
+      const placed = matchClassSection(master, clean.class_name, clean.section_name);
+      if (!placed.ok) throw fileRejected([{ row: rowNo, name, message: placed.error }]);
+      clean.class_name = placed.cls.name;
+      clean.section_name = placed.sec?.name ?? null;
       for (const [key, msg] of Object.entries(errors)) {
         warnings.push({ row: rowNo, name, message: `${msg} — left blank (value: ${String(raw[key] ?? '').slice(0, 40)})` });
       }
@@ -398,7 +416,7 @@ export class AdmissionService {
       usedNumbers.add(clean.admission_number!.toLowerCase());
 
       try {
-        const s = await AdminRepository.createStudent(user.schoolId, toStudentPayload(clean));
+        const s = await AdminRepository.createStudent(user.schoolId, { ...toStudentPayload(clean), session_id: sessionId }, { keepBlank: true });
         created.push({ row: rowNo, admission_number: s.admission_number, name, class_name: [s.class_name, s.section_name].filter(Boolean).join(' - ') });
       } catch (err) {
         skipped.push({ row: rowNo, name, reason: err instanceof Error ? err.message : 'Could not be saved' });
