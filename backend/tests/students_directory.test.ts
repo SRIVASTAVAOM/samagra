@@ -25,8 +25,14 @@ describe('Admin Student Directory & Multi-Select Integration Tests', () => {
 
     if (res.body.data.length > 0) {
       testStudentId = res.body.data[0].id;
-      testClassId = res.body.data[0].class_id;
     }
+    // a class of the Class & Section master (the list can be empty on a fresh school)
+    const master = await request(app).get('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`);
+    expect(master.status).toBe(200);
+    const cls = master.body.data.classes.find((c: { is_active: boolean; sections: { is_active: boolean }[] }) =>
+      c.is_active && c.sections.some((x) => x.is_active));
+    expect(cls).toBeDefined();
+    testClassId = cls.id;
   });
 
   it('GET /api/v1/admin/students supports multi-select class_ids', async () => {

@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1ClassTeacher } from './support/seedTeacher';
 
 describe('Academics Master & Rosters API Tests', () => {
   let studentToken: string;
@@ -10,6 +11,7 @@ describe('Academics Master & Rosters API Tests', () => {
   let sectionId: string;
 
   beforeAll(async () => {
+    await ensureTeacher1ClassTeacher(); // teacher1's homeroom + allocation, whatever ran before
     // Login Student1
     const sRes = await request(app)
       .post('/api/v1/auth/login')

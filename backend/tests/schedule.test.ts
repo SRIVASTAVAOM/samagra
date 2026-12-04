@@ -1,6 +1,7 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1ClassTeacher } from './support/seedTeacher';
 
 describe('Schedule Module Integration Tests (/api/v1/schedule)', () => {
   let teacherToken: string;
@@ -12,6 +13,7 @@ describe('Schedule Module Integration Tests (/api/v1/schedule)', () => {
   let subjectId: string;
 
   beforeAll(async () => {
+    await ensureTeacher1ClassTeacher(); // teacher1's homeroom + allocation, whatever ran before
     // Authenticate teacher
     const teacherLogin = await request(app)
       .post('/api/v1/auth/login')

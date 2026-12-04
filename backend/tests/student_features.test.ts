@@ -1,12 +1,14 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1ClassTeacher } from './support/seedTeacher';
 
 describe('Student Dashboard Features API Tests', () => {
   let studentToken: string;
   let teacherToken: string;
 
   beforeAll(async () => {
+    await ensureTeacher1ClassTeacher(); // teacher1's homeroom + allocation, whatever ran before
     const sRes = await request(app)
       .post('/api/v1/auth/login')
       .send({ identifier: 'student1', password: 'Password@123' });
