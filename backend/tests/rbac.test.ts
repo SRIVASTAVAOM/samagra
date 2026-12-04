@@ -75,3 +75,11 @@ describe('Role-Based Authorization & Scope Tests', () => {
     });
   });
 });
+
+describe('Fresh data on every open', () => {
+  it('API answers are never cached by the browser', async () => {
+    const res = await request(app).get('/api/v1/auth/me');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers.etag).toBeUndefined();
+  });
+});
