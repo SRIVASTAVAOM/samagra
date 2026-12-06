@@ -8,8 +8,31 @@ import { feePool as pool, many, one, h, ok, me, own, today, isoDate, CLASS_ORDER
 
 export const reportsRouter = Router();
 const uuid = z.string().uuid();
-const date = z.string().regex(isoDate, 'Use YYYY-MM-DD');
-const range = z.object({ from: date.default(() => today()), to: date.default(() => today()), format: z.enum(['json', 'csv']).default('json') });
+const date = z.string().regex(isoDate, 'Use YYYY-MM-DD').refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}, 'Use a valid calendar date');
+const rangeShape = z.object({
+  from: date.default(() => today()),
+  to: date.default(() => today()),
+  format: z.enum(['json', 'csv']).default('json'),
+});
+const range = rangeShape.refine((q) => q.from <= q.to, {
+  path: ['to'],
+  message: 'End date must be on or after start date',
+});
+const receiptRegisterRange = rangeShape
+  .extend({ includeCancelled: z.enum(['true', 'false']).default('false') })
+  .refine((q) => q.from <= q.to, {
+    path: ['to'],
+    message: 'End date must be on or after start date',
+  });
+const chequeRange = rangeShape
+  .extend({ status: z.enum(['PENDING', 'BOUNCED', 'CLEARED']).optional() })
+  .refine((q) => q.from <= q.to, {
+    path: ['to'],
+    message: 'End date must be on or after start date',
+  });
 const yearQ = z.object({ sessionId: uuid, classId: uuid.optional(), format: z.enum(['json', 'csv']).default('json') });
 
 function send(res: Response, rows: any[], format: string, name: string, extra?: object) {
@@ -47,7 +70,7 @@ reportsRouter.get('/reports/daily-collection', h(async (req, res) => {
 
 // 2. Receipt register — one row per receipt
 reportsRouter.get('/reports/receipt-register', h(async (req, res) => {
-  const u = me(req); const q = range.extend({ includeCancelled: z.enum(['true', 'false']).default('false') }).parse(req.query);
+  const u = me(req); const q = receiptRegisterRange.parse(req.query);
   const rows = await many(pool, `
     SELECT r.receipt_code, r.receipt_date, st.adm_no, st.name AS student_name, c.name AS class, s.name AS section,
            r.total_amount, r.fine_amount, r.status, r.channel,
@@ -155,7 +178,7 @@ reportsRouter.get('/reports/concessions', h(async (req, res) => {
 // 9. Cheques — pending / returned / cleared
 reportsRouter.get('/reports/cheques', h(async (req, res) => {
   const u = me(req);
-  const q = range.extend({ status: z.enum(['PENDING', 'BOUNCED', 'CLEARED']).optional() }).parse(req.query);
+  const q = chequeRange.parse(req.query);
   const rows = await many(pool, `
     SELECT p.id AS payment_id, p.mode, p.instrument_no, p.instrument_date, b.name AS bank, p.amount, p.status,
            p.cleared_date, p.bounce_date, p.bounce_reason, r.receipt_code, r.receipt_date, st.adm_no, st.name AS student_name
@@ -222,7 +245,7 @@ reportsRouter.get('/reports/health', h(async (req, res) => {
     studentsNotEnrolled: await many(pool, `
       SELECT st.adm_no, st.name FROM v_fee_students st
        WHERE st.school_id = $1 AND st.is_active AND st.current_class_id IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id)
+         AND NOT EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.student_id = st.id AND e.session_id = $2)
          AND $2::uuid IS NOT NULL`, p),
   });
 }));

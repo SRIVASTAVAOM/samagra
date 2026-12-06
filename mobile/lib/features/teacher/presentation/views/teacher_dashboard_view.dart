@@ -245,7 +245,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         ? '${widget.allocations!.homeroom!.className} ${widget.allocations!.homeroom!.sectionName}'
         : null;
 
-    return Container(
+    final headerCard = Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: AppColors.headerGradient,
@@ -369,6 +369,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           ),
         ],
       ),
+    );
+    return InkWell(
+      onTap: () => widget.onNavigateToTab?.call(4),
+      borderRadius: BorderRadius.circular(16),
+      child: headerCard,
     );
   }
 
@@ -715,6 +720,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   // --- 3. NOTICES / CIRCULARS PREVIEW BOX ---
   Future<void> _openPostClassNoticeModal(BuildContext context) async {
     final client = context.read<DioClient>();
+    final noticesRepository = context.read<StudentFeaturesRepository>();
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
     String priority = 'NORMAL';
@@ -871,15 +877,32 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                     'priority': priority,
                                   },
                                 );
+                                String? refreshError;
+                                try {
+                                  final notices = await noticesRepository
+                                      .getTeacherNotices();
+                                  if (mounted) {
+                                    setState(() => _cachedNotices = notices);
+                                  }
+                                } catch (error) {
+                                  refreshError = error.toString();
+                                }
+                                if (!context.mounted) return;
                                 if (sheetCtx.mounted) {
                                   Navigator.of(sheetCtx).pop();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Class notice published!')),
-                                  );
                                 }
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      refreshError == null
+                                          ? 'Class notice published!'
+                                          : 'Class notice published, but dashboard refresh failed: $refreshError',
+                                    ),
+                                  ),
+                                );
                               } catch (e) {
                                 setModalState(() => submitting = false);
-                                if (sheetCtx.mounted) {
+                                if (context.mounted && sheetCtx.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(content: Text('Failed: $e')),
                                   );

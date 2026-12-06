@@ -26,6 +26,10 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
     context.read<AttendanceBloc>().add(const LoadStaffOwnAttendanceEvent());
   }
 
+  void _reloadAttendance() {
+    context.read<AttendanceBloc>().add(const LoadStaffOwnAttendanceEvent());
+  }
+
   String _formatMonthYear(String yearMonth) {
     final parts = yearMonth.split('-');
     if (parts.length < 2) return yearMonth;
@@ -181,13 +185,24 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
           final allRecords = state.records;
 
           if (allRecords.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
-                padding: EdgeInsets.all(32.0),
-                child: Text(
-                  'No personal attendance records logged yet.',
-                  style: TextStyle(
-                      fontSize: 13, color: AppColors.secondaryText),
+                padding: const EdgeInsets.all(32.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'No personal attendance records logged yet.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 13, color: AppColors.secondaryText),
+                    ),
+                    TextButton.icon(
+                      onPressed: _reloadAttendance,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Refresh'),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -231,6 +246,12 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                       fontSize: 12,
                       color: AppColors.secondaryText,
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh attendance',
+                    onPressed: _reloadAttendance,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ],
               ),

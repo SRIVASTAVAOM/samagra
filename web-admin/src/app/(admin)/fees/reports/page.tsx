@@ -9,6 +9,23 @@ import { Btn, DataTable, Empty, Field, Input, Notice, PageHeader, Panel, Select,
 
 type Kind = 'range' | 'year';
 interface ReportDef { key: string; label: string; kind: Kind; about: string; money: string[]; labels?: Record<string, string>; byClass?: boolean; asOf?: boolean }
+const HEALTH_CHECKS = [
+  ['studentsNotEnrolled', 'Active students not in this session'],
+  ['studentsWithoutDues', 'Students with a fee record but no fees'],
+  ['overpaidDues', 'Fees paid more than the amount due'],
+  ['receiptTotalMismatch', 'Receipts whose total does not match items or payments'],
+  ['receiptNumberGaps', 'Missing receipt numbers'],
+  ['overRefunded', 'Refunds more than the amount paid'],
+] as const;
+type HealthCheckKey = (typeof HEALTH_CHECKS)[number][0];
+type HealthCheckData = Record<HealthCheckKey, Record<string, unknown>[]>;
+
+function isHealthCheckData(value: unknown): value is HealthCheckData {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return HEALTH_CHECKS.every(([key]) => Array.isArray(record[key]) &&
+    record[key].every((row) => row !== null && typeof row === 'object'));
+}
 
 const REPORTS: ReportDef[] = [
   { key: 'daily-collection', label: 'Daily collection', kind: 'range', about: 'Collection per day, split by payment mode.', money: ['cash', 'cheque_dd', 'upi_card_neft', 'online', 'total'],
@@ -38,23 +55,49 @@ export default function FeeReportsPage() {
   const [asOf, setAsOf] = useState(todayISO());
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const rep = REPORTS.find((r) => r.key === key)!;
+  const rep = REPORTS.find((r) => r.key === key);
+  const rangeError = rep?.kind === 'range'
+    ? !from || !to
+      ? 'Choose both a start and end date.'
+      : from > to
+        ? 'The end date must be on or after the start date.'
+        : null
+    : null;
 
   const query = () => {
+    if (!rep) return null;
     const q = new URLSearchParams();
-    if (rep.kind === 'range') { q.set('from', from); q.set('to', to); if (key === 'receipt-register') q.set('includeCancelled', 'true'); }
+    if (rep.kind === 'range') {
+      if (rangeError) return null;
+      q.set('from', from);
+      q.set('to', to);
+      if (key === 'receipt-register') q.set('includeCancelled', 'true');
+    }
     else { if (!yearId) return null; q.set('sessionId', yearId); if (rep.byClass && classId) q.set('classId', classId); if (rep.asOf) q.set('asOfDate', asOf); }
     return `/reports/${key}?${q}`;
   };
 
   useEffect(() => {
+    setClassId('');
+  }, [yearId]);
+
+  useEffect(() => {
+    let active = true;
     const path = query();
-    if (!path) return;
+    setData(null);
+    if (!path) {
+      setLoading(false);
+      return () => { active = false; };
+    }
     setLoading(true);
-    feeApi('GET', path).then(setData).catch((e) => { setData(null); toast(e.message, true); }).finally(() => setLoading(false));
+    feeApi('GET', path)
+      .then((result) => { if (active) setData(result); })
+      .catch((e) => { if (active) { setData(null); toast(e.message, true); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [key, from, to, classId, asOf, yearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rows: any[] = Array.isArray(data) ? data : data?.rows ?? [];
+  const rows: any[] = Array.isArray(data) ? data : Array.isArray(data?.rows) ? data.rows : [];
   const hide = key === 'defaulters' ? ['enrollment_id'] : [];
 
   return (
@@ -72,9 +115,9 @@ export default function FeeReportsPage() {
           <button type="button" onClick={() => { setKey('health'); }} className={cx('block w-full text-left rounded px-3 py-1.5 text-sm', key === 'health' ? 'bg-indigo-50 text-indigo-800 font-medium' : 'text-slate-700 hover:bg-slate-50')}>Data checks</button>
         </nav>
 
-        {key === 'health' ? <HealthCheck /> : (
+        {key === 'health' ? <HealthCheck /> : rep ? (
           <Panel title={rep.label} actions={
-            <Btn size="sm" onClick={() => { const p = query(); if (p) downloadCsv(p, `${key}-${todayISO()}`).catch((e) => toast(e.message, true)); }}>
+            <Btn size="sm" disabled={loading || !query()} onClick={() => { const p = query(); if (p) downloadCsv(p, `${key}-${todayISO()}`).catch((e) => toast(e.message, true)); }}>
               <span className="inline-flex items-center gap-1.5"><Download size={14} aria-hidden="true" />Download CSV</span>
             </Btn>
           } bodyClass="p-0">
@@ -102,6 +145,7 @@ export default function FeeReportsPage() {
                 </>
               )}
             </div>
+            {rangeError && <p role="alert" className="px-4 py-2 text-sm text-rose-700">{rangeError}</p>}
             {key === 'daily-collection' && data?.grandTotal && (
               <p className="px-4 pt-3 text-sm text-slate-700">
                 Total <b>{inr(data.grandTotal.total, 2)}</b> from {data.grandTotal.receipts} receipts
@@ -109,9 +153,15 @@ export default function FeeReportsPage() {
               </p>
             )}
             {key === 'defaulters' && rows.length > 0 && <Reminders classId={classId} asOf={asOf} count={rows.length} />}
-            <div className="p-2">{loading && !data ? <Empty>Loading…</Empty> : <DataTable rows={rows} money={rep.money} labels={rep.labels} hide={hide} />}</div>
+            <div className="p-2">
+              {!yearId && rep.kind === 'year'
+                ? <Empty>Select an academic year to run this report.</Empty>
+                : loading && !data
+                  ? <Empty>Loading…</Empty>
+                  : <DataTable rows={rows} money={rep.money} labels={rep.labels} hide={hide} />}
+            </div>
           </Panel>
-        )}
+        ) : null}
       </div>
     </>
   );
@@ -141,22 +191,30 @@ function Reminders({ classId, asOf, count }: { classId: string; asOf: string; co
 
 function HealthCheck() {
   const { yearId } = useFees();
-  const [h, setH] = useState<any>(null);
+  const [h, setH] = useState<HealthCheckData | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { if (yearId) feeApi('GET', `/reports/health?sessionId=${yearId}`).then(setH).catch((e) => setErr(e.message)); }, [yearId]);
-  const checks: [string, string][] = [
-    ['studentsNotEnrolled', 'Active students not in any session'],
-    ['studentsWithoutDues', 'Students with a fee record but no fees'],
-    ['overpaidDues', 'Fees paid more than the amount due'],
-    ['receiptTotalMismatch', 'Receipts whose total does not match items or payments'],
-    ['receiptNumberGaps', 'Missing receipt numbers'],
-    ['overRefunded', 'Refunds more than the amount paid'],
-  ];
+  useEffect(() => {
+    let active = true;
+    setH(null);
+    setErr(null);
+    if (!yearId) return () => { active = false; };
+
+    feeApi<unknown>('GET', `/reports/health?sessionId=${yearId}`)
+      .then((result) => {
+        if (!active) return;
+        if (!isHealthCheckData(result)) {
+          throw new Error('The data-check response is incomplete. Please retry.');
+        }
+        setH(result);
+      })
+      .catch((e) => { if (active) setErr(e instanceof Error ? e.message : String(e)); });
+    return () => { active = false; };
+  }, [yearId]);
   return (
     <Panel title="Data checks">
-      {err ? <Notice kind="error">{err}</Notice> : !h ? <Empty>Checking…</Empty> : (
+      {err ? <Notice kind="error">{err}</Notice> : !yearId ? <Empty>Select an academic year to run data checks.</Empty> : !h ? <Empty>Checking…</Empty> : (
         <div className="space-y-3">
-          {checks.map(([k, label]) => (
+          {HEALTH_CHECKS.map(([k, label]) => (
             <div key={k} className="border border-slate-200 rounded-md">
               <div className="flex justify-between px-3 py-2 text-sm">
                 <span>{label}</span>
