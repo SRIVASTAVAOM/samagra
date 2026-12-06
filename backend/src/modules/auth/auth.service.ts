@@ -10,6 +10,7 @@ export interface LoginResult {
     id: string;
     schoolId: string | null;
     identifier: string;
+    displayName: string | null;
     email: string | null;
     phone: string | null;
     firstName: string | null;
@@ -25,6 +26,14 @@ export interface LoginResult {
 }
 
 export class AuthService {
+  static async getSchoolBranding(code: string): Promise<{
+    name: string;
+    code: string;
+    logoUrl: string | null;
+  } | null> {
+    return AuthRepository.findSchoolBrandingByCode(code);
+  }
+
   static async login(identifier: string, rawPassword: string): Promise<LoginResult> {
     const user = await AuthRepository.findByIdentifier(identifier.trim());
 
@@ -108,6 +117,7 @@ export class AuthService {
         id: user.id,
         schoolId: user.school_id,
         identifier: user.identifier,
+        displayName: user.display_name || null,
         email: user.email,
         phone: user.phone,
         firstName: user.first_name,
@@ -162,6 +172,7 @@ export class AuthService {
       id: user.id,
       schoolId: user.school_id,
       identifier: user.identifier,
+      displayName: user.display_name || null,
       email: user.email,
       phone: user.phone,
       firstName: user.first_name,

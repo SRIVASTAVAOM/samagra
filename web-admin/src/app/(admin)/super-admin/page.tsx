@@ -26,6 +26,8 @@ import {
 import { api, getCurrentUser } from '@/lib/api';
 import { SuperAdminMetrics, SchoolRecord, OnboardSchoolPayload } from '@/lib/types';
 
+type OnboardSchoolFormData = OnboardSchoolPayload & { campusImageUrl: string };
+
 export default function SuperAdminPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [metrics, setMetrics] = useState<SuperAdminMetrics | null>(null);
@@ -136,7 +138,7 @@ export default function SuperAdminPage() {
   // Onboard Form State
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formData, setFormData] = useState<OnboardSchoolPayload>({
+  const [formData, setFormData] = useState<OnboardSchoolFormData>({
     name: '',
     code: '',
     plan: 'PRO',
@@ -146,6 +148,8 @@ export default function SuperAdminPage() {
     adminPhone: '',
     adminPassword: 'Password@123',
     address: '',
+    logoUrl: '',
+    campusImageUrl: '',
   });
 
   // Copy helper
@@ -203,10 +207,33 @@ export default function SuperAdminPage() {
     setSubmitting(true);
 
     try {
+      const schoolCode = formData.code.trim().toUpperCase();
+      const logoUrl = formData.logoUrl?.trim() || '';
+      const campusImageUrl = formData.campusImageUrl?.trim() || '';
       const res = await api.superAdmin.onboardSchool({
-        ...formData,
-        code: formData.code.trim().toUpperCase(),
+        name: formData.name,
+        code: schoolCode,
+        plan: formData.plan,
         maxStudents: Number(formData.maxStudents) || 1000,
+        adminName: formData.adminName,
+        adminEmail: formData.adminEmail,
+        adminPhone: formData.adminPhone,
+        adminPassword: formData.adminPassword,
+        address: formData.address,
+        logoUrl,
+        branding_config: {
+          name: formData.name.trim(),
+          code: schoolCode,
+          platformBrand: 'SAMAGRA',
+          affiliation: 'Affiliated to CBSE, New Delhi',
+          logoUrl,
+          campusImageUrl,
+          tagline: 'The Complete School Platform',
+          address: formData.address?.trim() || '',
+          phone: formData.adminPhone?.trim() || '',
+          email: formData.adminEmail.trim(),
+          officeHours: '',
+        },
       });
 
       setOnboardModalOpen(false);
@@ -228,6 +255,8 @@ export default function SuperAdminPage() {
         adminPhone: '',
         adminPassword: 'Password@123',
         address: '',
+        logoUrl: '',
+        campusImageUrl: '',
       });
 
       await loadData();
@@ -806,6 +835,33 @@ export default function SuperAdminPage() {
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    School Logo URL
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/school-logo.png"
+                    value={formData.logoUrl}
+                    onChange={(e) => setFormData({ ...formData, logoUrl: e.target.value })}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    School / Campus Image URL
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/campus.jpg"
+                    value={formData.campusImageUrl}
+                    onChange={(e) => setFormData({ ...formData, campusImageUrl: e.target.value })}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">

@@ -136,14 +136,15 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'School Profile', href: '/settings', icon: Building2 },
       { name: 'Users & Roles', href: '/settings/users', icon: ShieldCheck },
-      { name: 'Change Password', icon: Lock },
+      { name: 'My Profile & Password', href: '/profile', icon: Lock },
     ],
   },
 ];
 
-/** Teachers on the web panel open only Marks Entry. */
+/** Teachers on the web panel can open Marks Entry and their own profile. */
 export const teacherNav: NavGroup[] = [
   { title: 'Marks Entry', icon: PenLine, items: [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine }] },
+  { title: 'Account', icon: UserCog, items: [{ name: 'My Profile', href: '/profile', icon: UserCog }] },
 ];
 export const TEACHER_HOME = '/academics/marks-entry';
 
@@ -158,6 +159,11 @@ export const superAdminNav: NavGroup[] = [
       { name: 'Schools', href: '/super-admin', icon: Building2 },
       { name: 'Document Templates', href: '/super-admin/document-templates', icon: FileCog },
     ],
+  },
+  {
+    title: 'Account',
+    icon: UserCog,
+    items: [{ name: 'My Profile', href: '/profile', icon: UserCog }],
   },
 ];
 

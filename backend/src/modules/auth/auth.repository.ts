@@ -11,6 +11,7 @@ export interface UserAuthRecord {
   school_address?: string | null;
   menu_config?: any;
   branding_config?: any;
+  display_name?: string | null;
   school_status?: string | null;
   identifier: string;
   email: string | null;
@@ -29,6 +30,28 @@ export interface UserAuthRecord {
 }
 
 export class AuthRepository {
+  static async findSchoolBrandingByCode(code: string): Promise<{
+    name: string;
+    code: string;
+    logoUrl: string | null;
+  } | null> {
+    const result = await pool.query(
+      `SELECT name, code, NULLIF(TRIM(branding_config->>'logoUrl'), '') AS logo_url
+       FROM schools
+       WHERE UPPER(code) = UPPER($1)
+       LIMIT 1`,
+      [code.trim()]
+    );
+
+    if (result.rows.length === 0) return null;
+
+    return {
+      name: result.rows[0].name,
+      code: result.rows[0].code,
+      logoUrl: result.rows[0].logo_url,
+    };
+  }
+
   /**
    * Finds a user by flexible identifier:
    * - Username/identifier (case-insensitive, trims '@')
@@ -66,6 +89,7 @@ export class AuthRepository {
         s.menu_config,
         s.branding_config,
         u.identifier,
+        u.display_name,
         u.email,
         u.phone,
         u.password_hash,
@@ -123,6 +147,7 @@ export class AuthRepository {
       menu_config: r.menu_config,
       branding_config: r.branding_config,
       identifier: r.identifier,
+      display_name: r.display_name,
       email: r.email,
       phone: r.phone,
       password_hash: r.password_hash,
@@ -164,6 +189,7 @@ export class AuthRepository {
         s.menu_config,
         s.branding_config,
         u.identifier,
+        u.display_name,
         u.email,
         u.phone,
         u.password_hash,
@@ -212,6 +238,7 @@ export class AuthRepository {
       menu_config: r.menu_config,
       branding_config: r.branding_config,
       identifier: r.identifier,
+      display_name: r.display_name,
       email: r.email,
       phone: r.phone,
       password_hash: r.password_hash,

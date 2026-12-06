@@ -73,7 +73,7 @@ const EXTRA: [string, string[]][] = [
 
 /** The page at `pathname` can be opened. The owner is the longest menu path that matches. */
 export function canOpenPath(pathname: string, groups: NavGroup[], a: MenuAccess = getMenuAccess()): boolean {
-  if (a.fullAccess || pathname === '/dashboard') return true;
+  if (a.fullAccess || pathname === '/dashboard' || pathname === '/profile') return true;
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
   for (const [base, keys] of EXTRA) if (under(base)) return keys.some((k) => a.menuAccess.includes(k));
   let owner: string | null = null;

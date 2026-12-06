@@ -68,6 +68,8 @@ const SKY = {
   page: '#F5F7FF',
 };
 
+const DEFAULT_BRANDING_LOGOS = new Set(['/samagra-mark.png', '/logo-icon.png']);
+
 const MONTH_OPTIONS = [
   ['CURRENT', 'Current month'],
   ['APR', 'April'], ['MAY', 'May'], ['JUN', 'June'], ['JUL', 'July'],
@@ -279,6 +281,14 @@ function Ring({ slices, center, label }: { slices: { value: number; color: strin
 export default function DashboardPage() {
   const router = useRouter();
   const { branding } = useTenant();
+  const [failedHeroImageUrl, setFailedHeroImageUrl] = useState('');
+  const configuredLogoUrl = branding.logoUrl?.trim() || '';
+  const heroImageUrl = [
+    branding.campusImageUrl?.trim(),
+    branding.heroImageUrl?.trim(),
+    configuredLogoUrl && !DEFAULT_BRANDING_LOGOS.has(configuredLogoUrl) ? configuredLogoUrl : '',
+  ].find((url): url is string => Boolean(url)) || '';
+  const showHeroImage = Boolean(heroImageUrl) && failedHeroImageUrl !== heroImageUrl;
 
   // Primary data state
   const [data, setData] = useState<DashboardSummaryResponse | null>(null);
@@ -653,20 +663,32 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="relative overflow-hidden rounded-[20px] min-h-[260px] shadow-[0_4px_24px_rgba(75,73,172,0.10)]">
           <SchoolScene />
-          <div className="absolute top-5 right-5 text-right text-white drop-shadow-sm">
+          {showHeroImage && (
+            <>
+              <img
+                src={heroImageUrl}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 z-0 h-full w-full object-cover"
+                onError={() => setFailedHeroImageUrl(heroImageUrl)}
+              />
+              <div className="absolute inset-0 z-10 bg-gradient-to-br from-slate-950/45 via-slate-900/20 to-slate-950/55" />
+            </>
+          )}
+          <div className="absolute top-5 right-5 z-20 text-right text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
             <p className="text-3xl font-bold leading-none flex items-center justify-end gap-2">
               <School className="w-6 h-6" />
               {sessionFor(viewDate)}
             </p>
             <p className="text-sm font-medium mt-1">Academic session</p>
           </div>
-          <div className="absolute left-5 bottom-5 right-5 flex flex-wrap gap-2">
+          <div className="absolute left-5 bottom-5 right-5 z-20 flex flex-wrap gap-2">
             {[
               ['Students', attendance.total],
               ['Staff', staff.total],
               ['Sections', attendance.totalSections],
             ].map(([l, v]) => (
-              <span key={l as string} className="px-3 py-1.5 rounded-xl bg-white/90 backdrop-blur text-xs font-semibold text-[#4B49AC] shadow-sm">
+              <span key={l as string} className="px-3 py-1.5 rounded-xl bg-white/95 backdrop-blur text-xs font-semibold text-[#3d3b91] shadow-md ring-1 ring-white/60">
                 {l}: <span className="tabular-nums">{dash(Number(v).toLocaleString('en-IN'))}</span>
               </span>
             ))}

@@ -19,6 +19,14 @@ export async function runSeeds(): Promise<void> {
       );
       roleMap[res.rows[0].name] = res.rows[0].id;
     }
+    await client.query(
+      `UPDATE users SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+       WHERE LOWER(identifier) = 'superadmin'`
+    );
+    await client.query(
+      `DELETE FROM user_roles
+       WHERE user_id IN (SELECT id FROM users WHERE LOWER(identifier) = 'superadmin')`
+    );
 
     // 2. School
     const schoolRes = await client.query(
@@ -76,21 +84,6 @@ export async function runSeeds(): Promise<void> {
     // 7. Users Password Hash (Salt 12)
     const rawPassword = 'Password@123';
     const passwordHash = await bcrypt.hash(rawPassword, 12);
-
-    // 7a. Ensure Super Admin exists
-    const superAdminRes = await client.query(
-      `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-       VALUES ($1, 'superadmin', 'superadmin@saas.com', '+91 9999999999', $2, true)
-       ON CONFLICT (identifier) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_active = TRUE
-       RETURNING id;`,
-      [schoolId, passwordHash]
-    );
-    await client.query(
-      `INSERT INTO user_roles (user_id, role_id)
-       VALUES ($1, $2)
-       ON CONFLICT (user_id, role_id) DO NOTHING;`,
-      [superAdminRes.rows[0].id, roleMap['SUPER_ADMIN']]
-    );
 
     const testUsers = [
       { identifier: 'admin', email: 'admin@apex.edu', phone: '9876543200', role: 'ADMIN', type: 'staff' },

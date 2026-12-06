@@ -13,6 +13,8 @@ const onboardSchoolSchema = z.object({
   adminPhone: z.string().optional(),
   adminPassword: z.string().min(6, 'Password must be at least 6 characters').optional(),
   address: z.string().optional(),
+  logoUrl: z.string().max(2048).optional(),
+  branding_config: z.record(z.unknown()).optional(),
 });
 
 const updateStatusSchema = z.object({

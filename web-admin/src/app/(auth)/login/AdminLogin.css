@@ -186,6 +186,15 @@
   background-image: radial-gradient(circle at 50% 40%, var(--c-blue-soft) 0%, #fff 70%);
 }
 
+.aln-avatar-logo {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 50%;
+  object-fit: contain;
+}
+
 .aln-role {
   margin: 14px 0 2px;
   font-size: 19px;

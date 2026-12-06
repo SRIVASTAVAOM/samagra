@@ -60,8 +60,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
     const isSuperAdmin = user.roles?.includes('SUPER_ADMIN');
 
-    // Super-Admin route lock: Super-Admin must stay within Platform HQ (/super-admin)
-    if (isSuperAdmin && pathname !== '/super-admin' && !pathname.startsWith('/super-admin/')) {
+    // Super-Admin may access Platform HQ routes and their own profile.
+    if (isSuperAdmin && pathname !== '/profile' && pathname !== '/super-admin' && !pathname.startsWith('/super-admin/')) {
       router.replace('/super-admin');
       return;
     }
@@ -72,9 +72,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Teachers on the web panel use only Marks Entry
+    // Teachers on the web panel use Marks Entry and their own profile.
     if (isTeacherOnly(user.roles)) {
-      if (pathname !== TEACHER_HOME) router.replace(TEACHER_HOME);
+      if (pathname !== TEACHER_HOME && pathname !== '/profile') router.replace(TEACHER_HOME);
       let live = true;
       Promise.resolve().then(() => { if (live) setAuthorized(true); });
       return () => { live = false; };
@@ -88,7 +88,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   // A page outside the user's menus shows a notice instead of the page (the server refuses its data too)
   const teacher = isTeacherOnly(getCurrentUser()?.roles);
-  const blocked = authorized && (teacher ? pathname !== TEACHER_HOME : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
+  const blocked = authorized && (teacher
+    ? pathname !== TEACHER_HOME && pathname !== '/profile'
+    : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
   // A teacher on another page is being sent to Marks Entry: show nothing meanwhile
   const page = blocked ? (teacher ? null : <NoAccess />) : children;
 

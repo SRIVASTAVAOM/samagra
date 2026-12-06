@@ -14,7 +14,30 @@ const loginSchema = z
     path: ['identifier'],
   });
 
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+});
+
 export class AuthController {
+  static async schoolBranding(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validation = z.object({ code: z.string().trim().min(1).max(64) }).safeParse(req.query);
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: 'A valid school code is required.',
+        });
+        return;
+      }
+
+      const branding = await AuthService.getSchoolBranding(validation.data.code);
+      res.status(200).json({ success: true, data: branding });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validation = loginSchema.safeParse(req.body);
@@ -171,12 +194,16 @@ export class AuthController {
         return;
       }
 
-      const { currentPassword, newPassword } = req.body;
-      if (!currentPassword || !newPassword) {
-        res.status(400).json({ success: false, error: 'Current password and new password are required' });
+      const validation = changePasswordSchema.safeParse(req.body);
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: validation.error.errors[0]?.message || 'Invalid password change request',
+        });
         return;
       }
 
+      const { currentPassword, newPassword } = validation.data;
       const result = await AuthService.changePassword(req.user.userId, currentPassword, newPassword);
       res.status(200).json({
         success: true,
