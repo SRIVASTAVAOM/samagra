@@ -596,6 +596,16 @@ export class AcademicsRepository {
           AND sa.class_id IS NOT NULL
           AND sa.section_id IS NOT NULL
           AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid))
+        UNION
+        SELECT ts.class_id, ts.section_id
+        FROM timetable_slots ts
+        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id
+        JOIN classes c ON ts.class_id = c.id
+        WHERE ts.staff_id = $1
+          AND ts.class_id IS NOT NULL
+          AND ts.section_id IS NOT NULL
+          AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND ts.school_id = $2::uuid))
       )
       SELECT DISTINCT ON (stp.id)
         stp.id,
