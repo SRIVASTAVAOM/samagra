@@ -1900,13 +1900,6 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
         onTap: (c) => _navigateToAttendance(c),
       ),
       _StudentMenuItem(
-        key: 'syllabus',
-        defaultLabel: 'Syllabus',
-        category: 'Academics',
-        icon: Icons.format_list_bulleted_outlined,
-        onTap: (c) => _navigateToSyllabus(c),
-      ),
-      _StudentMenuItem(
         key: 'classmates',
         defaultLabel: 'Classmates',
         category: 'Academics',

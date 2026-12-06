@@ -1089,13 +1089,6 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 2),
       ),
       _TeacherMenuItem(
-        key: 'syllabus',
-        defaultLabel: 'Syllabus',
-        category: 'Academics & Teaching',
-        icon: Icons.format_list_bulleted_outlined,
-        onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 3),
-      ),
-      _TeacherMenuItem(
         key: 'substitutions',
         defaultLabel: 'Substitutions',
         category: 'Attendance & Schedule',
