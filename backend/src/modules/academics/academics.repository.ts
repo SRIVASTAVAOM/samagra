@@ -475,52 +475,94 @@ export class AcademicsRepository {
   }
 
   static async getTeacherAllocations(staffProfileId: string, schoolId?: string) {
-    let query = `
-      SELECT 
-        tsa.id,
-        c.id AS class_id,
-        c.name AS class_name,
-        s.id AS section_id,
-        s.name AS section_name,
-        sub.id AS subject_id,
-        sub.name AS subject_name,
-        sub.code AS subject_code,
-        COALESCE(
-          (
-            SELECT COUNT(*)::int
-            FROM student_profiles stp
-            JOIN users u_stu ON stp.user_id = u_stu.id
-            WHERE stp.current_class_id = c.id
-              AND stp.current_section_id = s.id
-              AND stp.is_active = TRUE
-              AND u_stu.school_id = c.school_id
-          ),
-          0
-        ) AS student_count
-      FROM teacher_subject_allocations tsa
-      JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
-      JOIN users u ON sp.user_id = u.id
-      JOIN classes c ON tsa.class_id = c.id
-      JOIN sections s ON tsa.section_id = s.id AND s.class_id = c.id
-      JOIN subjects sub ON tsa.subject_id = sub.id
-      LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
-      WHERE tsa.staff_id = $1
-        AND COALESCE(sub.is_active, TRUE) = TRUE
-        AND (
-          ay.id IS NULL
-          OR ay.is_current = TRUE
-          OR NOT EXISTS (
-            SELECT 1 FROM academic_years ay2
-            WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-          )
-        )
-    `;
     const params: any[] = [staffProfileId];
+    let schoolFilterTsa = '';
+    let schoolFilterTs = '';
     if (schoolId) {
-      query += ` AND u.school_id = $2 AND c.school_id = $2 AND sub.school_id = $2`;
       params.push(schoolId);
+      schoolFilterTsa = ` AND u.school_id = $2 AND c.school_id = $2 AND sub.school_id = $2`;
+      schoolFilterTs = ` AND u.school_id = $2 AND c.school_id = $2 AND sub.school_id = $2 AND ts.school_id = $2`;
     }
-    query += ` ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sub.name ASC;`;
+
+    const query = `
+      SELECT DISTINCT ON (class_id, section_id, subject_id) *
+      FROM (
+        SELECT 
+          tsa.id::text AS id,
+          c.id AS class_id,
+          c.name AS class_name,
+          c.sort_order,
+          s.id AS section_id,
+          s.name AS section_name,
+          sub.id AS subject_id,
+          sub.name AS subject_name,
+          sub.code AS subject_code,
+          COALESCE(
+            (
+              SELECT COUNT(*)::int
+              FROM student_profiles stp
+              JOIN users u_stu ON stp.user_id = u_stu.id
+              WHERE stp.current_class_id = c.id
+                AND stp.current_section_id = s.id
+                AND stp.is_active = TRUE
+                AND u_stu.school_id = c.school_id
+            ),
+            0
+          ) AS student_count
+        FROM teacher_subject_allocations tsa
+        JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u ON sp.user_id = u.id
+        JOIN classes c ON tsa.class_id = c.id
+        JOIN sections s ON tsa.section_id = s.id AND s.class_id = c.id
+        JOIN subjects sub ON tsa.subject_id = sub.id
+        LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
+        WHERE tsa.staff_id = $1
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          ${schoolFilterTsa}
+          AND (
+            ay.id IS NULL
+            OR ay.is_current = TRUE
+            OR NOT EXISTS (
+              SELECT 1 FROM academic_years ay2
+              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
+            )
+          )
+        UNION ALL
+        SELECT
+          ts.id::text AS id,
+          c.id AS class_id,
+          c.name AS class_name,
+          c.sort_order,
+          s.id AS section_id,
+          s.name AS section_name,
+          sub.id AS subject_id,
+          sub.name AS subject_name,
+          sub.code AS subject_code,
+          COALESCE(
+            (
+              SELECT COUNT(*)::int
+              FROM student_profiles stp
+              JOIN users u_stu ON stp.user_id = u_stu.id
+              WHERE stp.current_class_id = c.id
+                AND stp.current_section_id = s.id
+                AND stp.is_active = TRUE
+                AND u_stu.school_id = c.school_id
+            ),
+            0
+          ) AS student_count
+        FROM timetable_slots ts
+        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u ON sp.user_id = u.id
+        JOIN classes c ON ts.class_id = c.id
+        JOIN sections s ON ts.section_id = s.id AND s.class_id = c.id
+        JOIN subjects sub ON ts.subject_id = sub.id
+        WHERE ts.staff_id = $1
+          AND ts.subject_id IS NOT NULL
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          ${schoolFilterTs}
+      ) combined
+      ORDER BY class_id, section_id, subject_id, sort_order NULLS LAST, NULLIF(regexp_replace(class_name, '\\D', '', 'g'), '')::int NULLS FIRST, class_name ASC, section_name ASC, subject_name ASC;
+    `;
     const { rows } = await pool.query(query, params);
     return rows;
   }
