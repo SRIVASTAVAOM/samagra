@@ -426,7 +426,35 @@ export class AcademicsRepository {
               WHERE cs.class_id = stp.current_class_id AND cs.subject_id = sub.id
             )
           )
-        ORDER BY sub.name ASC
+        UNION
+        SELECT DISTINCT ON (sub.id, sp.id)
+          sp.id AS teacher_id,
+          CONCAT(sp.first_name, ' ', sp.last_name) AS teacher_name,
+          sp.employee_code,
+          sp.designation,
+          sp.qualification,
+          sub.name AS subject_name,
+          sub.code AS subject_code,
+          COALESCE(NULLIF(TRIM(sp.phone), ''), sp.emergency_phone) AS emergency_phone,
+          sp.photo_url,
+          sp.photo_url AS avatar_url,
+          FALSE AS is_class_teacher
+        FROM student_profiles stp
+        JOIN users u_stu ON stp.user_id = u_stu.id
+        JOIN classes c ON stp.current_class_id = c.id AND c.school_id = u_stu.school_id
+        JOIN timetable_slots ts
+          ON stp.current_class_id = ts.class_id
+         AND stp.current_section_id = ts.section_id
+         AND ts.school_id = u_stu.school_id
+        JOIN subjects sub ON ts.subject_id = sub.id AND sub.school_id = u_stu.school_id
+        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
+        WHERE stp.id = $1
+          AND stp.is_active = TRUE
+          AND ($2::uuid IS NULL OR u_stu.school_id = $2::uuid)
+          AND ts.subject_id IS NOT NULL
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+        ORDER BY subject_name ASC
       );
     `;
     const { rows } = await pool.query(query, [studentProfileId, schoolId || null]);
