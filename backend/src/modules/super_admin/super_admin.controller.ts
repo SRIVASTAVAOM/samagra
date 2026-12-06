@@ -3,6 +3,36 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { SuperAdminService } from './super_admin.service';
 
+const MAX_IMAGE_REFERENCE_LENGTH = 1_000_000;
+const imageReferenceSchema = z.string()
+  .max(MAX_IMAGE_REFERENCE_LENGTH)
+  .refine((value) => {
+    if (value === '') return true;
+    if (/^https?:\/\//i.test(value)) {
+      try {
+        const url = new URL(value);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+      } catch {
+        return false;
+      }
+    }
+    return /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/i.test(value);
+  }, 'Image must be an HTTP(S) URL or a PNG, JPEG, or WebP data URL');
+
+const brandingConfigSchema = z.record(z.unknown()).superRefine((branding, context) => {
+  for (const key of ['logoUrl', 'campusImageUrl', 'heroImageUrl']) {
+    if (branding[key] === undefined) continue;
+    const result = imageReferenceSchema.safeParse(branding[key]);
+    if (!result.success) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [key],
+        message: result.error.errors[0]?.message || 'Invalid image reference',
+      });
+    }
+  }
+});
+
 const onboardSchoolSchema = z.object({
   name: z.string().min(2, 'School name must be at least 2 characters'),
   code: z.string().min(2, 'School code must be at least 2 characters').max(15, 'Code too long'),
@@ -13,8 +43,18 @@ const onboardSchoolSchema = z.object({
   adminPhone: z.string().optional(),
   adminPassword: z.string().min(6, 'Password must be at least 6 characters').optional(),
   address: z.string().optional(),
-  logoUrl: z.string().max(2048).optional(),
-  branding_config: z.record(z.unknown()).optional(),
+  logoUrl: imageReferenceSchema.optional(),
+  branding_config: brandingConfigSchema.optional(),
+});
+
+const updateSchoolConfigSchema = z.object({
+  name: z.string().optional(),
+  contactEmail: z.string().optional(),
+  contactPhone: z.string().optional(),
+  address: z.string().optional(),
+  branding: brandingConfigSchema.optional(),
+  features: z.record(z.unknown()).optional(),
+  menuConfig: z.record(z.unknown()).optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -182,16 +222,17 @@ export class SuperAdminController {
   static async updateSchoolConfig(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
-      const { name, contactEmail, contactPhone, address, branding, features, menuConfig } = req.body;
-      const updated = await SuperAdminService.updateSchoolConfig(id, {
-        name,
-        contactEmail,
-        contactPhone,
-        address,
-        branding,
-        features,
-        menuConfig,
-      });
+      const validation = updateSchoolConfigSchema.safeParse(req.body);
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: 'Validation Error',
+          details: validation.error.errors.map((issue) => issue.message),
+        });
+        return;
+      }
+
+      const updated = await SuperAdminService.updateSchoolConfig(id, validation.data);
       res.status(200).json({
         success: true,
         message: 'School configuration updated successfully',

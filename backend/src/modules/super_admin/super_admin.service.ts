@@ -420,6 +420,9 @@ export class SuperAdminService {
         delete brandingUpdates[key];
       }
     }
+    if (typeof brandingUpdates.campusImageUrl === 'string' && typeof brandingUpdates.heroImageUrl !== 'string') {
+      brandingUpdates.heroImageUrl = brandingUpdates.campusImageUrl;
+    }
 
     const resolvedName = nextName ?? existing.name;
     const resolvedEmail = nextEmail ?? existing.contact_email;
