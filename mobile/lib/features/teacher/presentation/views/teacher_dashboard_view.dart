@@ -711,6 +711,170 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   }
 
   // --- 3. NOTICES / CIRCULARS PREVIEW BOX ---
+  Future<void> _openPostClassNoticeModal(BuildContext context) async {
+    final client = context.read<DioClient>();
+    final titleCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    String priority = 'NORMAL';
+    String? selectedClassId;
+    bool submitting = false;
+
+    List<Map<String, String>> classOptions = [];
+    try {
+      final res = await client.get(ApiEndpoints.teacherAllocations);
+      final rows = (res.data['data'] as List<dynamic>?) ?? [];
+      final seen = <String>{};
+      for (final r in rows) {
+        final m = r as Map<String, dynamic>;
+        final cid = m['class_id']?.toString() ?? '';
+        final cname = m['class_name']?.toString() ?? 'Class';
+        if (cid.isNotEmpty && seen.add(cid)) {
+          classOptions.add({'id': cid, 'name': cname});
+        }
+      }
+      if (classOptions.isNotEmpty) selectedClassId = classOptions.first['id'];
+    } catch (_) {}
+
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (stCtx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Post Class Notice',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (classOptions.isEmpty)
+                  const Text(
+                    'No classes allocated to you yet.',
+                    style: TextStyle(color: Colors.redAccent),
+                  )
+                else ...[
+                  DropdownButtonFormField<String>(
+                    value: selectedClassId,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Class',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: classOptions
+                        .map((c) => DropdownMenuItem(value: c['id'], child: Text(c['name']!)))
+                        .toList(),
+                    onChanged: (v) => setModalState(() => selectedClassId = v),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Notice Title',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: contentCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Message for Students',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: priority,
+                    decoration: const InputDecoration(
+                      labelText: 'Priority',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'NORMAL', child: Text('Normal')),
+                      DropdownMenuItem(value: 'URGENT', child: Text('Urgent')),
+                      DropdownMenuItem(value: 'INFO', child: Text('Info')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => priority = v);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1677F2),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              if (titleCtrl.text.trim().isEmpty ||
+                                  contentCtrl.text.trim().isEmpty ||
+                                  selectedClassId == null) {
+                                return;
+                              }
+                              setModalState(() => submitting = true);
+                              try {
+                                await client.post(
+                                  '${ApiEndpoints.teacherNotices}',
+                                  data: {
+                                    'title': titleCtrl.text.trim(),
+                                    'content': contentCtrl.text.trim(),
+                                    'target_class_id': selectedClassId,
+                                    'priority': priority,
+                                  },
+                                );
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Class notice published!')),
+                                  );
+                                }
+                              } catch (e) {
+                                setModalState(() => submitting = false);
+                                if (sheetCtx.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed: $e')),
+                                  );
+                                }
+                              }
+                            },
+                      child: Text(submitting ? 'Publishing...' : 'Publish Notice'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNoticesHeader(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
@@ -733,6 +897,29 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               ),
             ),
           ),
+          InkWell(
+            onTap: () => _openPostClassNoticeModal(context),
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_circle_outline, size: 15, color: Color(0xFF1677F2)),
+                  SizedBox(width: 3),
+                  Text(
+                    'Post',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1677F2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           InkWell(
             onTap: () => _openNoticesModal(context),
             borderRadius: BorderRadius.circular(6),
