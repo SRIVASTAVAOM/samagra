@@ -26,6 +26,27 @@ import {
 import { buildMarksExcel, readMarksExcel } from './marks.excel';
 
 const router = Router();
+
+// Student: view own entered marks across published/active tests in current session
+router.get('/my-results', authenticateToken as any, requireRole(['STUDENT']) as any, h(async (req, res) => {
+  const u = (req as AuthenticatedRequest).user!;
+  if (!u.profileId) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Student profile not found');
+  const sessions = await many(pool, `SELECT id, label, is_current FROM academic_years WHERE school_id = $1 AND is_active ORDER BY start_date DESC`, [u.schoolId]);
+  const sessionId = (typeof req.query.sessionId === 'string' && uuid.safeParse(req.query.sessionId).success ? req.query.sessionId : null)
+    ?? sessions.find((s) => s.is_current)?.id ?? sessions[0]?.id ?? null;
+  if (!sessionId) { ok(res, { sessionId: null, results: [] }); return; }
+  const rows = await many(pool, `
+    SELECT m.test_key, m.subject_key, m.marks, m.is_absent, m.updated_at,
+           g.structure
+      FROM exam_marks m
+      JOIN student_enrollments se ON se.student_id = m.student_id AND se.academic_year_id = m.session_id
+      JOIN exam_group_classes gc ON gc.session_id = m.session_id AND gc.class_id = se.class_id
+      JOIN exam_groups g ON g.id = gc.group_id
+     WHERE m.school_id = $1 AND m.session_id = $2 AND m.student_id = $3
+     ORDER BY m.test_key, m.subject_key`, [u.schoolId, sessionId, u.profileId]);
+  ok(res, { sessionId, results: rows });
+}));
+
 router.use(authenticateToken, requireRole(['ADMIN', 'TEACHER']) as any);
 
 const uuid = z.string().uuid();

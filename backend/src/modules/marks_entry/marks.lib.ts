@@ -47,7 +47,17 @@ export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope>
   for (const r of await many(db, `SELECT class_id, section_id FROM staff_assignments WHERE staff_id = $1 AND assignment_type = 'CLASS_TEACHER' AND class_id IS NOT NULL`, [w.staffId])) {
     scope.classTeacher.add(cs(r.class_id, r.section_id));
   }
-  for (const r of await many(db, `SELECT class_id, section_id, subject_id FROM teacher_subject_allocations WHERE staff_id = $1 AND academic_year_id = $2`, [w.staffId, sessionId])) {
+  for (const r of await many(
+    db,
+    `SELECT class_id, section_id, subject_id
+       FROM teacher_subject_allocations
+      WHERE staff_id = $1 AND academic_year_id = $2
+     UNION
+     SELECT class_id, section_id, subject_id
+       FROM timetable_slots
+      WHERE staff_id = $1 AND academic_year_id = $2 AND school_id = $3 AND subject_id IS NOT NULL`,
+    [w.staffId, sessionId, w.schoolId]
+  )) {
     const k = cs(r.class_id, r.section_id);
     if (!scope.subjects.has(k)) scope.subjects.set(k, new Set());
     scope.subjects.get(k)!.add(r.subject_id);
