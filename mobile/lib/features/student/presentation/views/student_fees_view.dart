@@ -29,7 +29,7 @@ class StudentFeesView extends StatefulWidget {
 
 class _StudentFeesViewState extends State<StudentFeesView> {
   int _activeSubTab = 0; // 0: Fee Structure & Dues, 1: Fee Receipts
-  String? _openingReceiptId;
+  String? _loadingReceiptId;
 
   @override
   void initState() {
@@ -934,7 +934,9 @@ class _StudentFeesViewState extends State<StudentFeesView> {
 
   Widget _buildReceiptCard(FeeReceiptModel receipt) {
     return InkWell(
-      onTap: () => _showReceiptDetails(receipt),
+      onTap: _loadingReceiptId == null
+          ? () => _showReceiptDetails(receipt)
+          : null,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         decoration: BoxDecoration(
@@ -960,11 +962,16 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                 color: const Color(0xFFE0F2FE),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
-                Icons.receipt_long_outlined,
-                size: 24,
-                color: Color(0xFF0284C7),
-              ),
+              child: _loadingReceiptId == receipt.id
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.receipt_long_outlined,
+                      size: 24,
+                      color: Color(0xFF0284C7),
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1004,10 +1011,10 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                 const SizedBox(height: 4),
                 IconButton(
                   tooltip: 'Download or print receipt',
-                  onPressed: _openingReceiptId == receipt.id
+                  onPressed: _loadingReceiptId != null
                       ? null
-                      : () => _openReceiptPdf(receipt),
-                  icon: _openingReceiptId == receipt.id
+                      : () => _downloadReceiptPdf(receipt),
+                  icon: _loadingReceiptId == receipt.id
                       ? const SizedBox(
                           width: 18,
                           height: 18,
@@ -1027,22 +1034,53 @@ class _StudentFeesViewState extends State<StudentFeesView> {
     );
   }
 
-  void _showReceiptDetails(FeeReceiptModel receipt) {
+  Future<void> _showReceiptDetails(FeeReceiptModel receipt) async {
+    if (_loadingReceiptId != null) return;
+    setState(() => _loadingReceiptId = receipt.id);
+
+    late final Map<String, dynamic> data;
+    try {
+      data = await _fetchReceiptDetails(receipt);
+    } catch (error) {
+      _showReceiptFailure(error, 'Unable to load this receipt.');
+      return;
+    } finally {
+      if (mounted) setState(() => _loadingReceiptId = null);
+    }
+
+    if (!mounted) return;
+    final items = _receiptItems(data['items']);
+    final receiptNumber = _pdfText(
+      data['receipt_code'],
+      fallback: _pdfText(receipt.receiptNumber),
+    );
+    final receiptDate = _pdfText(
+      data['receipt_date'],
+      fallback: _pdfText(receipt.paymentDate),
+    );
+    final className = _pdfText(data['class_name'], fallback: '');
+    final section = _pdfText(data['section'], fallback: '');
+    final classAndSection = [
+      if (className.isNotEmpty) className,
+      if (section.isNotEmpty) section,
+    ].join(' - ');
+    final paymentMode = _receiptPaymentMode(data, receipt);
+    final totalAmount = _formatAmount(
+      data['total_amount'] ?? receipt.amountPaid,
+    );
     final summaryText = [
       'SAMAGRA Fee Receipt',
-      'Receipt No: ${receipt.receiptNumber}',
-      'Date: ${receipt.paymentDate}',
-      if ((receipt.feeTitle ?? '').isNotEmpty) 'Fee: ${receipt.feeTitle}',
-      'Amount Paid: ₹${_formatAmount(receipt.amountPaid)}',
-      'Payment Mode: ${receipt.paymentMode}',
-      if (receipt.transactionReference != null &&
-          receipt.transactionReference!.isNotEmpty)
-        'Reference: ${receipt.transactionReference}',
-      if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
-        'Remarks: ${receipt.remarks}',
+      'Receipt No: $receiptNumber',
+      'Date: $receiptDate',
+      'Student: ${_pdfText(data['student_name'])}',
+      if (classAndSection.isNotEmpty) 'Class: $classAndSection',
+      'Roll / Admission No: ${_pdfText(data['adm_no'])}',
+      'Fee items: ${items.isEmpty ? 'No details available' : items.map(_receiptItemLabel).join(', ')}',
+      'Payment Mode: $paymentMode',
+      'Amount Paid: ₹$totalAmount',
     ].join('\n');
 
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
@@ -1050,158 +1088,234 @@ class _StudentFeesViewState extends State<StudentFeesView> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Fee Receipt',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryText,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              const SizedBox(height: 8),
-              _receiptRow('Receipt No', receipt.receiptNumber),
-              _receiptRow('Date', receipt.paymentDate),
-              if ((receipt.feeTitle ?? '').isNotEmpty)
-                _receiptRow('Fee Head', receipt.feeTitle!),
-              _receiptRow(
-                'Amount Paid',
-                '₹${_formatAmount(receipt.amountPaid)}',
-              ),
-              _receiptRow('Mode', receipt.paymentMode),
-              if (receipt.transactionReference != null &&
-                  receipt.transactionReference!.isNotEmpty)
-                _receiptRow('Reference', receipt.transactionReference!),
-              if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
-                _receiptRow('Remarks', receipt.remarks!),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: summaryText),
-                        );
-                        if (!mounted || !sheetContext.mounted) return;
-                        Navigator.of(sheetContext).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Receipt details copied'),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy_outlined, size: 18),
-                      label: const Text('Copy'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryAccent,
-                        foregroundColor: Colors.white,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Fee Receipt',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryText,
+                        ),
                       ),
-                      onPressed: () async {
-                        Navigator.of(sheetContext).pop();
-                        await _openReceiptPdf(receipt);
-                      },
-                      icon: const Icon(Icons.print_outlined, size: 18),
-                      label: const Text('View / Print'),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _receiptRow('Receipt No', receiptNumber),
+                          _receiptRow('Date', receiptDate),
+                          _receiptRow(
+                            'Student',
+                            _pdfText(data['student_name']),
+                          ),
+                          _receiptRow(
+                            'Class',
+                            classAndSection.isEmpty ? '-' : classAndSection,
+                          ),
+                          _receiptRow(
+                            'Roll / Admission No',
+                            _pdfText(data['adm_no']),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Fee items',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryText,
+                            ),
+                          ),
+                          if (items.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text('No fee item details available'),
+                            )
+                          else
+                            ...items.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  children: [
+                      Expanded(
+                        child: Text(_receiptItemLabel(item)),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '₹${_formatAmount(item['amount'])}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          const Divider(),
+                          _receiptRow('Payment Mode', paymentMode),
+                          _receiptRow(
+                            'Status',
+                            _pdfText(data['status']),
+                          ),
+                          _receiptRow(
+                            'Total Amount',
+                            '₹$totalAmount',
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: summaryText),
+                            );
+                            if (!mounted || !sheetContext.mounted) return;
+                            Navigator.of(sheetContext).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Receipt details copied'),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_outlined, size: 18),
+                          label: const Text('Copy'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryAccent,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () async {
+                            Navigator.of(sheetContext).pop();
+                            await _downloadReceiptPdf(
+                              receipt,
+                              receiptDetails: data,
+                            );
+                          },
+                          icon: const Icon(Icons.download_outlined, size: 18),
+                          label: const Text('Download PDF'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },
     );
   }
 
-  Future<void> _openReceiptPdf(FeeReceiptModel receipt) async {
-    if (_openingReceiptId != null) return;
-    setState(() => _openingReceiptId = receipt.id);
+  Future<Map<String, dynamic>> _fetchReceiptDetails(
+    FeeReceiptModel receipt,
+  ) async {
+    final response = await context
+        .read<StudentFeaturesBloc>()
+        .repository
+        .dioClient
+        .dio
+        .get<Map<String, dynamic>>(
+          '${ApiEndpoints.baseUrl}/fees/my-receipts/${Uri.encodeComponent(receipt.id)}',
+        );
+    final responseData = _receiptMap(response.data);
+    if (responseData == null) {
+      throw const FormatException('Receipt response is not an object');
+    }
+
+    final data = responseData.containsKey('data')
+        ? _receiptMap(responseData['data'])
+        : responseData;
+    if (data == null ||
+        !(data.containsKey('id') ||
+            data.containsKey('receipt_code') ||
+            data.containsKey('receipt_number'))) {
+      throw const FormatException('Receipt details are missing');
+    }
+    return data;
+  }
+
+  Future<void> _downloadReceiptPdf(
+    FeeReceiptModel receipt, {
+    Map<String, dynamic>? receiptDetails,
+  }) async {
+    if (_loadingReceiptId != null) return;
+    setState(() => _loadingReceiptId = receipt.id);
 
     try {
-      final response = await context
-          .read<StudentFeaturesBloc>()
-          .repository
-          .dioClient
-          .dio
-          .get<Map<String, dynamic>>(
-            '${ApiEndpoints.baseUrl}/fees/my-receipts/${Uri.encodeComponent(receipt.id)}',
-          );
-      final data = response.data?['data'];
-      if (data is! Map<String, dynamic>) {
-        throw const FormatException('Unexpected receipt response');
-      }
-
-      final document = _createReceiptPdf(data, receipt);
-      await Printing.layoutPdf(
-        name: 'Fee-Receipt-${receipt.receiptNumber}.pdf',
-        onLayout: (_) => document.save(),
+      final data = receiptDetails ?? await _fetchReceiptDetails(receipt);
+      final bytes = await _createReceiptPdf(data, receipt).save();
+      final receiptNumber = _pdfText(
+        data['receipt_code'],
+        fallback: _pdfText(receipt.receiptNumber),
+      ).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'receipt_$receiptNumber.pdf',
       );
-    } on DioException catch (error) {
-      final body = error.response?.data;
-      final message = body is Map ? body['error']?.toString() : null;
-      _showReceiptError(message ?? 'Unable to load this receipt.');
-    } on FormatException {
-      _showReceiptError('The receipt details could not be prepared.');
-    } on PlatformException catch (error) {
-      _showReceiptError(error.message ?? 'Unable to open the print dialog.');
     } catch (error) {
-      _showReceiptError(
-        'Unable to prepare or print this receipt. Please try again.',
+      _showReceiptFailure(
+        error,
+        'Unable to download this receipt. Please try again.',
       );
     } finally {
-      if (mounted) setState(() => _openingReceiptId = null);
+      if (mounted) setState(() => _loadingReceiptId = null);
     }
+  }
+
+  void _showReceiptFailure(Object error, String fallback) {
+    if (error is DioException) {
+      final body = error.response?.data;
+      final message = body is Map
+          ? _pdfText(body['error'], fallback: '')
+          : '';
+      if (message.isNotEmpty) {
+        _showReceiptError(message);
+        return;
+      }
+    }
+    if (error is PlatformException && (error.message?.isNotEmpty ?? false)) {
+      _showReceiptError(error.message!);
+      return;
+    }
+    _showReceiptError(fallback);
   }
 
   pw.Document _createReceiptPdf(
     Map<String, dynamic> data,
     FeeReceiptModel receipt,
   ) {
-    final rawItems = data['items'];
-    final items = rawItems is List
-        ? rawItems
-              .map(_receiptMap)
-              .whereType<Map<String, dynamic>>()
-              .where(
-                (item) =>
-                    _pdfText(item['head_name'], fallback: '').isNotEmpty ||
-                    _pdfText(item['period_name'], fallback: '').isNotEmpty ||
-                    _formatAmount(item['amount']) != '0',
-              )
-              .toList()
-        : <Map<String, dynamic>>[];
-    final rawPayments = data['payments'];
-    final payments = rawPayments is List
-        ? rawPayments.map(_receiptMap).whereType<Map<String, dynamic>>().toList()
-        : <Map<String, dynamic>>[];
-    final paymentModes = payments
-        .map((payment) => _pdfText(payment['mode'], fallback: ''))
-        .where((mode) => mode.isNotEmpty)
-        .join(' + ');
-    final paymentMode = _pdfText(
-      paymentModes.isNotEmpty ? paymentModes : data['payment_mode'],
-    );
+    final items = _receiptItems(data['items']);
+    final paymentMode = _receiptPaymentMode(data, receipt);
     final className = _pdfText(data['class_name'], fallback: '');
     final section = _pdfText(data['section'], fallback: '');
     final classAndSection = [
@@ -1262,19 +1376,12 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                 )
               else
                 for (final item in items)
-                pw.TableRow(
-                  children: [
-                    _pdfCell(
-                      [
-                        _pdfText(item['head_name'], fallback: 'Fee'),
-                        if (_pdfText(item['period_name'], fallback: '')
-                            .isNotEmpty)
-                          _pdfText(item['period_name'], fallback: ''),
-                      ].join(' - '),
-                    ),
-                    _pdfCell('Rs. ${_formatAmount(item['amount'])}'),
-                  ],
-                ),
+                  pw.TableRow(
+                    children: [
+                      _pdfCell(_receiptItemLabel(item)),
+                      _pdfCell('Rs. ${_formatAmount(item['amount'])}'),
+                    ],
+                  ),
             ],
           ),
           pw.SizedBox(height: 16),
@@ -1289,6 +1396,47 @@ class _StudentFeesViewState extends State<StudentFeesView> {
       ),
     );
     return document;
+  }
+
+  List<Map<String, dynamic>> _receiptItems(Object? value) {
+    if (value is! List) return [];
+    return value
+        .map(_receiptMap)
+        .whereType<Map<String, dynamic>>()
+        .where(
+          (item) =>
+              _pdfText(item['head_name'], fallback: '').isNotEmpty ||
+              _pdfText(item['period_name'], fallback: '').isNotEmpty ||
+              _formatAmount(item['amount']) != '0',
+        )
+        .toList();
+  }
+
+  String _receiptItemLabel(Map<String, dynamic> item) {
+    return [
+      _pdfText(item['head_name'], fallback: 'Fee'),
+      if (_pdfText(item['period_name'], fallback: '').isNotEmpty)
+        _pdfText(item['period_name'], fallback: ''),
+    ].join(' - ');
+  }
+
+  String _receiptPaymentMode(
+    Map<String, dynamic> data,
+    FeeReceiptModel receipt,
+  ) {
+    final rawPayments = data['payments'];
+    final payments = rawPayments is List
+        ? rawPayments.map(_receiptMap).whereType<Map<String, dynamic>>()
+        : <Map<String, dynamic>>[];
+    final modes = payments
+        .map((payment) => _pdfText(payment['mode'], fallback: ''))
+        .where((mode) => mode.isNotEmpty)
+        .toSet()
+        .join(' + ');
+    return _pdfText(
+      modes.isNotEmpty ? modes : data['payment_mode'],
+      fallback: _pdfText(receipt.paymentMode),
+    );
   }
 
   Map<String, dynamic>? _receiptMap(Object? value) {
