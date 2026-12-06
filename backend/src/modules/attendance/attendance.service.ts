@@ -37,6 +37,21 @@ export class AttendanceService {
 
     // Role & Resource Scope Check for Teacher
     if (user.roles.includes('TEACHER') && !user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
+      const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+      if (attendanceDate !== todayIst) {
+        throw new Error('TEACHER_TODAY_ONLY');
+      }
+
+      const existing = await pool.query(
+        `SELECT 1 FROM student_attendance_records
+         WHERE school_id = $1 AND class_id = $2 AND section_id = $3 AND attendance_date = $4::date
+         LIMIT 1;`,
+        [user.schoolId, classId, sectionId, attendanceDate]
+      );
+      if (existing.rows.length > 0) {
+        throw new Error('ATTENDANCE_ALREADY_MARKED');
+      }
+
       let isHomeroom = user.classId === classId && user.sectionId === sectionId;
       if (!isHomeroom && user.profileId) {
         const homeroom = await AcademicsRepository.getTeacherHomeroom(user.profileId);
