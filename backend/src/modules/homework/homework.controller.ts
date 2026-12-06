@@ -395,4 +395,16 @@ export class HomeworkController {
       });
     }
   }
+
+  static async getHomeworkSubmissions(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await HomeworkService.getHomeworkSubmissions((req as any).user!, req.params.id as string);
+      res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      res.status(error.statusCode || 500).json({
+        success: false,
+        error: error.message || 'Failed to fetch homework submissions',
+      });
+    }
+  }
 }

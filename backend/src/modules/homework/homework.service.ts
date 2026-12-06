@@ -365,4 +365,34 @@ export class HomeworkService {
     }
     return updated;
   }
+
+  /**
+   * Returns student-wise completion status and submission details for a homework assignment.
+   */
+  static async getHomeworkSubmissions(user: TokenPayload, homeworkId: string) {
+    const homework = await HomeworkRepository.getHomeworkById(homeworkId);
+    if (!homework) {
+      throw { statusCode: 404, message: 'Homework assignment not found.' };
+    }
+    if (!user.roles.includes('SUPER_ADMIN') && homework.school_id !== user.schoolId) {
+      throw { statusCode: 403, message: 'Forbidden: Access denied to homework from another school.' };
+    }
+    const result = await HomeworkRepository.getHomeworkSubmissions(
+      homeworkId,
+      homework.school_id,
+      homework.class_id,
+      homework.section_id || null
+    );
+    return {
+      homework: {
+        id: homework.id,
+        title: homework.title,
+        class_name: homework.class_name,
+        section_name: homework.section_name,
+        subject_name: homework.subject_name,
+        due_date: homework.due_date,
+      },
+      ...result,
+    };
+  }
 }

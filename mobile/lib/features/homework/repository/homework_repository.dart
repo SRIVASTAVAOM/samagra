@@ -10,6 +10,11 @@ class HomeworkRepository {
 
   HomeworkRepository(this._client);
 
+  Future<Map<String, dynamic>> fetchHomeworkSubmissions(String homeworkId) async {
+    final response = await _client.get(ApiEndpoints.homeworkSubmissions(homeworkId));
+    return (response.data['data'] as Map<String, dynamic>?) ?? {};
+  }
+
   Future<List<HomeworkModel>> getStudentMyClassHomework() async {
     final response = await _client.get(ApiEndpoints.studentMyClassHomework);
     final data = response.data['data'] as List<dynamic>;

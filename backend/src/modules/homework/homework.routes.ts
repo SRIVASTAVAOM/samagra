@@ -44,6 +44,9 @@ router.get('/class/:classId/:sectionId', HomeworkController.getClassSectionHomew
 // Attachment download URL (scoped)
 router.get('/:id/attachment-download', HomeworkController.getAttachmentDownloadUrl);
 
+// Teacher/Admin views student-wise completion & submissions report
+router.get('/:id/submissions', requireRole(['TEACHER', 'ADMIN', 'SUPER_ADMIN']), HomeworkController.getHomeworkSubmissions);
+
 // Single homework assignment detail
 router.get('/:id', HomeworkController.getHomeworkDetail);
 

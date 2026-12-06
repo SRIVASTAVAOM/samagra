@@ -284,4 +284,49 @@ export class HomeworkRepository {
     if (rows.length === 0) return null;
     return await this.getHomeworkById(id);
   }
+
+  /**
+   * Lists every active student in the homework's target class/section with their completion status and submission.
+   */
+  static async getHomeworkSubmissions(
+    homeworkId: string,
+    schoolId: string,
+    classId: string,
+    sectionId: string | null
+  ): Promise<{
+    summary: { total_students: number; completed_count: number; pending_count: number };
+    students: any[];
+  }> {
+    const query = `
+      SELECT
+        stp.id AS student_id,
+        CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
+        stp.roll_number,
+        stp.admission_number,
+        COALESCE(shc.status, 'PENDING') AS status,
+        shc.completed_at,
+        shc.submission_text,
+        shc.submission_attachment_key AS submission_attachment_url,
+        shc.submission_attachment_name
+      FROM student_profiles stp
+      JOIN users u ON stp.user_id = u.id
+      LEFT JOIN student_homework_completions shc
+        ON shc.homework_id = $1 AND shc.student_id = stp.id
+      WHERE u.school_id = $2
+        AND stp.is_active = TRUE
+        AND stp.current_class_id = $3
+        AND ($4::uuid IS NULL OR stp.current_section_id = $4::uuid)
+      ORDER BY stp.roll_number ASC NULLS LAST, stp.first_name ASC;
+    `;
+    const { rows } = await pool.query(query, [homeworkId, schoolId, classId, sectionId]);
+    const completed_count = rows.filter((r) => r.status === 'COMPLETED').length;
+    return {
+      summary: {
+        total_students: rows.length,
+        completed_count,
+        pending_count: rows.length - completed_count,
+      },
+      students: rows,
+    };
+  }
 }

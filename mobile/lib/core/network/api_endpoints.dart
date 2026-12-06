@@ -123,6 +123,7 @@ class ApiEndpoints {
   static String homeworkDetail(String id) => '$baseUrl/homework/$id';
   static String homeworkUpdate(String id) => '$baseUrl/homework/$id';
   static String homeworkCompletion(String id) => '$baseUrl/homework/$id/completion';
+  static String homeworkSubmissions(String id) => '$baseUrl/homework/$id/submissions';
   static String homeworkSubmit(String id) => '$baseUrl/homework/$id/submit';
   static String homeworkAttachmentDownload(String id, {bool isSubmission = false}) =>
       isSubmission

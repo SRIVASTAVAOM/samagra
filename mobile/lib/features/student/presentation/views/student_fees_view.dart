@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../bloc/student_features_bloc.dart';
 import '../../bloc/student_features_event.dart';
@@ -993,9 +995,7 @@ class _StudentFeesViewState extends State<StudentFeesView> {
               ),
               const SizedBox(height: 4),
               GestureDetector(
-                onTap: () {
-                  // Download/view receipt action
-                },
+                onTap: () => _showReceiptDetails(receipt),
                 child: Icon(
                   Icons.download_outlined,
                   size: 18,
@@ -1003,6 +1003,142 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showReceiptDetails(FeeReceiptModel receipt) {
+    final summaryText = [
+      'SAMAGRA Fee Receipt',
+      'Receipt No: ${receipt.receiptNumber}',
+      'Date: ${receipt.paymentDate}',
+      if (receipt.feeTitle.isNotEmpty) 'Fee: ${receipt.feeTitle}',
+      'Amount Paid: ₹${_formatAmount(receipt.amountPaid)}',
+      'Payment Mode: ${receipt.paymentMode}',
+      if (receipt.transactionReference != null &&
+          receipt.transactionReference!.isNotEmpty)
+        'Reference: ${receipt.transactionReference}',
+      if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
+        'Remarks: ${receipt.remarks}',
+    ].join('\n');
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Fee Receipt',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryText,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
+              ),
+              const Divider(),
+              const SizedBox(height: 8),
+              _receiptRow('Receipt No', receipt.receiptNumber),
+              _receiptRow('Date', receipt.paymentDate),
+              if (receipt.feeTitle.isNotEmpty)
+                _receiptRow('Fee Head', receipt.feeTitle),
+              _receiptRow('Amount Paid', '₹${_formatAmount(receipt.amountPaid)}'),
+              _receiptRow('Mode', receipt.paymentMode),
+              if (receipt.transactionReference != null &&
+                  receipt.transactionReference!.isNotEmpty)
+                _receiptRow('Reference', receipt.transactionReference!),
+              if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
+                _receiptRow('Remarks', receipt.remarks!),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: summaryText));
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Receipt details copied'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_outlined, size: 18),
+                      label: const Text('Copy'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryAccent,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () async {
+                        final uri = Uri.parse(
+                          'https://samagra-admin.vercel.app/fee-receipt?id=${Uri.encodeComponent(receipt.id)}',
+                        );
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      },
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('View / Print'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _receiptRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.secondaryText,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryText,
+              ),
+            ),
           ),
         ],
       ),
