@@ -39,8 +39,6 @@ import '../../../academics/bloc/academics_state.dart';
 import '../../../academics/presentation/student_roster_view.dart';
 import '../../../academics/presentation/subject_teachers_view.dart';
 import '../../../academics/models/subject_model.dart';
-import '../../../curriculum/presentation/curriculum_view.dart';
-import '../../../curriculum/bloc/curriculum_bloc.dart';
 import '../../../academics/repository/academics_repository.dart';
 import '../../../profiles/presentation/student_profile_view.dart';
 import 'school_contact_view.dart';
@@ -281,7 +279,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToExams(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 6);
+      widget.onNavigateToTab!(2, academicSubTab: 5);
       return;
     }
 
@@ -336,7 +334,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToTimetable(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 8);
+      widget.onNavigateToTab!(2, academicSubTab: 7);
     } else {
       ScheduleBloc? bloc;
       try {
@@ -423,48 +421,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     }
   }
 
-  void _navigateToSyllabus(BuildContext context) async {
-    if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 2);
-      return;
-    }
-
-    String subjectId = '';
-    try {
-      final repo = context.read<AcademicsRepository>();
-      final subjects = await repo.getSubjects();
-      if (subjects.isNotEmpty) {
-        subjectId = subjects.first.id;
-      }
-    } catch (_) {}
-
-    if (!context.mounted) return;
-    CurriculumBloc? bloc;
-    try {
-      bloc = context.read<CurriculumBloc>();
-    } catch (_) {}
-
-    Widget content = Scaffold(
-      appBar: AppBar(
-        leading: const SamagraBackButton(),
-        title: const Text('Syllabus'),
-      ),
-      body: CurriculumView(
-        classId: widget.user.classId ?? '',
-        subjectId: subjectId,
-        showBackButton: false,
-      ),
-    );
-    if (bloc != null) {
-      content = BlocProvider<CurriculumBloc>.value(value: bloc, child: content);
-    }
-
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => content));
-  }
-
   void _navigateToClassmates(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 3);
+      widget.onNavigateToTab!(2, academicSubTab: 2);
       return;
     }
 
@@ -560,7 +519,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToBirthdays(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 4);
+      widget.onNavigateToTab!(2, academicSubTab: 3);
       return;
     }
 
@@ -599,7 +558,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToTeachers(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 5);
+      widget.onNavigateToTab!(2, academicSubTab: 4);
       return;
     }
 
@@ -670,7 +629,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToOnlineClasses(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 7);
+      widget.onNavigateToTab!(2, academicSubTab: 6);
     } else {
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -778,7 +737,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
 
   void _navigateToReportCard(BuildContext context) {
     if (widget.onNavigateToTab != null) {
-      widget.onNavigateToTab!(2, academicSubTab: 6);
+      widget.onNavigateToTab!(2, academicSubTab: 5);
     } else {
       _navigateToExams(context);
     }

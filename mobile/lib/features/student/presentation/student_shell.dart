@@ -19,9 +19,6 @@ import '../../attendance/repository/attendance_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/models/user_model.dart';
-import '../../curriculum/bloc/curriculum_bloc.dart';
-import '../../curriculum/presentation/curriculum_view.dart';
-import '../../curriculum/repository/curriculum_repository.dart';
 import '../../homework/bloc/homework_bloc.dart';
 import '../../homework/presentation/student_homework_view.dart';
 import '../../homework/repository/homework_repository.dart';
@@ -65,19 +62,17 @@ class StudentShell extends StatefulWidget {
 class _StudentShellState extends State<StudentShell> {
   int _selectedIndex = 0;
   int _academicSubTab =
-      0; // 0: Homework, 1: Materials, 2: Syllabus, 3: Classmates, 4: Birthdays, 5: Teachers, 6: Exams
+      0; // 0: Homework, 1: Materials, 2: Classmates, 3: Birthdays, 4: Teachers, 5: Exams, 6: Online Classes, 7: Timetable
   int _servicesSubTab =
       0; // 0: Profile, 1: Leaves, 2: Notices, 3: Complaints, 4: Feedback, 5: Contact
   final List<_StudentNavigationLocation> _navigationHistory = [];
 
   List<SubjectModel> _subjects = [];
-  SubjectModel? _selectedSubject;
   bool _loadingSubjects = false;
   AcademicsBloc? _academicsBloc;
   String? _subjectsError;
   bool _handlingSystemBack = false;
   final PageStorageBucket _pageStorageBucket = PageStorageBucket();
-  CurriculumBloc? _curriculumBloc;
   final GlobalKey<StudyMaterialsFlowViewState> _materialsFlowKey =
       GlobalKey<StudyMaterialsFlowViewState>();
 
@@ -88,10 +83,7 @@ class _StudentShellState extends State<StudentShell> {
       return;
     }
     _academicsBloc?.add(
-      LoadClassRosterEvent(
-        classId: classId,
-        sectionId: sectionId,
-      ),
+      LoadClassRosterEvent(classId: classId, sectionId: sectionId),
     );
   }
 
@@ -115,21 +107,9 @@ class _StudentShellState extends State<StudentShell> {
       if (mounted) {
         setState(() {
           _subjects = subjects;
-          if (subjects.isNotEmpty) {
-            _selectedSubject = subjects.first;
-          }
           _loadingSubjects = false;
           _subjectsError = null;
         });
-
-        // Keep syllabus ready for the selected subject.
-        if (subjects.isNotEmpty) {
-          final classId = widget.user.classId ?? '';
-          final firstSubId = subjects.first.id;
-          if (classId.isNotEmpty) {
-            _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, firstSubId));
-          }
-        }
       }
     } catch (error) {
       if (mounted) {
@@ -164,21 +144,13 @@ class _StudentShellState extends State<StudentShell> {
       }
     });
 
-    final classId = widget.user.classId ?? '';
-    final subjectId =
-        _selectedSubject?.id ??
-        (_subjects.isNotEmpty ? _subjects.first.id : '');
     if (tabIndex == 2) {
-      if (academicSubTab == 3) {
+      if (academicSubTab == 2) {
         _loadClassmates();
-      } else if (academicSubTab == 4) {
+      } else if (academicSubTab == 3) {
         _academicsBloc?.add(LoadClassmatesBirthdaysEvent());
-      } else if (academicSubTab == 5) {
+      } else if (academicSubTab == 4) {
         _academicsBloc?.add(LoadSubjectTeachersEvent());
-      } else if (classId.isNotEmpty && subjectId.isNotEmpty) {
-        if (academicSubTab == 2) {
-          _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, subjectId));
-        }
       }
     }
   }
@@ -261,20 +233,6 @@ class _StudentShellState extends State<StudentShell> {
         ),
         BlocProvider(
           create: (ctx) {
-            final bloc = CurriculumBloc(ctx.read<CurriculumRepository>());
-            _curriculumBloc = bloc;
-            final classId = widget.user.classId ?? '';
-            final subjectId =
-                _selectedSubject?.id ??
-                (_subjects.isNotEmpty ? _subjects.first.id : '');
-            if (classId.isNotEmpty && subjectId.isNotEmpty) {
-              bloc.add(LoadCurriculumUnitsEvent(classId, subjectId));
-            }
-            return bloc;
-          },
-        ),
-        BlocProvider(
-          create: (ctx) {
             return MaterialsBloc(ctx.read<MaterialsRepository>());
           },
         ),
@@ -312,10 +270,10 @@ class _StudentShellState extends State<StudentShell> {
             child: Scaffold(
               backgroundColor: AppColors.scaffoldBackground,
               appBar: AppBar(
-                leading: _selectedIndex != 0 &&
+                leading:
+                    _selectedIndex != 0 &&
                         _canNavigateBack &&
-                        !(_selectedIndex == 2 &&
-                            (_academicSubTab == 1 || _academicSubTab == 2))
+                        !(_selectedIndex == 2 && _academicSubTab == 1)
                     ? SamagraBackButton(onPressed: _navigateBack)
                     : Padding(
                         padding: const EdgeInsets.only(
@@ -545,27 +503,11 @@ class _StudentShellState extends State<StudentShell> {
                 ),
                 const SizedBox(width: 8),
                 _buildSubTabButton(
-                  title: 'Syllabus',
-                  icon: Icons.schema_outlined,
+                  title: 'Classmates',
+                  icon: Icons.groups_outlined,
                   isSelected: _academicSubTab == 2,
                   onTap: () {
                     _navigateToAcademicSubTab(2);
-                    final classId = widget.user.classId ?? '';
-                    final subjectId = _selectedSubject?.id ?? '';
-                    if (classId.isNotEmpty && subjectId.isNotEmpty) {
-                      context.read<CurriculumBloc>().add(
-                        LoadCurriculumUnitsEvent(classId, subjectId),
-                      );
-                    }
-                  },
-                ),
-                const SizedBox(width: 8),
-                _buildSubTabButton(
-                  title: 'Classmates',
-                  icon: Icons.groups_outlined,
-                  isSelected: _academicSubTab == 3,
-                  onTap: () {
-                    _navigateToAcademicSubTab(3);
                     _loadClassmates();
                   },
                 ),
@@ -573,9 +515,9 @@ class _StudentShellState extends State<StudentShell> {
                 _buildSubTabButton(
                   title: 'Birthdays',
                   icon: Icons.cake_outlined,
-                  isSelected: _academicSubTab == 4,
+                  isSelected: _academicSubTab == 3,
                   onTap: () {
-                    _navigateToAcademicSubTab(4);
+                    _navigateToAcademicSubTab(3);
                     context.read<AcademicsBloc>().add(
                       LoadClassmatesBirthdaysEvent(),
                     );
@@ -585,9 +527,9 @@ class _StudentShellState extends State<StudentShell> {
                 _buildSubTabButton(
                   title: 'Teachers',
                   icon: Icons.person_outline,
-                  isSelected: _academicSubTab == 5,
+                  isSelected: _academicSubTab == 4,
                   onTap: () {
-                    _navigateToAcademicSubTab(5);
+                    _navigateToAcademicSubTab(4);
                     context.read<AcademicsBloc>().add(
                       LoadSubjectTeachersEvent(),
                     );
@@ -597,9 +539,9 @@ class _StudentShellState extends State<StudentShell> {
                 _buildSubTabButton(
                   title: 'Exams & Results',
                   icon: Icons.assignment_turned_in_outlined,
-                  isSelected: _academicSubTab == 6,
+                  isSelected: _academicSubTab == 5,
                   onTap: () {
-                    _navigateToAcademicSubTab(6);
+                    _navigateToAcademicSubTab(5);
                     context.read<ExamsBloc>().add(const LoadExamsEvent());
                   },
                 ),
@@ -607,9 +549,9 @@ class _StudentShellState extends State<StudentShell> {
                 _buildSubTabButton(
                   title: 'Online Classes',
                   icon: Icons.videocam_outlined,
-                  isSelected: _academicSubTab == 7,
+                  isSelected: _academicSubTab == 6,
                   onTap: () {
-                    _navigateToAcademicSubTab(7);
+                    _navigateToAcademicSubTab(6);
                     context.read<ScheduleBloc>().add(
                       const LoadOnlineClassesEvent(),
                     );
@@ -618,10 +560,12 @@ class _StudentShellState extends State<StudentShell> {
                 const SizedBox(width: 8),
                 _buildSubTabButton(
                   title: 'Timetable',
-                  isSelected: _academicSubTab == 8,
+                  isSelected: _academicSubTab == 7,
                   onTap: () {
-                    setState(() => _academicSubTab = 8);
-                    context.read<ScheduleBloc>().add(const LoadStudentTimetableEvent());
+                    setState(() => _academicSubTab = 7);
+                    context.read<ScheduleBloc>().add(
+                      const LoadStudentTimetableEvent(),
+                    );
                   },
                 ),
               ],
@@ -632,10 +576,10 @@ class _StudentShellState extends State<StudentShell> {
         Expanded(
           child: Builder(
             builder: (context) {
-              if (_academicSubTab == 8) {
+              if (_academicSubTab == 7) {
                 return const StudentTimetableView();
               }
-              if (_academicSubTab == 7) {
+              if (_academicSubTab == 6) {
                 return const StudentOnlineClassesView();
               }
               if (_academicSubTab == 0) {
@@ -650,44 +594,19 @@ class _StudentShellState extends State<StudentShell> {
                   subjectsLoading: _loadingSubjects,
                   subjectsError: _subjectsError,
                   onRetrySubjects: _fetchSubjects,
-                  onSubjectSelected: (subject) {
-                    if (_selectedSubject?.id != subject.id) {
-                      setState(() => _selectedSubject = subject);
-                    }
-                  },
                   showBackButton: _canNavigateBack,
                   onBack: _navigateBack,
                 );
               }
-              if (_academicSubTab == 2) {
-                final classId = widget.user.classId ?? '';
-                final currentSub =
-                    _selectedSubject ??
-                    (_subjects.isNotEmpty ? _subjects.first : null);
-                return Column(
-                  children: [
-                    _buildSubjectSelectorChips(context, isMaterials: false),
-                    Expanded(
-                      child: CurriculumView(
-                        key: ValueKey('curr-$classId-${currentSub?.id}'),
-                        classId: classId,
-                        subjectId: currentSub?.id ?? '',
-                        showBackButton: _canNavigateBack,
-                        onBack: _navigateBack,
-                      ),
-                    ),
-                  ],
-                );
-              }
-              if (_academicSubTab == 4) {
+              if (_academicSubTab == 3) {
                 return const StudentBirthdaysView();
               }
-              if (_academicSubTab == 6) {
+              if (_academicSubTab == 5) {
                 return const ExamsListView(userRole: 'STUDENT');
               }
 
-              // AcademicsBloc handles Subtabs 3 (Classmates) and 5 (Teachers)
-              if (_academicSubTab == 3 &&
+              // AcademicsBloc handles subtabs 2 (Classmates) and 4 (Teachers).
+              if (_academicSubTab == 2 &&
                   ((widget.user.classId ?? '').isEmpty ||
                       (widget.user.sectionId ?? '').isEmpty)) {
                 return StudentRosterView(
@@ -734,9 +653,9 @@ class _StudentShellState extends State<StudentShell> {
                             const SizedBox(height: 16),
                             OutlinedButton(
                               onPressed: () {
-                                if (_academicSubTab == 3) {
+                                if (_academicSubTab == 2) {
                                   _loadClassmates();
-                                } else if (_academicSubTab == 5) {
+                                } else if (_academicSubTab == 4) {
                                   context.read<AcademicsBloc>().add(
                                     LoadSubjectTeachersEvent(),
                                   );
@@ -753,7 +672,7 @@ class _StudentShellState extends State<StudentShell> {
                     );
                   }
 
-                  if (_academicSubTab == 3 && state is RosterLoaded) {
+                  if (_academicSubTab == 2 && state is RosterLoaded) {
                     return StudentRosterView(
                       students: state.students,
                       isStudentClassmatesMode: true,
@@ -761,7 +680,7 @@ class _StudentShellState extends State<StudentShell> {
                     );
                   }
 
-                  if (_academicSubTab == 5 && state is SubjectTeachersLoaded) {
+                  if (_academicSubTab == 4 && state is SubjectTeachersLoaded) {
                     return SubjectTeachersView(
                       teachers: state.teachers,
                       onRetry: () =>
@@ -778,80 +697,6 @@ class _StudentShellState extends State<StudentShell> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildSubjectSelectorChips(
-    BuildContext context, {
-    required bool isMaterials,
-  }) {
-    if (_loadingSubjects) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: LinearProgressIndicator(minHeight: 2),
-      );
-    }
-    if (_subjects.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: _subjects.map((sub) {
-            final isSelected = _selectedSubject?.id == sub.id;
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                selected: isSelected,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                label: Text(
-                  sub.name,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected
-                        ? FontWeight.w600
-                        : FontWeight.normal,
-                    color: isSelected
-                        ? AppColors.surface
-                        : AppColors.primaryText,
-                  ),
-                ),
-                backgroundColor: AppColors.surface,
-                selectedColor: const Color(0xFF1677F2),
-                checkmarkColor: AppColors.surface,
-                side: BorderSide(
-                  color: isSelected
-                      ? const Color(0xFF1677F2)
-                      : const Color(0xFFE3ECF8),
-                ),
-                onSelected: (val) {
-                  if (val) {
-                    setState(() => _selectedSubject = sub);
-                    final classId = widget.user.classId ?? '';
-                    if (classId.isNotEmpty) {
-                      if (isMaterials) {
-                        context.read<MaterialsBloc>().add(
-                          LoadClassMaterialsEvent(classId, sub.id),
-                        );
-                      } else {
-                        context.read<CurriculumBloc>().add(
-                          LoadCurriculumUnitsEvent(classId, sub.id),
-                        );
-                      }
-                    }
-                  }
-                },
-              ),
-            );
-          }).toList(),
-        ),
-      ),
     );
   }
 

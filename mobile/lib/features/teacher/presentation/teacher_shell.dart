@@ -16,9 +16,6 @@ import '../../attendance/repository/attendance_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/models/user_model.dart';
-import '../../curriculum/bloc/curriculum_bloc.dart';
-import '../../curriculum/presentation/curriculum_view.dart';
-import '../../curriculum/repository/curriculum_repository.dart';
 import '../../homework/bloc/homework_bloc.dart';
 import '../../homework/presentation/teacher_homework_manage_view.dart';
 import '../../homework/repository/homework_repository.dart';
@@ -79,7 +76,7 @@ class _TeacherShellState extends State<TeacherShell> {
   int _selectedIndex = 0;
   int _attendanceSubTab = 0; // 0: Mark Class, 1: My Own Attendance
   int _classesSubTab =
-      0; // 0: Roster, 1: Homework, 2: Materials, 3: Syllabus, 4: Exams, 5: Update Student Details
+      0; // 0: Roster, 1: Homework, 2: Materials, 3: Exams, 4: Update Student Details
   int _leavesInitialTab = 0; // 0: My Leaves, 1: Student Leave Requests
   int _rosterSegment =
       0; // 0: Homeroom, 1: All Taught Students, 2: Classes & Sections
@@ -452,9 +449,6 @@ class _TeacherShellState extends State<TeacherShell> {
                 ..add(const LoadTeacherHomeworkEvent()),
         ),
         BlocProvider(
-          create: (ctx) => CurriculumBloc(ctx.read<CurriculumRepository>()),
-        ),
-        BlocProvider(
           create: (ctx) => MaterialsBloc(ctx.read<MaterialsRepository>()),
         ),
         BlocProvider(
@@ -799,10 +793,6 @@ class _TeacherShellState extends State<TeacherShell> {
                       context.read<MaterialsBloc>().add(
                         LoadClassMaterialsEvent(item.classId, item.subjectId),
                       );
-                    } else if (_classesSubTab == 3) {
-                      context.read<CurriculumBloc>().add(
-                        LoadCurriculumUnitsEvent(item.classId, item.subjectId),
-                      );
                     }
                   }
                 },
@@ -933,8 +923,8 @@ class _TeacherShellState extends State<TeacherShell> {
                 flex: 4,
                 child: _buildClassesPrimaryButton(
                   title: 'Update Student Details',
-                  isSelected: _classesSubTab == 5,
-                  onTap: () => _selectClassesSubTab(context, 5),
+                  isSelected: _classesSubTab == 4,
+                  onTap: () => _selectClassesSubTab(context, 4),
                 ),
               ),
               const SizedBox(width: 6),
@@ -966,11 +956,6 @@ class _TeacherShellState extends State<TeacherShell> {
                   ),
                   _buildClassesMenuItem(
                     tab: 3,
-                    title: 'Syllabus & Topics',
-                    icon: Icons.schema_outlined,
-                  ),
-                  _buildClassesMenuItem(
-                    tab: 4,
                     title: 'Examinations',
                     icon: Icons.assignment_outlined,
                   ),
@@ -1070,25 +1055,6 @@ class _TeacherShellState extends State<TeacherShell> {
                 );
               }
               if (_classesSubTab == 3) {
-                if (_activeClassId == null || _activeSubjectId == null) {
-                  return _buildNoAssignmentCard(
-                    'No subject allocated to load syllabus & topics.',
-                  );
-                }
-                return Column(
-                  children: [
-                    _buildAllocationSelectorChips(context),
-                    Expanded(
-                      child: CurriculumView(
-                        key: ValueKey('curr-$_activeClassId-$_activeSubjectId'),
-                        classId: _activeClassId!,
-                        subjectId: _activeSubjectId!,
-                      ),
-                    ),
-                  ],
-                );
-              }
-              if (_classesSubTab == 4) {
                 return Column(
                   children: [
                     _buildAllocationSelectorChips(context),
@@ -1104,7 +1070,7 @@ class _TeacherShellState extends State<TeacherShell> {
                 );
               }
 
-              // ClassesSubTab 0 (Student Roster) and 5 (Update Student Details)
+              // ClassesSubTab 0 (Student Roster) and 4 (Update Student Details)
               return _buildRosterSection(context);
             },
           ),
@@ -1161,7 +1127,7 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   Widget _buildClassesMenuButton() {
-    final isSelected = !const {0, 1, 5}.contains(_classesSubTab);
+    final isSelected = !const {0, 1, 4}.contains(_classesSubTab);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       width: 42,
@@ -1260,18 +1226,9 @@ class _TeacherShellState extends State<TeacherShell> {
         }
         break;
       case 3:
-        final classId = _activeClassId ?? '';
-        final subjectId = _activeSubjectId ?? '';
-        if (classId.isNotEmpty && subjectId.isNotEmpty) {
-          context.read<CurriculumBloc>().add(
-            LoadCurriculumUnitsEvent(classId, subjectId),
-          );
-        }
-        break;
-      case 4:
         context.read<ExamsBloc>().add(const LoadExamsEvent());
         break;
-      case 5:
+      case 4:
         _loadHomeroomRoster();
         break;
       case 6:
@@ -1287,7 +1244,7 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   Widget _buildRosterSection(BuildContext context) {
-    final isDetailsTab = _classesSubTab == 5;
+    final isDetailsTab = _classesSubTab == 4;
     final effectiveSegment = isDetailsTab ? 0 : _rosterSegment;
 
     return Column(
