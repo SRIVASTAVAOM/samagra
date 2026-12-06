@@ -75,7 +75,7 @@ export class MaterialsController {
   static async getMaterials(req: Request, res: Response): Promise<void> {
     try {
       const { classId, subjectId } = req.params;
-      const { sectionId } = req.query;
+      const sectionId = (req.query.section_id || req.query.sectionId) as string | undefined;
       if (!UUID_REGEX.test(classId) || !UUID_REGEX.test(subjectId) || (sectionId && !UUID_REGEX.test(String(sectionId)))) {
         res.status(400).json({ success: false, error: 'Invalid class, subject, or section identifier' });
         return;

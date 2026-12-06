@@ -677,6 +677,45 @@ export class AcademicsRepository {
           AND ts.class_id IS NOT NULL
           AND ts.section_id IS NOT NULL
           AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND ts.school_id = $2::uuid))
+      ),
+      teacher_subjects AS (
+        SELECT tsa.class_id, tsa.section_id, sub.id, sub.name, sub.code
+        FROM teacher_subject_allocations tsa
+        JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id
+        JOIN classes c ON tsa.class_id = c.id
+        JOIN subjects sub ON tsa.subject_id = sub.id
+        LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
+        WHERE tsa.staff_id = $1
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND sub.school_id = $2::uuid))
+          AND (
+            ay.id IS NULL
+            OR ay.is_current = TRUE
+            OR NOT EXISTS (
+              SELECT 1 FROM academic_years ay2
+              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
+            )
+          )
+        UNION
+        SELECT ts.class_id, ts.section_id, sub.id, sub.name, sub.code
+        FROM timetable_slots ts
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id
+        JOIN classes c ON ts.class_id = c.id
+        JOIN subjects sub ON ts.subject_id = sub.id
+        JOIN academic_years ay ON ts.academic_year_id = ay.id
+        WHERE ts.teacher_id = $1
+          AND ts.subject_id IS NOT NULL
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND sub.school_id = $2::uuid AND ts.school_id = $2::uuid))
+          AND (
+            ay.is_current = TRUE
+            OR NOT EXISTS (
+              SELECT 1 FROM academic_years ay2
+              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
+            )
+          )
       )
       SELECT DISTINCT ON (stp.id)
         stp.id,
@@ -700,49 +739,23 @@ export class AcademicsRepository {
           (
             SELECT json_agg(
               DISTINCT jsonb_build_object(
-                'id', sub.id,
-                'name', sub.name,
-                'code', sub.code
+                'id', assigned_subject.id,
+                'name', assigned_subject.name,
+                'code', assigned_subject.code
               )
             )
-            FROM teacher_subject_allocations tsa
-            JOIN subjects sub ON tsa.subject_id = sub.id
-            LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
-            WHERE tsa.staff_id = $1
-              AND tsa.class_id = stp.current_class_id
-              AND tsa.section_id = stp.current_section_id
-              AND COALESCE(sub.is_active, TRUE) = TRUE
-              AND ($2::uuid IS NULL OR sub.school_id = $2::uuid)
-              AND (
-                ay.id IS NULL
-                OR ay.is_current = TRUE
-                OR NOT EXISTS (
-                  SELECT 1 FROM academic_years ay2
-                  WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-                )
-              )
+            FROM teacher_subjects assigned_subject
+            WHERE assigned_subject.class_id = stp.current_class_id
+              AND assigned_subject.section_id = stp.current_section_id
           ),
           '[]'::json
         ) AS subjects,
         COALESCE(
           (
-            SELECT ARRAY_AGG(DISTINCT sub.id::text)
-            FROM teacher_subject_allocations tsa
-            JOIN subjects sub ON tsa.subject_id = sub.id
-            LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
-            WHERE tsa.staff_id = $1
-              AND tsa.class_id = stp.current_class_id
-              AND tsa.section_id = stp.current_section_id
-              AND COALESCE(sub.is_active, TRUE) = TRUE
-              AND ($2::uuid IS NULL OR sub.school_id = $2::uuid)
-              AND (
-                ay.id IS NULL
-                OR ay.is_current = TRUE
-                OR NOT EXISTS (
-                  SELECT 1 FROM academic_years ay2
-                  WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-                )
-              )
+            SELECT ARRAY_AGG(DISTINCT assigned_subject.id::text)
+            FROM teacher_subjects assigned_subject
+            WHERE assigned_subject.class_id = stp.current_class_id
+              AND assigned_subject.section_id = stp.current_section_id
           ),
           '{}'::text[]
         ) AS subject_ids

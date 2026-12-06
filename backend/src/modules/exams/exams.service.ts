@@ -68,18 +68,42 @@ export class ExamsService {
     staffId: string,
     classId: string,
     subjectId: string,
-    sectionId?: string | null
+    sectionId?: string | null,
+    schoolId?: string
   ): Promise<void> {
-    let query = `
-      SELECT 1 FROM teacher_subject_allocations
-      WHERE staff_id = $1 AND class_id = $2 AND subject_id = $3
+    const query = `
+      SELECT 1
+      FROM teacher_subject_allocations tsa
+      JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON tsa.class_id = c.id
+      JOIN subjects sub ON tsa.subject_id = sub.id
+      WHERE tsa.staff_id = $1
+        AND tsa.class_id = $2
+        AND tsa.subject_id = $3
+        AND ($4::uuid IS NULL OR tsa.section_id = $4)
+        AND ($5::uuid IS NULL OR (u.school_id = $5 AND c.school_id = $5 AND sub.school_id = $5))
+      UNION
+      SELECT 1
+      FROM timetable_slots ts
+      JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON ts.class_id = c.id
+      JOIN subjects sub ON ts.subject_id = sub.id
+      WHERE ts.teacher_id = $1
+        AND ts.class_id = $2
+        AND ts.subject_id = $3
+        AND ($4::uuid IS NULL OR ts.section_id = $4)
+        AND ($5::uuid IS NULL OR (ts.school_id = $5 AND u.school_id = $5 AND c.school_id = $5 AND sub.school_id = $5))
+      LIMIT 1;
     `;
-    const params: any[] = [staffId, classId, subjectId];
-    if (sectionId) {
-      params.push(sectionId);
-      query += ` AND section_id = $${params.length}`;
-    }
-    const { rows } = await pool.query(query, params);
+    const { rows } = await pool.query(query, [
+      staffId,
+      classId,
+      subjectId,
+      sectionId || null,
+      schoolId || null,
+    ]);
     if (rows.length === 0) {
       throw {
         statusCode: 403,
@@ -330,7 +354,13 @@ export class ExamsService {
       // Full access for administrators
     } else if (user.roles.includes('TEACHER')) {
       // Verify teacher allocation
-      await this.verifyTeacherAllocation(user.profileId!, datesheet.class_id, datesheet.subject_id, sectionId);
+      await this.verifyTeacherAllocation(
+        user.profileId!,
+        datesheet.class_id,
+        datesheet.subject_id,
+        sectionId,
+        user.schoolId
+      );
     } else {
       throw { statusCode: 403, message: 'Access denied.' };
     }

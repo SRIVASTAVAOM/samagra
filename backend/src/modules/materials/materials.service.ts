@@ -31,27 +31,56 @@ export class MaterialsService {
     staffId: string,
     classId: string,
     subjectId: string,
-    sectionId?: string
+    sectionId?: string,
+    schoolId?: string
   ): Promise<void> {
-    let query = `
-      SELECT 1 FROM teacher_subject_allocations 
-      WHERE staff_id = $1 AND class_id = $2 AND subject_id = $3
+    const query = `
+      SELECT 1
+      FROM teacher_subject_allocations tsa
+      JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON tsa.class_id = c.id
+      JOIN subjects sub ON tsa.subject_id = sub.id
+      WHERE tsa.staff_id = $1
+        AND tsa.class_id = $2
+        AND tsa.subject_id = $3
+        AND ($4::uuid IS NULL OR tsa.section_id IS NULL OR tsa.section_id = $4)
+        AND ($5::uuid IS NULL OR (u.school_id = $5 AND c.school_id = $5 AND sub.school_id = $5))
       UNION
-      SELECT 1 FROM staff_assignments
-      WHERE staff_id = $1 AND class_id = $2
+      SELECT 1
+      FROM timetable_slots ts
+      JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON ts.class_id = c.id
+      JOIN subjects sub ON ts.subject_id = sub.id
+      WHERE ts.teacher_id = $1
+        AND ts.class_id = $2
+        AND ts.subject_id = $3
+        AND ($4::uuid IS NULL OR ts.section_id = $4)
+        AND ($5::uuid IS NULL OR (ts.school_id = $5 AND u.school_id = $5 AND c.school_id = $5 AND sub.school_id = $5))
+      UNION
+      SELECT 1
+      FROM staff_assignments sa
+      JOIN staff_profiles sp ON sa.staff_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON sa.class_id = c.id
+      WHERE sa.staff_id = $1
+        AND sa.class_id = $2
+        AND ($4::uuid IS NULL OR sa.section_id IS NULL OR sa.section_id = $4)
+        AND ($5::uuid IS NULL OR (u.school_id = $5 AND c.school_id = $5))
+      LIMIT 1;
     `;
-    const params: any[] = [staffId, classId, subjectId];
-
-    if (sectionId) {
-      query += ` AND (section_id IS NULL OR section_id = $4)`;
-      params.push(sectionId);
-    }
-
-    const { rows } = await pool.query(query, params);
+    const { rows } = await pool.query(query, [
+      staffId,
+      classId,
+      subjectId,
+      sectionId || null,
+      schoolId || null,
+    ]);
     if (rows.length === 0) {
       throw {
         statusCode: 403,
-        message: 'Teachers can only upload materials for their allocated classes and subjects.',
+        message: 'Teachers can only access materials for assigned classes and subjects.',
       };
     }
   }
@@ -99,7 +128,13 @@ export class MaterialsService {
     }
 
     // 3. Authorization Check
-    await this.verifyTeacherAllocation(user.profileId!, data.classId, data.subjectId, data.sectionId);
+    await this.verifyTeacherAllocation(
+      user.profileId!,
+      data.classId,
+      data.subjectId,
+      data.sectionId,
+      user.schoolId
+    );
 
     // 4. Server-Generated Secure Key (prevent arbitrary client paths)
     const sanitizedFileName = data.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -180,21 +215,13 @@ export class MaterialsService {
 
     // If teacher, check allocation
     if (user.roles.includes('TEACHER')) {
-      const { rows } = await pool.query(
-        `SELECT 1 FROM staff_assignments sa
-         JOIN staff_profiles sp ON sa.staff_id = sp.id
-         JOIN users u ON sp.user_id = u.id
-         WHERE sa.staff_id = $1 AND sa.class_id = $2 AND u.school_id = $3
-         UNION
-         SELECT 1 FROM teacher_subject_allocations tsa
-         JOIN staff_profiles sp ON tsa.staff_id = sp.id
-         JOIN users u ON sp.user_id = u.id
-         WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND u.school_id = $3;`,
-        [user.profileId, classId, user.schoolId]
+      await this.verifyTeacherAllocation(
+        user.profileId!,
+        classId,
+        subjectId,
+        sectionId,
+        user.schoolId
       );
-      if (rows.length === 0) {
-        throw { statusCode: 403, message: 'Teachers can only access study materials for their allocated classes.' };
-      }
     }
 
     return await MaterialsRepository.getMaterialsByClassAndSubject(classId, subjectId, sectionId, user.schoolId);

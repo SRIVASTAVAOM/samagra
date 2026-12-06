@@ -723,19 +723,40 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
     List<Map<String, String>> classOptions = [];
     try {
-      final res = await client.get('${ApiEndpoints.baseUrl}/academics/teacher/allocations');
-      final rows = (res.data['data'] as List<dynamic>?) ?? [];
+      final res = await client.get(ApiEndpoints.myAllocations);
+      final response = res.data;
+      if (response is! Map) {
+        throw const FormatException('Unexpected teacher allocations response.');
+      }
+      final rawData = response['data'];
+      final data = rawData is Map ? rawData : response;
       final seen = <String>{};
-      for (final r in rows) {
-        final m = r as Map<String, dynamic>;
-        final cid = m['class_id']?.toString() ?? '';
-        final cname = m['class_name']?.toString() ?? 'Class';
+      void addClass(dynamic value) {
+        if (value is! Map) return;
+        final cid = value['class_id']?.toString() ?? '';
+        final cname = value['class_name']?.toString() ?? 'Class';
         if (cid.isNotEmpty && seen.add(cid)) {
           classOptions.add({'id': cid, 'name': cname});
         }
       }
+
+      addClass(data['homeroom']);
+      final rawAllocations = data['allocations'];
+      if (rawAllocations is List) {
+        for (final allocation in rawAllocations) {
+          addClass(allocation);
+        }
+      } else {
+        throw const FormatException('Teacher allocations are missing.');
+      }
       if (classOptions.isNotEmpty) selectedClassId = classOptions.first['id'];
-    } catch (_) {}
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load taught classes: $error')),
+        );
+      }
+    }
 
     if (!context.mounted) return;
     await showModalBottomSheet<void>(

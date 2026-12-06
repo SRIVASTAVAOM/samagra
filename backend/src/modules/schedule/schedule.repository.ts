@@ -112,6 +112,7 @@ export class ScheduleRepository {
        FROM student_profiles sp
        JOIN users u ON sp.user_id = u.id
        WHERE sp.user_id = $1
+         AND sp.is_active = TRUE
        LIMIT 1;`,
       [userId]
     );
@@ -320,6 +321,21 @@ export class ScheduleRepository {
         AND tsa.class_id = $3 
         AND tsa.section_id = $4 
         AND tsa.subject_id = $5
+      UNION
+      SELECT 1 FROM timetable_slots ts
+      JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
+      JOIN users u ON sp.user_id = u.id
+      JOIN classes c ON ts.class_id = c.id
+      JOIN subjects sub ON ts.subject_id = sub.id
+      WHERE ts.school_id = $1
+        AND u.school_id = $1
+        AND c.school_id = $1
+        AND sub.school_id = $1
+        AND sp.id = $2
+        AND ts.class_id = $3
+        AND ts.section_id = $4
+        AND ts.subject_id = $5
+        AND COALESCE(sub.is_active, TRUE) = TRUE
       UNION
       SELECT 1 FROM staff_assignments sa
       JOIN staff_profiles sp ON sa.staff_id = sp.id
