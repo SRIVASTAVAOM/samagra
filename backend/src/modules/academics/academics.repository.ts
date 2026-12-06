@@ -427,14 +427,15 @@ export class AcademicsRepository {
             )
           )
         UNION
-        SELECT DISTINCT ON (sub.id, sp.id)
-          sp.id AS teacher_id,
-          CONCAT(sp.first_name, ' ', sp.last_name) AS teacher_name,
-          sp.employee_code,
-          sp.designation,
-          sp.qualification,
+        SELECT
+          sub.id::text AS subject_id,
           sub.name AS subject_name,
           sub.code AS subject_code,
+          COALESCE(sub.type, 'THEORY') AS subject_type,
+          TRIM(CONCAT(sp.first_name, ' ', COALESCE(sp.last_name, ''))) AS teacher_name,
+          sp.employee_code,
+          sp.qualification,
+          COALESCE(NULLIF(TRIM(sp.phone), ''), sp.emergency_phone) AS teacher_phone,
           COALESCE(NULLIF(TRIM(sp.phone), ''), sp.emergency_phone) AS emergency_phone,
           sp.photo_url,
           sp.photo_url AS avatar_url,
@@ -447,7 +448,7 @@ export class AcademicsRepository {
          AND stp.current_section_id = ts.section_id
          AND ts.school_id = u_stu.school_id
         JOIN subjects sub ON ts.subject_id = sub.id AND sub.school_id = u_stu.school_id
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
         WHERE stp.id = $1
           AND stp.is_active = TRUE
@@ -579,12 +580,12 @@ export class AcademicsRepository {
             0
           ) AS student_count
         FROM timetable_slots ts
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u ON sp.user_id = u.id
         JOIN classes c ON ts.class_id = c.id
         JOIN sections s ON ts.section_id = s.id AND s.class_id = c.id
         JOIN subjects sub ON ts.subject_id = sub.id
-        WHERE ts.staff_id = $1
+        WHERE ts.teacher_id = $1
           AND ts.subject_id IS NOT NULL
           AND COALESCE(sub.is_active, TRUE) = TRUE
           ${schoolFilterTs}
@@ -669,10 +670,10 @@ export class AcademicsRepository {
         UNION
         SELECT ts.class_id, ts.section_id
         FROM timetable_slots ts
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u_stf ON sp.user_id = u_stf.id
         JOIN classes c ON ts.class_id = c.id
-        WHERE ts.staff_id = $1
+        WHERE ts.teacher_id = $1
           AND ts.class_id IS NOT NULL
           AND ts.section_id IS NOT NULL
           AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND ts.school_id = $2::uuid))

@@ -55,7 +55,7 @@ export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope>
      UNION
      SELECT class_id, section_id, subject_id
        FROM timetable_slots
-      WHERE staff_id = $1 AND academic_year_id = $2 AND school_id = $3 AND subject_id IS NOT NULL`,
+      WHERE teacher_id = $1 AND academic_year_id = $2 AND school_id = $3 AND subject_id IS NOT NULL`,
     [w.staffId, sessionId, w.schoolId]
   )) {
     const k = cs(r.class_id, r.section_id);

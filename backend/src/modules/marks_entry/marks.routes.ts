@@ -39,7 +39,7 @@ router.get('/my-results', authenticateToken as any, requireRole(['STUDENT']) as 
     SELECT m.test_key, m.subject_key, m.marks, m.is_absent, m.updated_at,
            g.structure
       FROM exam_marks m
-      JOIN student_enrollments se ON se.student_id = m.student_id AND se.academic_year_id = m.session_id
+      JOIN fee_enrollments se ON se.student_id = m.student_id AND se.session_id = m.session_id
       JOIN exam_group_classes gc ON gc.session_id = m.session_id AND gc.class_id = se.class_id
       JOIN exam_groups g ON g.id = gc.group_id
      WHERE m.school_id = $1 AND m.session_id = $2 AND m.student_id = $3
