@@ -69,6 +69,8 @@ export default function SuperAdminPage() {
   const [configBranding, setConfigBranding] = useState({
     name: '',
     affiliation: 'Affiliated to CBSE, New Delhi',
+    logoUrl: '',
+    campusImageUrl: '',
     address: '',
     phone: '',
     email: '',
@@ -90,6 +92,10 @@ export default function SuperAdminPage() {
     setConfigBranding({
       name: school.name || '',
       affiliation: existingBranding.affiliation || 'Affiliated to CBSE, New Delhi',
+      logoUrl: typeof existingBranding.logoUrl === 'string' ? existingBranding.logoUrl : '',
+      campusImageUrl: typeof existingBranding.campusImageUrl === 'string' && existingBranding.campusImageUrl
+        ? existingBranding.campusImageUrl
+        : typeof existingBranding.heroImageUrl === 'string' ? existingBranding.heroImageUrl : '',
       address: school.address || existingBranding.address || '',
       phone: school.contact_phone || existingBranding.phone || school.admin_phone || '',
       email: school.contact_email || existingBranding.email || school.admin_email || '',
@@ -101,12 +107,18 @@ export default function SuperAdminPage() {
     if (!configModalSchool) return;
     setSavingConfig(true);
     try {
+      const campusImageUrl = configBranding.campusImageUrl.trim();
       await api.superAdmin.updateSchoolConfig(configModalSchool.id, {
         name: configBranding.name,
         contactEmail: configBranding.email,
         contactPhone: configBranding.phone,
         address: configBranding.address,
-        branding: configBranding,
+        branding: {
+          ...configBranding,
+          logoUrl: configBranding.logoUrl.trim(),
+          campusImageUrl,
+          heroImageUrl: campusImageUrl,
+        },
         features: configFeatures,
       });
       alert(`Configuration updated for "${configBranding.name}"!`);
@@ -1168,6 +1180,26 @@ export default function SuperAdminPage() {
                     onChange={(e) => setConfigBranding({ ...configBranding, affiliation: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 outline-none focus:border-teal-500"
                     placeholder="e.g. Affiliated to CBSE, New Delhi | Affiliation No. 213000"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">School Logo URL</label>
+                  <input
+                    type="url"
+                    value={configBranding.logoUrl}
+                    onChange={(e) => setConfigBranding({ ...configBranding, logoUrl: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 outline-none focus:border-teal-500"
+                    placeholder="https://example.com/school-logo.png"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Campus / Hero Image URL</label>
+                  <input
+                    type="url"
+                    value={configBranding.campusImageUrl}
+                    onChange={(e) => setConfigBranding({ ...configBranding, campusImageUrl: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 outline-none focus:border-teal-500"
+                    placeholder="https://example.com/campus.jpg"
                   />
                 </div>
                 <div className="space-y-1">

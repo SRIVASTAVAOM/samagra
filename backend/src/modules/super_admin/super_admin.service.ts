@@ -411,6 +411,15 @@ export class SuperAdminService {
     const existing = current.rows[0];
     const currentBranding = existing.branding_config || {};
     const currentMenu = existing.menu_config || {};
+    const brandingUpdates = { ...(data.branding || {}) };
+    for (const key of ['logoUrl', 'campusImageUrl', 'heroImageUrl']) {
+      const value = brandingUpdates[key];
+      if (typeof value === 'string') {
+        brandingUpdates[key] = value.trim();
+      } else {
+        delete brandingUpdates[key];
+      }
+    }
 
     const resolvedName = nextName ?? existing.name;
     const resolvedEmail = nextEmail ?? existing.contact_email;
@@ -419,7 +428,7 @@ export class SuperAdminService {
 
     const mergedBranding = {
       ...currentBranding,
-      ...(data.branding || {}),
+      ...brandingUpdates,
       ...(resolvedName ? { name: resolvedName } : {}),
       ...(resolvedAddress ? { address: resolvedAddress } : {}),
       ...(resolvedPhone ? { phone: resolvedPhone } : {}),
