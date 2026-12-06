@@ -1,8 +1,13 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1Maths } from './support/seedTeacher';
+import { mockCloudinary } from './support/mockCloudinary';
 
 describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
+  // jest resets mocks before every test (resetMocks), so the storage stand-in is set each time
+  beforeEach(() => mockCloudinary());
+
   let teacherToken: string;
   let studentToken: string;
   let adminToken: string;
@@ -30,11 +35,10 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
     adminToken = mLogin.body.data.token;
 
     // Fetch Class & Subject
-    const classRes = await pool.query(`SELECT id FROM classes WHERE name = 'Grade 10' LIMIT 1;`);
-    classId = classRes.rows[0].id;
-
-    const subRes = await pool.query(`SELECT id FROM subjects WHERE code = 'MATH10' LIMIT 1;`);
-    mathSubjectId = subRes.rows[0].id;
+    // The class, section and Maths subject that teacher1 teaches (restored if another test changed allocations)
+    const alloc = await ensureTeacher1Maths();
+    classId = alloc.classId;
+    mathSubjectId = alloc.subjectId;
   });
 
   afterAll(async () => {
@@ -145,6 +149,15 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body.data.length).toBeGreaterThan(0);
     });
+
+    it('should reject invalid UUID classId/subjectId cleanly with 400', async () => {
+      const res = await request(app)
+        .get('/api/v1/materials/class/not-a-uuid/also-not-uuid')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
   });
 
   describe('GET /api/v1/materials/:id/download-url', () => {
@@ -158,6 +171,15 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
       expect(res.body.data).toHaveProperty('downloadUrl');
       expect(res.body.data).toHaveProperty('fileName');
       expect(res.body.data).toHaveProperty('contentType');
+    });
+
+    it('should reject invalid material UUID with 400', async () => {
+      const res = await request(app)
+        .get('/api/v1/materials/invalid-uuid/download-url')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
     });
   });
 
@@ -256,6 +278,18 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+    });
+  });
+  describe('File storage not configured', () => {
+    it('refuses an upload with a clear message instead of pretending to store the file', async () => {
+      jest.restoreAllMocks(); // real Cloudinary service, no credentials in tests
+      const res = await request(app)
+        .post('/api/v1/materials/presigned-upload-url')
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ classId, subjectId: mathSubjectId, title: 'No storage', fileName: 'a.pdf', fileSizeBytes: 1000, contentType: 'application/pdf' });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toContain('Cloudinary storage credentials are not configured');
     });
   });
 });

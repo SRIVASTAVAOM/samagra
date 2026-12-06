@@ -20,6 +20,7 @@ class UploadMaterialEvent extends MaterialsEvent {
   final String subjectId;
   final String title;
   final String? description;
+  final String? materialType;
   final String fileName;
   final List<int> fileBytes;
   final String contentType;
@@ -30,6 +31,7 @@ class UploadMaterialEvent extends MaterialsEvent {
     required this.subjectId,
     required this.title,
     this.description,
+    this.materialType,
     required this.fileName,
     required this.fileBytes,
     required this.contentType,
@@ -64,8 +66,13 @@ class MaterialsLoaded extends MaterialsState {
   final List<AcademicMaterialModel> materials;
   final String? classId;
   final String? subjectId;
-
-  const MaterialsLoaded(this.materials, {this.classId, this.subjectId});
+  final String? sectionId;
+  const MaterialsLoaded(
+    this.materials, {
+    this.classId,
+    this.subjectId,
+    this.sectionId,
+  });
 }
 
 class MaterialOperationSuccess extends MaterialsState {
@@ -79,13 +86,16 @@ class MaterialsError extends MaterialsState {
   final String message;
   final String? classId;
   final String? subjectId;
-
   const MaterialsError(this.message, {this.classId, this.subjectId});
 }
 
 // --- BLoC ---
 class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
   final MaterialsRepository _repository;
+  List<AcademicMaterialModel> _cachedMaterials = [];
+
+  List<AcademicMaterialModel> get cachedMaterials =>
+      List.unmodifiable(_cachedMaterials);
 
   MaterialsBloc(this._repository) : super(const MaterialsInitial()) {
     on<LoadClassMaterialsEvent>(_onLoadMaterials);
@@ -104,21 +114,10 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         event.subjectId,
         sectionId: event.sectionId,
       );
-      emit(
-        MaterialsLoaded(
-          list,
-          classId: event.classId,
-          subjectId: event.subjectId,
-        ),
-      );
+      _cachedMaterials = list;
+      emit(MaterialsLoaded(list));
     } catch (e) {
-      emit(
-        MaterialsError(
-          e.toString(),
-          classId: event.classId,
-          subjectId: event.subjectId,
-        ),
-      );
+      emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
     }
   }
 
@@ -135,6 +134,7 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         subjectId: event.subjectId,
         title: event.title,
         description: event.description,
+        materialType: event.materialType,
         fileName: event.fileName,
         fileSizeBytes: event.fileBytes.length,
         contentType: event.contentType,
@@ -160,21 +160,10 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         event.subjectId,
         sectionId: event.sectionId,
       );
-      emit(
-        MaterialsLoaded(
-          list,
-          classId: event.classId,
-          subjectId: event.subjectId,
-        ),
-      );
+      _cachedMaterials = list;
+      emit(MaterialsLoaded(list));
     } catch (e) {
-      emit(
-        MaterialsError(
-          e.toString(),
-          classId: event.classId,
-          subjectId: event.subjectId,
-        ),
-      );
+      emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
     }
   }
 
@@ -190,7 +179,7 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
         fileName: res.fileName,
       ));
     } catch (e) {
-      emit(MaterialsError(e.toString()));
+      emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
     }
   }
 }

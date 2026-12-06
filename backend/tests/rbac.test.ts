@@ -1,148 +1,100 @@
+/**
+ * Role-based access with the four roles of the platform (SUPER_ADMIN, ADMIN, TEACHER, STUDENT)
+ * and the student's own-record scope. Uses the demo logins made by the seed.
+ */
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
 
+const login = async (identifier: string) => {
+  const r = await request(app).post('/api/v1/auth/login').send({ identifier, password: 'Password@123' });
+  if (r.status !== 200) throw new Error(`Login of ${identifier} failed: ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.data as { token: string; user: { profileId: string } };
+};
+
 describe('Role-Based Authorization & Scope Tests', () => {
-  let studentToken: string;
-  let studentProfileId: string;
-  let teacherToken: string;
-  let accountantToken: string;
-  let coordinatorToken: string;
-  let coordinatorWingId: string;
-  let managementToken: string;
+  const tok: Record<string, string> = {};
+  let studentProfileId = '';
 
   beforeAll(async () => {
-    // 1. Login Student
-    const studentRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'student1', password: 'Password@123' });
-    studentToken = studentRes.body.data.token;
-    studentProfileId = studentRes.body.data.user.profileId;
-
-    // 2. Login Teacher
-    const teacherRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'teacher1', password: 'Password@123' });
-    teacherToken = teacherRes.body.data.token;
-
-    // 3. Login Accountant
-    const accountantRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'accountant1', password: 'Password@123' });
-    accountantToken = accountantRes.body.data.token;
-
-    // 4. Login Coordinator
-    const coordinatorRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
-    coordinatorToken = coordinatorRes.body.data.token;
-    coordinatorWingId = coordinatorRes.body.data.user.wingId;
-
-    // 5. Login Management
-    const mgmtRes = await request(app)
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'management1', password: 'Password@123' });
-    managementToken = mgmtRes.body.data.token;
+    const s = await login('student1');
+    tok.student = s.token;
+    studentProfileId = s.user.profileId;
+    tok.teacher = (await login('teacher1')).token;
+    tok.admin = (await login('management1')).token;
+    tok.superAdmin = (await login('superadmin')).token;
   });
 
-  afterAll(async () => {
-    await pool.end();
-  });
+  const zone = (z: string, who: string) => request(app).get(`/api/v1/test-rbac/${z}`).set('Authorization', `Bearer ${tok[who]}`);
 
   describe('Role-Based Restrictions (Cross-Role Protection)', () => {
-    it('Accountant can access /accountant-zone', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/accountant-zone')
-        .set('Authorization', `Bearer ${accountantToken}`);
+    it.each([
+      ['student-zone', 'student'], ['teacher-zone', 'teacher'], ['admin-zone', 'admin'], ['super-admin-zone', 'superAdmin'],
+    ])('%s opens for its own role (%s)', async (z, who) => {
+      const res = await zone(z, who);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
     });
 
-    it('Student CANNOT access /accountant-zone (must return 403 Forbidden)', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/accountant-zone')
-        .set('Authorization', `Bearer ${studentToken}`);
+    it.each([
+      ['admin-zone', 'student'], ['admin-zone', 'teacher'], ['teacher-zone', 'student'], ['student-zone', 'teacher'],
+      ['super-admin-zone', 'admin'], ['super-admin-zone', 'teacher'],
+    ])('%s is refused to %s with 403 Forbidden', async (z, who) => {
+      const res = await zone(z, who);
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);
       expect(res.body.error).toContain('Forbidden');
     });
 
-    it('Teacher CANNOT access /management-zone (must return 403 Forbidden)', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/management-zone')
-        .set('Authorization', `Bearer ${teacherToken}`);
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
-    });
-
-    it('Management can access /management-zone', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/management-zone')
-        .set('Authorization', `Bearer ${managementToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('Teacher can access /teacher-zone', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/teacher-zone')
-        .set('Authorization', `Bearer ${teacherToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('Student can access /student-zone', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/student-zone')
-        .set('Authorization', `Bearer ${studentToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('Coordinator can access /coordinator-zone', async () => {
-      const res = await request(app)
-        .get('/api/v1/test-rbac/coordinator-zone')
-        .set('Authorization', `Bearer ${coordinatorToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
+    it('rejects a request without a token with 401', async () => {
+      const res = await request(app).get('/api/v1/test-rbac/admin-zone');
+      expect(res.status).toBe(401);
     });
   });
 
   describe('Resource-Level Scope Enforcement', () => {
-    it('Coordinator CAN access their assigned wing', async () => {
-      const res = await request(app)
-        .get(`/api/v1/test-rbac/coordinator-wing/${coordinatorWingId}`)
-        .set('Authorization', `Bearer ${coordinatorToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('Coordinator CANNOT access an unassigned wing (returns 403 Forbidden)', async () => {
-      const randomWingId = '00000000-0000-0000-0000-000000000099';
-      const res = await request(app)
-        .get(`/api/v1/test-rbac/coordinator-wing/${randomWingId}`)
-        .set('Authorization', `Bearer ${coordinatorToken}`);
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
-      expect(res.body.error).toContain('not assigned to this wing scope');
-    });
-
     it('Student CAN access their own student profile ID', async () => {
       const res = await request(app)
         .get(`/api/v1/test-rbac/student-profile/${studentProfileId}`)
-        .set('Authorization', `Bearer ${studentToken}`);
+        .set('Authorization', `Bearer ${tok.student}`);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
     });
 
     it('Student CANNOT access another student profile ID (returns 403 Forbidden)', async () => {
-      const otherStudentProfileId = '00000000-0000-0000-0000-000000000088';
       const res = await request(app)
-        .get(`/api/v1/test-rbac/student-profile/${otherStudentProfileId}`)
-        .set('Authorization', `Bearer ${studentToken}`);
+        .get('/api/v1/test-rbac/student-profile/00000000-0000-0000-0000-000000000088')
+        .set('Authorization', `Bearer ${tok.student}`);
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);
       expect(res.body.error).toContain('Students can only access their own records');
     });
   });
+});
+
+describe('Fresh data on every open', () => {
+  it('API answers are never cached by the browser', async () => {
+    const res = await request(app).get('/api/v1/auth/me');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers.etag).toBeUndefined();
+  });
+});
+
+describe('School branding for teachers', () => {
+  it('a teacher can read the school branding but not change it', async () => {
+    const t = await request(app).post('/api/v1/auth/login').send({ identifier: 'teacher1', password: 'Password@123' });
+    const token = t.body.data.token;
+    const get = await request(app).get('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${token}`);
+    expect(get.status).toBe(200);
+    expect(get.body.data.name).toBeDefined();
+    const patch = await request(app).patch('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${token}`).send({ name: 'Hacked' });
+    expect(patch.status).toBe(403);
+    const s = await request(app).post('/api/v1/auth/login').send({ identifier: 'student1', password: 'Password@123' });
+    const sg = await request(app).get('/api/v1/admin/tenant-config').set('Authorization', `Bearer ${s.body.data.token}`);
+    expect(sg.status).toBe(403);
+  });
+});
+
+afterAll(async () => {
+  await pool.end();
 });

@@ -1,11 +1,17 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/dio_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/school_header_badge.dart';
+import '../../../../core/widgets/user_avatar.dart';
+import '../../../academics/models/classmate_birthday_model.dart';
 import '../../../../core/widgets/dashboard_notices_empty_state.dart';
 import '../../../../core/widgets/dashboard_quick_link_card.dart';
 import '../../../academics/models/teacher_allocation_model.dart';
+import '../../../academics/repository/academics_repository.dart';
 import '../../../auth/models/user_model.dart';
 import '../../../homework/bloc/homework_bloc.dart';
 import '../../../leaves/bloc/leaves_bloc.dart';
@@ -56,6 +62,7 @@ class TeacherDashboardView extends StatefulWidget {
 
 class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   List<NoticeModel>? _cachedNotices;
+  List<ClassmateBirthdayModel>? _homeroomBirthdays;
   List<String>? _customQuickLinkKeys;
   final SecureStorageService _storageService = SecureStorageService();
 
@@ -72,6 +79,34 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   void initState() {
     super.initState();
     _fetchInitialData();
+    _fetchHomeroomBirthdays();
+  }
+
+  @override
+  void didUpdateWidget(covariant TeacherDashboardView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.allocations?.homeroom == null &&
+        widget.allocations?.homeroom != null) {
+      _fetchHomeroomBirthdays();
+    }
+  }
+
+  Future<void> _fetchHomeroomBirthdays() async {
+    if (!mounted || widget.allocations?.homeroom == null) return;
+    try {
+      AcademicsRepository? academicsRepo;
+      try {
+        academicsRepo = context.read<AcademicsRepository>();
+      } catch (_) {}
+      if (academicsRepo != null) {
+        final birthdays = await academicsRepo.getClassmatesBirthdays();
+        if (mounted) {
+          setState(() {
+            _homeroomBirthdays = birthdays;
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _fetchInitialData() async {
@@ -98,7 +133,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         repo = context.read<StudentFeaturesRepository>();
       } catch (_) {}
       if (repo != null) {
-        final notices = await repo.getNotices();
+        final notices = await repo.getTeacherNotices();
         if (mounted) {
           setState(() {
             _cachedNotices = notices;
@@ -145,9 +180,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               context.read<ProfileBloc>().add(LoadStaffProfileEvent());
               try {
                 final repo = context.read<StudentFeaturesRepository>();
-                final notices = await repo.getNotices();
+                final notices = await repo.getTeacherNotices();
                 if (mounted) setState(() => _cachedNotices = notices);
               } catch (_) {}
+              await _fetchHomeroomBirthdays();
               await Future.delayed(const Duration(milliseconds: 300));
             },
             child: SingleChildScrollView(
@@ -165,6 +201,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   const SizedBox(height: 10),
                   _buildOverviewSection(context),
                   const SizedBox(height: 20),
+
+                  if (_homeroomBirthdays != null && _homeroomBirthdays!.isNotEmpty) ...[
+                    _buildTodayBirthdaysCard(context, _homeroomBirthdays!),
+                    const SizedBox(height: 20),
+                  ],
 
                   // BLOCK 3: Notices / Circulars Preview Box
                   _buildNoticesSection(context),
@@ -191,21 +232,13 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     final rawSchoolName = profile?.schoolName?.trim();
     final schoolName = (rawSchoolName != null && rawSchoolName.isNotEmpty)
         ? rawSchoolName
-        : 'SAMAGRA';
+        : (widget.user.schoolName?.trim().isNotEmpty == true ? widget.user.schoolName!.trim() : null);
 
     final teacherName = (profile?.firstName != null && profile!.firstName.trim().isNotEmpty)
         ? '${profile.firstName} ${profile.lastName}'.trim()
         : widget.user.displayName;
 
     final designation = profile?.designation?.trim();
-
-    final initials = teacherName.isNotEmpty
-        ? teacherName
-            .split(' ')
-            .take(2)
-            .map((e) => e.isNotEmpty ? e[0].toUpperCase() : '')
-            .join()
-        : 'T';
 
     final isClassTeacher = widget.allocations?.homeroom != null || profile?.isClassTeacher == true;
     final homeroomInfo = widget.allocations?.homeroom != null
@@ -246,15 +279,22 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
-                        schoolName.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: AppColors.indigo200,
+                      child: SchoolHeaderBadge(schoolName: schoolName),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                      ),
+                      child: const Text(
+                        '2026-2027',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -308,34 +348,24 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
             ),
           ),
           const SizedBox(width: 14),
-          // Clean monogram circle avatar with indigo gradient
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              gradient: AppColors.indigoGradient,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.35),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.indigo500.withValues(alpha: 0.4),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+          // Unified profile photo / monogram avatar
+          UserAvatar(
+            name: teacherName,
+            avatarUrl: profile?.avatarUrl ?? widget.user.avatarUrl,
+            radius: 24,
+            fontSize: 16,
+            backgroundGradient: AppColors.indigoGradient,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.35),
+              width: 1.5,
             ),
-            alignment: Alignment.center,
-            child: Text(
-              initials,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.indigo500.withValues(alpha: 0.4),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
               ),
-            ),
+            ],
           ),
         ],
       ),
@@ -573,7 +603,280 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     );
   }
 
+  Widget _buildTodayBirthdaysCard(
+    BuildContext context,
+    List<ClassmateBirthdayModel> birthdays,
+  ) {
+    final homeroom = widget.allocations?.homeroom;
+    final classLabel = homeroom != null
+        ? '${homeroom.className} ${homeroom.sectionName}'
+        : 'Homeroom';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.cake_outlined, size: 16, color: AppColors.primaryAccent),
+                  const SizedBox(width: 6),
+                  Text(
+                    "Today's Class Birthdays ($classLabel)",
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryText,
+                    ),
+                  ),
+                ],
+              ),
+              InkWell(
+                onTap: () => widget.onNavigateToTab?.call(2, classesSubTab: 9),
+                child: const Text(
+                  'View All',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryAccent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...birthdays.take(3).map(
+                (b) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      UserAvatar(
+                        name: b.fullName,
+                        avatarUrl: b.avatarUrl,
+                        radius: 17,
+                        fontSize: 12,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              b.fullName,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                            Text(
+                              'Roll No: ${b.rollNumber ?? "-"}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.indigo50,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: AppColors.indigo100),
+                        ),
+                        child: Text(
+                          b.birthdayFormatted.isNotEmpty ? b.birthdayFormatted : 'Today',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryAccent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   // --- 3. NOTICES / CIRCULARS PREVIEW BOX ---
+  Future<void> _openPostClassNoticeModal(BuildContext context) async {
+    final client = context.read<DioClient>();
+    final titleCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    String priority = 'NORMAL';
+    String? selectedClassId;
+    bool submitting = false;
+
+    List<Map<String, String>> classOptions = [];
+    try {
+      final res = await client.get('${ApiEndpoints.baseUrl}/academics/teacher/allocations');
+      final rows = (res.data['data'] as List<dynamic>?) ?? [];
+      final seen = <String>{};
+      for (final r in rows) {
+        final m = r as Map<String, dynamic>;
+        final cid = m['class_id']?.toString() ?? '';
+        final cname = m['class_name']?.toString() ?? 'Class';
+        if (cid.isNotEmpty && seen.add(cid)) {
+          classOptions.add({'id': cid, 'name': cname});
+        }
+      }
+      if (classOptions.isNotEmpty) selectedClassId = classOptions.first['id'];
+    } catch (_) {}
+
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (stCtx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Post Class Notice',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (classOptions.isEmpty)
+                  const Text(
+                    'No classes allocated to you yet.',
+                    style: TextStyle(color: Colors.redAccent),
+                  )
+                else ...[
+                  DropdownButtonFormField<String>(
+                    value: selectedClassId,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Class',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: classOptions
+                        .map((c) => DropdownMenuItem(value: c['id'], child: Text(c['name']!)))
+                        .toList(),
+                    onChanged: (v) => setModalState(() => selectedClassId = v),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Notice Title',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: contentCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Message for Students',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: priority,
+                    decoration: const InputDecoration(
+                      labelText: 'Priority',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'NORMAL', child: Text('Normal')),
+                      DropdownMenuItem(value: 'URGENT', child: Text('Urgent')),
+                      DropdownMenuItem(value: 'INFO', child: Text('Info')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => priority = v);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1677F2),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              if (titleCtrl.text.trim().isEmpty ||
+                                  contentCtrl.text.trim().isEmpty ||
+                                  selectedClassId == null) {
+                                return;
+                              }
+                              setModalState(() => submitting = true);
+                              try {
+                                await client.post(
+                                  '${ApiEndpoints.teacherNotices}',
+                                  data: {
+                                    'title': titleCtrl.text.trim(),
+                                    'content': contentCtrl.text.trim(),
+                                    'target_class_id': selectedClassId,
+                                    'priority': priority,
+                                  },
+                                );
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Class notice published!')),
+                                  );
+                                }
+                              } catch (e) {
+                                setModalState(() => submitting = false);
+                                if (sheetCtx.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Failed: $e')),
+                                  );
+                                }
+                              }
+                            },
+                      child: Text(submitting ? 'Publishing...' : 'Publish Notice'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNoticesHeader(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
@@ -596,6 +899,29 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               ),
             ),
           ),
+          InkWell(
+            onTap: () => _openPostClassNoticeModal(context),
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_circle_outline, size: 15, color: Color(0xFF1677F2)),
+                  SizedBox(width: 3),
+                  Text(
+                    'Post',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1677F2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           InkWell(
             onTap: () => _openNoticesModal(context),
             borderRadius: BorderRadius.circular(6),
@@ -952,13 +1278,6 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 2),
       ),
       _TeacherMenuItem(
-        key: 'syllabus',
-        defaultLabel: 'Syllabus',
-        category: 'Academics & Teaching',
-        icon: Icons.format_list_bulleted_outlined,
-        onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 3),
-      ),
-      _TeacherMenuItem(
         key: 'substitutions',
         defaultLabel: 'Substitutions',
         category: 'Attendance & Schedule',
@@ -979,6 +1298,14 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         icon: Icons.manage_accounts_outlined,
         onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 5),
       ),
+      if (widget.allocations?.homeroom != null || profile?.isClassTeacher == true)
+        _TeacherMenuItem(
+          key: 'class_birthdays',
+          defaultLabel: 'Class Birthdays',
+          category: 'Academics & Teaching',
+          icon: Icons.cake_outlined,
+          onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 9),
+        ),
     ];
 
     final available = <({_TeacherMenuItem item, String label})>[];
@@ -1347,7 +1674,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     final footer = profile?.menuConfig?['company_footer']?.toString().trim();
     final footerText = (footer != null && footer.isNotEmpty)
         ? footer
-        : 'Powered by School ERP SaaS';
+        : 'Powered by Samagra';
 
     return Container(
       width: double.infinity,

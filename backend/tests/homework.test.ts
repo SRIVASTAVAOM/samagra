@@ -1,8 +1,13 @@
 import request from 'supertest';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { ensureTeacher1Maths } from './support/seedTeacher';
+import { mockCloudinary } from './support/mockCloudinary';
 
 describe('Homework Management API Tests', () => {
+  // jest resets mocks before every test (resetMocks), so the storage stand-in is set each time
+  beforeEach(() => mockCloudinary());
+
   let teacherToken: string;
   let studentToken: string;
   let student2Token: string;
@@ -28,18 +33,15 @@ describe('Homework Management API Tests', () => {
     // 3. Login Coordinator1
     const cLogin = await request(app)
       .post('/api/v1/auth/login')
-      .send({ identifier: 'coordinator1', password: 'Password@123' });
+      .send({ identifier: 'management1', password: 'Password@123' });
     coordinatorToken = cLogin.body.data.token;
 
     // 4. Fetch Class, Section, and Math Subject IDs
-    const classRes = await pool.query(`SELECT id FROM classes WHERE name = 'Grade 10' LIMIT 1;`);
-    classId = classRes.rows[0].id;
-
-    const secRes = await pool.query(`SELECT id FROM sections WHERE class_id = $1 LIMIT 1;`, [classId]);
-    sectionId = secRes.rows[0].id;
-
-    const subRes = await pool.query(`SELECT id FROM subjects WHERE code = 'MATH10' LIMIT 1;`);
-    mathSubjectId = subRes.rows[0].id;
+    // The class, section and Maths subject that teacher1 teaches (restored if another test changed allocations)
+    const alloc = await ensureTeacher1Maths();
+    classId = alloc.classId;
+    sectionId = alloc.sectionId;
+    mathSubjectId = alloc.subjectId;
   });
 
   afterAll(async () => {
@@ -167,6 +169,44 @@ describe('Homework Management API Tests', () => {
 
       expect(res.status).toBe(403);
     });
+
+    it('should allow student to submit homework notes and attachment via POST /:id/submit', async () => {
+      const res = await request(app)
+        .post(`/api/v1/homework/${createdHomeworkId}/submit`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({
+          submissionText: 'Solved all 5 polynomial problems cleanly.',
+          submissionAttachmentKey: 'https://res.cloudinary.com/demo/image/upload/v1/hw_solution.jpg',
+          submissionAttachmentName: 'hw_solution.jpg',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.status).toBe('COMPLETED');
+      expect(res.body.data.submission_text).toBe('Solved all 5 polynomial problems cleanly.');
+      expect(res.body.data.submission_attachment_name).toBe('hw_solution.jpg');
+
+      const listRes = await request(app)
+        .get('/api/v1/homework/student/my-class')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(listRes.status).toBe(200);
+      const item = listRes.body.data.find((h: any) => h.id === createdHomeworkId);
+      expect(item).toBeDefined();
+      expect(item.student_status).toBe('COMPLETED');
+      expect(item.submission_text).toBe('Solved all 5 polynomial problems cleanly.');
+      expect(item.submission_attachment_name).toBe('hw_solution.jpg');
+    });
+
+    it('should reject empty student submission without note or attachment', async () => {
+      const res = await request(app)
+        .post(`/api/v1/homework/${createdHomeworkId}/submit`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
   });
 
   describe('GET /api/v1/homework/teacher/my-assigned', () => {
@@ -194,6 +234,17 @@ describe('Homework Management API Tests', () => {
       expect(res.body.data).toHaveProperty('downloadUrl');
       expect(res.body.data).toHaveProperty('attachmentName');
     });
+
+    it('should return download URL for student submission attachment when kind=submission', async () => {
+      const res = await request(app)
+        .get(`/api/v1/homework/${createdHomeworkId}/attachment-download?kind=submission`)
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.downloadUrl).toContain('hw_solution.jpg');
+      expect(res.body.data.attachmentName).toBe('hw_solution.jpg');
+    });
   });
 
   describe('POST /api/v1/homework/attachment-upload', () => {
@@ -205,14 +256,16 @@ describe('Homework Management API Tests', () => {
       expect(res.status).toBe(401);
     });
 
-    it('should reject file upload from students with 403', async () => {
+    it('should allow student file upload for homework submissions', async () => {
       const res = await request(app)
-        .post('/api/v1/homework/attachment-upload?fileName=assignment.pdf')
+        .post('/api/v1/homework/attachment-upload?fileName=student_work.pdf')
         .set('Authorization', `Bearer ${studentToken}`)
         .set('Content-Type', 'application/pdf')
         .send(Buffer.from('%PDF-1.4 test content'));
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.attachmentName).toBe('student_work.pdf');
     });
 
     it('should reject empty file data with 400', async () => {

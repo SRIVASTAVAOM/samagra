@@ -37,6 +37,21 @@ export class AttendanceService {
 
     // Role & Resource Scope Check for Teacher
     if (user.roles.includes('TEACHER') && !user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
+      const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+      if (attendanceDate !== todayIst) {
+        throw new Error('TEACHER_TODAY_ONLY');
+      }
+
+      const existing = await pool.query(
+        `SELECT 1 FROM student_attendance_records
+         WHERE school_id = $1 AND class_id = $2 AND section_id = $3 AND attendance_date = $4::date
+         LIMIT 1;`,
+        [user.schoolId, classId, sectionId, attendanceDate]
+      );
+      if (existing.rows.length > 0) {
+        throw new Error('ATTENDANCE_ALREADY_MARKED');
+      }
+
       let isHomeroom = user.classId === classId && user.sectionId === sectionId;
       if (!isHomeroom && user.profileId) {
         const homeroom = await AcademicsRepository.getTeacherHomeroom(user.profileId);
@@ -101,21 +116,21 @@ export class AttendanceService {
       }
     }
 
-    return await AttendanceRepository.getClassAttendance(classId, sectionId, attendanceDate);
+    return await AttendanceRepository.getClassAttendance(user.schoolId, classId, sectionId, attendanceDate);
   }
 
   static async getStudentAttendanceHistory(user: TokenPayload) {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    return await AttendanceRepository.getStudentAttendanceHistory(user.profileId);
+    return await AttendanceRepository.getStudentAttendanceHistory(user.schoolId, user.profileId);
   }
 
   static async getStaffAttendanceHistory(user: TokenPayload) {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    return await AttendanceRepository.getStaffAttendanceHistory(user.profileId);
+    return await AttendanceRepository.getStaffAttendanceHistory(user.schoolId, user.profileId);
   }
 
   static async getWingStaffAttendance(user: TokenPayload, wingId: string, attendanceDate: string) {
@@ -123,14 +138,19 @@ export class AttendanceService {
       throw new Error('INVALID_DATE');
     }
 
-    // School ADMIN and SUPER_ADMIN have full access
-    if (!user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
-      if (user.wingId !== wingId) {
-        throw new Error('FORBIDDEN_SCOPE');
-      }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(wingId)) {
+      throw new Error('INVALID_WING');
+    }
+    if (user.roles.includes('SUPER_ADMIN')) {
+      return await AttendanceRepository.getWingStaffAttendance(user.schoolId, wingId, attendanceDate);
+    }
+    // A school admin sees every wing of their own school only; others only their own wing
+    const own = await pool.query('SELECT 1 FROM wings WHERE id = $1 AND school_id = $2', [wingId, user.schoolId]);
+    if (!own.rows.length || (!user.roles.includes('ADMIN') && user.wingId !== wingId)) {
+      throw new Error('FORBIDDEN_SCOPE');
     }
 
-    return await AttendanceRepository.getWingStaffAttendance(wingId, attendanceDate);
+    return await AttendanceRepository.getWingStaffAttendance(user.schoolId, wingId, attendanceDate);
   }
 
   static async getAllStaffAttendance(user: TokenPayload, attendanceDate: string, wingId?: string) {

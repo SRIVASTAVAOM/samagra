@@ -1,0 +1,62 @@
+/**
+ * Menus and sub-menus an admin user can be given. Keys are the page paths of
+ * the web panel menu (web-admin/src/lib/navConfig.ts) and must stay in step.
+ * Dashboard is always allowed.
+ */
+export interface MenuItem { key: string; label: string }
+export interface MenuGroup { title: string; items: MenuItem[] }
+
+export const MENU: MenuGroup[] = [
+  { title: 'Front Desk', items: [
+    { key: '/front-desk/admission-query', label: 'Admission Query' },
+    { key: '/front-desk/add-visitor', label: 'Add Visitor' },
+    { key: '/front-desk/half-day', label: 'Half Day' },
+    { key: '/front-desk/hrm', label: 'HRM' },
+  ] },
+  { title: 'Students', items: [
+    { key: '/students/admission', label: 'Admission' },
+    { key: '/students', label: 'Student List' },
+    { key: '/students/promote', label: 'Promote Class' },
+    { key: '/students/tc', label: 'Generate Transfer Certificate' },
+    { key: '/students/reports', label: 'Student Report' },
+  ] },
+  { title: 'Fees', items: [
+    { key: '/fees', label: 'Collect Fee' },
+    { key: '/fees/receipts', label: 'Receipts & Cheques' },
+    { key: '/fees/setup', label: 'Fee Structure' },
+    { key: '/fees/reports', label: 'Fee Reports & Due List' },
+  ] },
+  { title: 'Attendance', items: [
+    { key: '/attendance/students', label: 'Student Attendance' },
+    { key: '/attendance/staff', label: 'Staff Attendance' },
+    { key: '/students/reports?r=attendance-register', label: 'Attendance Report' },
+  ] },
+  { title: 'Academics', items: [
+    { key: '/timetable', label: 'Class Timetable' },
+    { key: '/homework', label: 'Homework' },
+    { key: '/academics/study-material', label: 'Study Material' },
+    { key: '/academics/exam-setup', label: 'Exam Setup' },
+    { key: '/academics/marks-entry', label: 'Marks Entry' },
+    { key: '/notices', label: 'Notices & Circulars' },
+    { key: '/notifications', label: 'Push Notifications' },
+    { key: '/feedback', label: 'Feedback & Grievances' },
+  ] },
+  { title: 'Staff', items: [
+    { key: '/staff', label: 'Staff List' },
+    { key: '/leaves/staff', label: 'Staff Leaves' },
+  ] },
+  { title: 'Masters', items: [
+    { key: '/masters/session', label: 'Session' },
+    { key: '/masters/classes', label: 'Class & Section' },
+    { key: '/subjects', label: 'Subjects' },
+    { key: '/academics/allocations', label: 'Teacher Allocations' },
+    { key: '/masters/document-templates', label: 'Document Templates' },
+  ] },
+  { title: 'Settings', items: [
+    { key: '/settings', label: 'School Profile' },
+    { key: '/settings/users', label: 'Users & Roles' },
+  ] },
+];
+
+export const MENU_KEYS = new Set(MENU.flatMap((g) => g.items.map((i) => i.key)));
+export const FEE_KEYS = ['/fees', '/fees/receipts', '/fees/setup', '/fees/reports'];

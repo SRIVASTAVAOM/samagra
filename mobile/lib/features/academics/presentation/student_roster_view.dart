@@ -9,6 +9,7 @@ class StudentRosterView extends StatefulWidget {
   final VoidCallback? onRetry;
   final String title;
   final bool canEdit;
+  final bool isStudentClassmatesMode;
   final Function(StudentRosterItem)? onEditStudent;
   final Future<void> Function()? onRefresh;
   final bool showClassSectionBadge;
@@ -23,6 +24,7 @@ class StudentRosterView extends StatefulWidget {
     this.onRetry,
     this.title = 'Class Roster',
     this.canEdit = false,
+    this.isStudentClassmatesMode = false,
     this.onEditStudent,
     this.onRefresh,
     this.showClassSectionBadge = false,

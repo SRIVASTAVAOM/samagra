@@ -9,14 +9,25 @@ import leavesRoutes from './modules/leaves/leaves.routes';
 import curriculumRoutes from './modules/curriculum/curriculum.routes';
 import homeworkRoutes from './modules/homework/homework.routes';
 import materialsRoutes from './modules/materials/materials.routes';
-import examsRoutes from './modules/exams/exams.routes';
 import testRbacRoutes from './modules/test_rbac/test_rbac.routes';
 import noticeRoutes from './modules/notices/notice.routes';
-import feeRoutes from './modules/fees/fee.routes';
+import feeRoutes, { feeWebhookRouter } from './modules/fees/fee.routes';
 import supportRoutes from './modules/support/support.routes';
 import scheduleRoutes from './modules/schedule/schedule.routes';
 import adminRoutes from './modules/admin/admin.routes';
 import superAdminRoutes from './modules/super_admin/super_admin.routes';
+import enquiryRoutes from './modules/enquiries/enquiry.routes';
+import visitorRoutes from './modules/visitors/visitor.routes';
+import halfDayRoutes from './modules/half_days/half_day.routes';
+import hrmRoutes from './modules/hrm/hrm.routes';
+import admissionRoutes from './modules/admissions/admission.routes';
+import documentRoutes from './modules/documents/doc.routes';
+import studentReportRoutes from './modules/student_reports/report.routes';
+import examSetupRoutes from './modules/exam_setup/setup.routes';
+import adminUserRoutes from './modules/admin_users/users.routes';
+import classMasterRoutes from './modules/class_master/class.routes';
+import marksRoutes from './modules/marks_entry/marks.routes';
+import { menuAccessGuard } from './modules/admin_users/access.guard';
 
 const app = express();
 
@@ -25,7 +36,16 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(cors({ origin: '*' }));
-app.use(express.json());
+// Every API answer is live data: browsers and proxies must not keep a copy, so opening or
+// refreshing a page always shows the data of that moment. A route may still set its own header.
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+app.set('etag', false);
+// Payment gateway webhook needs the raw body for signature checks, so it is mounted before the JSON parser
+app.use('/api/v1/fees', feeWebhookRouter);
+app.use(express.json({ limit: '10mb' }));
 
 // Health check endpoint
 app.get('/health', (_req: Request, res: Response) => {
@@ -33,6 +53,9 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 // API Routes
+// Menu access for admin users with limited menus (runs before every API router)
+app.use(menuAccessGuard);
+
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/academics', academicsRoutes);
 app.use('/api/v1/profiles', profileRoutes);
@@ -41,13 +64,23 @@ app.use('/api/v1/leaves', leavesRoutes);
 app.use('/api/v1/curriculum', curriculumRoutes);
 app.use('/api/v1/homework', homeworkRoutes);
 app.use('/api/v1/materials', materialsRoutes);
-app.use('/api/v1/exams', examsRoutes);
 app.use('/api/v1/notices', noticeRoutes);
 app.use('/api/v1/fees', feeRoutes);
 app.use('/api/v1/support', supportRoutes);
 app.use('/api/v1/schedule', scheduleRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/super-admin', superAdminRoutes);
+app.use('/api/v1/enquiries', enquiryRoutes);
+app.use('/api/v1/visitors', visitorRoutes);
+app.use('/api/v1/half-days', halfDayRoutes);
+app.use('/api/v1/hrm', hrmRoutes);
+app.use('/api/v1/admissions', admissionRoutes);
+app.use('/api/v1/documents', documentRoutes);
+app.use('/api/v1/student-reports', studentReportRoutes);
+app.use('/api/v1/exam-setup', examSetupRoutes);
+app.use('/api/v1/admin-users', adminUserRoutes);
+app.use('/api/v1/class-master', classMasterRoutes);
+app.use('/api/v1/marks', marksRoutes);
 app.use('/api/v1/test-rbac', testRbacRoutes);
 
 

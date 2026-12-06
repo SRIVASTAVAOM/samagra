@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../core/widgets/samagra_back_button.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
+import '../../profiles/bloc/profile_bloc.dart';
+import '../../profiles/bloc/profile_state.dart';
 import '../bloc/materials_bloc.dart';
 import '../models/academic_material_model.dart';
 import '../../../core/widgets/document_picker_bottom_sheet.dart';
@@ -14,6 +16,7 @@ class AcademicMaterialsView extends StatefulWidget {
   final String subjectId;
   final String? className;
   final String? subjectName;
+  final bool showAppBar;
   final bool? showBackButton;
   final VoidCallback? onBack;
 
@@ -23,16 +26,22 @@ class AcademicMaterialsView extends StatefulWidget {
     required this.subjectId,
     this.className,
     this.subjectName,
+    this.showAppBar = true,
     this.showBackButton,
     this.onBack,
   });
 
-  static void showAttachmentViewer(
-    BuildContext context,
-    String url,
-    String? name,
-  ) {
-    _AcademicMaterialsViewState.showAttachmentViewer(context, url, name);
+  static void showAttachmentViewer(BuildContext context, String url, String? name) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(name ?? 'Study Material'),
+        content: SelectableText(url),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   @override
@@ -40,69 +49,98 @@ class AcademicMaterialsView extends StatefulWidget {
 }
 
 class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
+  List<AcademicMaterialModel> _cachedMaterials = [];
+
+  String _getEffectiveClassId(BuildContext context) {
+    try {
+      final profileState = context.read<ProfileBloc>().state;
+      if (profileState is StudentProfileLoaded &&
+          profileState.profile.currentClassId != null &&
+          profileState.profile.currentClassId!.isNotEmpty) {
+        return profileState.profile.currentClassId!;
+      }
+    } catch (_) {}
+    if (widget.classId.isNotEmpty) return widget.classId;
+    final authState = context.read<AuthBloc>().state;
+    if (authState is Authenticated) {
+      return authState.user.classId ?? '';
+    }
+    return '';
+  }
+
+  void _openMaterial(BuildContext context, AcademicMaterialModel item) {
+    final key = item.s3FileKey.trim();
+    if (key.startsWith('http://') || key.startsWith('https://')) {
+      _showAttachmentViewer(context, key, item.fileName);
+      return;
+    }
+    context.read<MaterialsBloc>().add(DownloadMaterialEvent(item.id));
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.classId.isNotEmpty && widget.subjectId.isNotEmpty) {
-      context.read<MaterialsBloc>().add(
-        LoadClassMaterialsEvent(widget.classId, widget.subjectId),
-      );
+    final bloc = context.read<MaterialsBloc>();
+    if (bloc.state is MaterialsLoaded) {
+      _cachedMaterials = (bloc.state as MaterialsLoaded).materials;
+    } else if (bloc.cachedMaterials.isNotEmpty) {
+      _cachedMaterials = bloc.cachedMaterials;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final effectiveClassId = _getEffectiveClassId(context);
+      if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+        context.read<MaterialsBloc>().add(
+              LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+            );
+      }
+    });
   }
 
   @override
   void didUpdateWidget(AcademicMaterialsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.classId != widget.classId ||
-            oldWidget.subjectId != widget.subjectId) &&
-        widget.classId.isNotEmpty &&
+    final effectiveClassId = _getEffectiveClassId(context);
+    if ((oldWidget.classId != widget.classId || oldWidget.subjectId != widget.subjectId) &&
+        effectiveClassId.isNotEmpty &&
         widget.subjectId.isNotEmpty) {
       context.read<MaterialsBloc>().add(
-        LoadClassMaterialsEvent(widget.classId, widget.subjectId),
-      );
+            LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+          );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
-    final isTeacher =
-        authState is Authenticated && authState.activeRole == 'TEACHER';
+    final isTeacher = authState is Authenticated && authState.activeRole == 'TEACHER';
+    final effectiveClassId = _getEffectiveClassId(context);
 
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: (widget.showBackButton ?? Navigator.of(context).canPop())
-            ? SamagraBackButton(onPressed: widget.onBack)
-            : null,
-        title: Text(
-          '${widget.subjectName ?? "Subject"} Study Materials',
-          style: const TextStyle(
-            color: Color(0xFF14233F),
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        elevation: 0,
-        backgroundColor: const Color(0xFFFFFFFF),
-        foregroundColor: const Color(0xFF14233F),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: AppColors.primaryAccent),
-            onPressed: () {
-              if (widget.classId.isNotEmpty && widget.subjectId.isNotEmpty) {
-                context.read<MaterialsBloc>().add(
-                  LoadClassMaterialsEvent(widget.classId, widget.subjectId),
-                );
-              }
-            },
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.0),
-          child: Container(color: AppColors.border, height: 1.0),
-        ),
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: Text('${widget.subjectName ?? "Subject"} Study Materials'),
+              elevation: 0,
+              backgroundColor: AppColors.surface,
+              foregroundColor: AppColors.primaryText,
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.refresh, color: AppColors.primaryAccent),
+                  onPressed: () {
+                    if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+                      context.read<MaterialsBloc>().add(
+                            LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+                          );
+                    }
+                  },
+                ),
+              ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1.0),
+                child: Container(color: AppColors.border, height: 1.0),
+              ),
+            )
+          : null,
       backgroundColor: AppColors.scaffoldBackground,
       floatingActionButton: isTeacher
           ? FloatingActionButton.extended(
@@ -110,137 +148,239 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
               onPressed: () => _showUploadDialog(context),
               backgroundColor: AppColors.primaryAccent,
               icon: const Icon(Icons.upload_file, color: AppColors.surface),
-              label: const Text(
-                'Upload Material',
-                style: TextStyle(color: AppColors.surface),
-              ),
+              label: const Text('Upload Material', style: TextStyle(color: AppColors.surface)),
             )
           : null,
-      body: (widget.classId.isEmpty || widget.subjectId.isEmpty)
+      body: effectiveClassId.isEmpty
           ? const Center(
-              child: Text(
-                'Please select a class and subject to view study materials.',
-                style: TextStyle(color: AppColors.secondaryText),
+              child: Padding(
+                padding: EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.school_outlined, size: 52, color: AppColors.secondaryText),
+                    SizedBox(height: 16),
+                    Text(
+                      'No Enrolled Class Found',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryText),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      'Your student account does not have an active class enrollment. Please contact your school administrator.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+                    ),
+                  ],
+                ),
               ),
             )
-          : BlocConsumer<MaterialsBloc, MaterialsState>(
-              listener: (context, state) {
-                if (state is MaterialOperationSuccess) {
-                  if (state.downloadUrl != null &&
-                      state.downloadUrl!.isNotEmpty) {
-                    AcademicMaterialsView.showAttachmentViewer(
-                      context,
-                      state.downloadUrl!,
-                      state.fileName,
-                    );
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(state.message),
-                        backgroundColor: AppColors.primaryText,
-                      ),
-                    );
-                  }
-                } else if (state is MaterialsError) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(state.message),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
-                }
-              },
-              builder: (context, state) {
-                if (state is MaterialsLoading) {
-                  return const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  );
-                }
-
-                if (state is MaterialUploading) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const LinearProgressIndicator(
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.primaryAccent,
-                            ),
-                            backgroundColor: AppColors.indigo100,
-                            minHeight: 6,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            state.statusText,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.primaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                if (state is MaterialsLoaded) {
-                  final materials = state.materials;
-                  if (materials.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.folder_open_outlined,
-                            size: 48,
-                            color: AppColors.tertiaryText,
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'No study materials uploaded yet',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: materials.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      return _buildMaterialCard(materials[index]);
-                    },
-                  );
-                }
-
-                return Center(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      context.read<MaterialsBloc>().add(
-                        LoadClassMaterialsEvent(
-                          widget.classId,
-                          widget.subjectId,
+          : widget.subjectId.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24.0),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.menu_book_outlined, size: 52, color: AppColors.secondaryText),
+                        SizedBox(height: 16),
+                        Text(
+                          'Select a Subject',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryText),
                         ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryAccent,
-                      foregroundColor: AppColors.surface,
+                        SizedBox(height: 8),
+                        Text(
+                          'Please select a subject from the options above to view study materials and guides.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+                        ),
+                      ],
                     ),
-                    child: const Text('Load Materials'),
                   ),
-                );
+                )
+              : BlocConsumer<MaterialsBloc, MaterialsState>(
+        listener: (context, state) {
+          if (state is MaterialsLoaded) {
+            setState(() {
+              _cachedMaterials = state.materials;
+            });
+          } else if (state is MaterialOperationSuccess) {
+            if (state.downloadUrl != null && state.downloadUrl!.isNotEmpty) {
+              _showAttachmentViewer(context, state.downloadUrl!, state.fileName);
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(state.message),
+                  backgroundColor: AppColors.primaryText,
+                ),
+              );
+            }
+          } else if (state is MaterialsError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
+            );
+          }
+        },
+        builder: (context, state) {
+          if (state is MaterialsLoading && _cachedMaterials.isEmpty) {
+            return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+          }
+
+          if (state is MaterialUploading) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const LinearProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),
+                      backgroundColor: AppColors.indigo100,
+                      minHeight: 6,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      state.statusText,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.primaryText),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          if (state is MaterialsLoaded) {
+            _cachedMaterials = state.materials;
+            return _buildMaterialsListView(context, state.materials);
+          }
+
+          // Preserve visible list when MaterialOperationSuccess or transient MaterialsError occurs
+          if (_cachedMaterials.isNotEmpty) {
+            return _buildMaterialsListView(context, _cachedMaterials);
+          }
+
+          if (state is MaterialsError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                    const SizedBox(height: 12),
+                    Text(
+                      state.message.contains('own class')
+                          ? 'Study materials are only accessible for your enrolled class.'
+                          : state.message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 14, color: AppColors.secondaryText),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        final effectiveClassId = _getEffectiveClassId(context);
+                        if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+                          context.read<MaterialsBloc>().add(
+                                LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+                              );
+                        }
+                      },
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Try Again'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryAccent,
+                        foregroundColor: AppColors.surface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return Center(
+            child: ElevatedButton(
+              onPressed: () {
+                final effectiveClassId = _getEffectiveClassId(context);
+                if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+                  context.read<MaterialsBloc>().add(
+                        LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+                      );
+                }
               },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryAccent,
+                foregroundColor: AppColors.surface,
+              ),
+              child: const Text('Load Materials'),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMaterialsListView(
+      BuildContext context, List<AcademicMaterialModel> materials) {
+    if (materials.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: () async {
+          final effectiveClassId = _getEffectiveClassId(context);
+          if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+            context.read<MaterialsBloc>().add(
+                  LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+                );
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(height: MediaQuery.of(context).size.height * 0.22),
+            Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.folder_open_outlined,
+                      size: 56, color: AppColors.tertiaryText),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No study materials available yet',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryText),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Materials uploaded by your teachers or school admin will appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        final effectiveClassId = _getEffectiveClassId(context);
+        if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
+          context.read<MaterialsBloc>().add(
+                LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
+              );
+        }
+      },
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        itemCount: materials.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          return _buildMaterialCard(materials[index]);
+        },
+      ),
     );
   }
 
@@ -263,9 +403,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            context.read<MaterialsBloc>().add(DownloadMaterialEvent(item.id));
-          },
+          onTap: () => _openMaterial(context, item),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -281,9 +419,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                         border: Border.all(color: AppColors.indigo100),
                       ),
                       child: Icon(
-                        item.contentType.contains('pdf')
-                            ? Icons.picture_as_pdf
-                            : Icons.image,
+                        item.contentType.contains('pdf') ? Icons.picture_as_pdf : Icons.image,
                         color: AppColors.primaryAccent,
                         size: 24,
                       ),
@@ -295,29 +431,19 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                         children: [
                           Text(
                             item.title,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primaryText,
-                            ),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primaryText),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             item.fileName,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.secondaryText,
-                            ),
+                            style: const TextStyle(fontSize: 12, color: AppColors.secondaryText),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppColors.scaffoldBackground,
                         borderRadius: BorderRadius.circular(6),
@@ -325,60 +451,37 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                       ),
                       child: Text(
                         item.formattedSize,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.secondaryText,
-                        ),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.secondaryText),
                       ),
                     ),
                   ],
                 ),
-                if (item.description != null &&
-                    item.description!.isNotEmpty) ...[
+                if (item.description != null && item.description!.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
                     item.description!,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.secondaryText,
-                    ),
+                    style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
                   ),
                 ],
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  alignment: WrapAlignment.spaceBetween,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       'By ${item.teacherName ?? "Teacher"}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondaryText,
-                      ),
+                      style: const TextStyle(fontSize: 12, color: AppColors.secondaryText),
                     ),
                     OutlinedButton.icon(
                       key: Key('download_material_${item.id}'),
-                      onPressed: () {
-                        context.read<MaterialsBloc>().add(
-                          DownloadMaterialEvent(item.id),
-                        );
-                      },
-                      icon: const Icon(Icons.download_outlined, size: 16),
-                      label: const Text('Download Document'),
+                      onPressed: () => _openMaterial(context, item),
+                      icon: const Icon(Icons.open_in_new, size: 16),
+                      label: const Text('Open Document'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primaryAccent,
                         side: const BorderSide(color: AppColors.indigo200),
                         backgroundColor: AppColors.indigo50,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       ),
                     ),
                   ],
@@ -391,15 +494,51 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
     );
   }
 
-  static void showAttachmentViewer(
-    BuildContext context,
-    String url,
-    String? name,
-  ) {
+  Future<void> _launchDocumentUrl(BuildContext context, String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Document URL is invalid or empty'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final uri = Uri.parse(trimmed);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        final fallback = await launchUrl(uri);
+        if (!fallback) {
+          throw Exception('Platform browser could not launch document URL');
+        }
+      }
+    } catch (e) {
+      await Clipboard.setData(ClipboardData(text: trimmed));
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not open document viewer ($e). Link copied to clipboard.'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
+  void _showAttachmentViewer(BuildContext context, String url, String? name) {
     final lowerName = (name ?? url).toLowerCase();
     final isPdf = lowerName.endsWith('.pdf');
-    final isImage =
-        lowerName.endsWith('.png') ||
+    final isImage = lowerName.endsWith('.png') ||
         lowerName.endsWith('.jpg') ||
         lowerName.endsWith('.jpeg') ||
         lowerName.endsWith('.webp');
@@ -414,10 +553,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: const BoxDecoration(
                   border: Border(bottom: BorderSide(color: AppColors.border)),
                 ),
@@ -426,12 +562,8 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                   children: [
                     Expanded(
                       child: Text(
-                        name ??
-                            (isPdf ? 'Study Material (PDF)' : 'Study Material'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        name ?? (isPdf ? 'Study Material (PDF)' : 'Study Material'),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -446,120 +578,134 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
               ),
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   child: isImage
-                      ? InteractiveViewer(
-                          panEnabled: true,
-                          minScale: 0.5,
-                          maxScale: 4.0,
-                          child: Image.network(
-                            url,
-                            fit: BoxFit.contain,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return const Center(
-                                child: Padding(
-                                  padding: EdgeInsets.all(24.0),
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: InteractiveViewer(
+                                panEnabled: true,
+                                minScale: 0.5,
+                                maxScale: 4.0,
+                                child: Image.network(
+                                  url,
+                                  fit: BoxFit.contain,
+                                  loadingBuilder: (context, child, progress) {
+                                    if (progress == null) return child;
+                                    return const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(24.0),
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      ),
+                                    );
+                                  },
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.broken_image_outlined, size: 48, color: Colors.grey),
+                                          const SizedBox(height: 8),
+                                          const Text('Unable to load image preview'),
+                                          const SizedBox(height: 4),
+                                          Text(url, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                ElevatedButton.icon(
+                                  onPressed: () => _launchDocumentUrl(context, url),
+                                  icon: const Icon(Icons.open_in_new, size: 16),
+                                  label: const Text('Open Full Image'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primaryAccent,
+                                    foregroundColor: AppColors.surface,
                                   ),
                                 ),
-                              );
-                            },
-                            errorBuilder: (context, error, stackTrace) {
-                              return Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.broken_image_outlined,
-                                      size: 48,
-                                      color: Colors.grey,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    const Text('Unable to load image preview'),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      url,
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.grey,
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: url));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Image link copied to clipboard'),
+                                        backgroundColor: AppColors.success,
+                                        behavior: SnackBarBehavior.floating,
                                       ),
-                                    ),
-                                  ],
+                                    );
+                                  },
+                                  icon: const Icon(Icons.copy, size: 16),
+                                  label: const Text('Copy Link'),
                                 ),
-                              );
-                            },
-                          ),
+                              ],
+                            ),
+                          ],
                         )
                       : Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                isPdf
-                                    ? Icons.picture_as_pdf
-                                    : Icons.description_outlined,
-                                size: 48,
-                                color: isPdf
-                                    ? const Color(0xFFB91C1C)
-                                    : AppColors.primaryAccent,
+                                isPdf ? Icons.picture_as_pdf : Icons.description_outlined,
+                                size: 56,
+                                color: isPdf ? const Color(0xFFB91C1C) : AppColors.primaryAccent,
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 14),
                               Text(
-                                name ?? 'Study Material Document',
+                                name ?? (isPdf ? 'Study Material (PDF)' : 'Study Material Document'),
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                               ),
-                              const SizedBox(height: 12),
-                              ElevatedButton.icon(
-                                onPressed: () {
-                                  try {
-                                    Clipboard.setData(ClipboardData(text: url));
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Document link copied to clipboard: $url',
-                                          ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Tap Open Document to view in your browser or external PDF reader.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12, color: AppColors.secondaryText),
+                              ),
+                              const SizedBox(height: 20),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  ElevatedButton.icon(
+                                    key: const Key('open_document_external_button'),
+                                    onPressed: () => _launchDocumentUrl(context, url),
+                                    icon: const Icon(Icons.open_in_new, size: 16),
+                                    label: Text(isPdf ? 'Open PDF' : 'Open Document'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primaryAccent,
+                                      foregroundColor: AppColors.surface,
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    key: const Key('copy_document_link_button'),
+                                    onPressed: () {
+                                      Clipboard.setData(ClipboardData(text: url));
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Document link copied to clipboard'),
                                           backgroundColor: AppColors.success,
                                           behavior: SnackBarBehavior.floating,
-                                          duration: const Duration(seconds: 4),
                                         ),
                                       );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Unable to copy link: $e',
-                                          ),
-                                          backgroundColor: Colors.red,
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                                icon: const Icon(
-                                  Icons.open_in_browser,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  isPdf
-                                      ? 'Open / Copy PDF Link'
-                                      : 'Open / Copy Document Link',
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primaryAccent,
-                                  foregroundColor: AppColors.surface,
-                                ),
+                                    },
+                                    icon: const Icon(Icons.copy, size: 16),
+                                    label: const Text('Copy Link'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -627,10 +773,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
     return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text(
-        'Upload Study Material',
-        style: TextStyle(color: AppColors.primaryText),
-      ),
+      title: const Text('Upload Study Material', style: TextStyle(color: AppColors.primaryText)),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -643,13 +786,9 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Title *',
                   border: OutlineInputBorder(),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.primaryAccent),
-                  ),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
                 ),
-                validator: (val) => val == null || val.trim().isEmpty
-                    ? 'Title is required'
-                    : null,
+                validator: (val) => val == null || val.trim().isEmpty ? 'Title is required' : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -659,9 +798,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Description',
                   border: OutlineInputBorder(),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.primaryAccent),
-                  ),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -682,34 +819,21 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                       children: [
                         const Row(
                           children: [
-                            Icon(
-                              Icons.attach_file,
-                              size: 15,
-                              color: AppColors.secondaryText,
-                            ),
+                            Icon(Icons.attach_file, size: 15, color: AppColors.secondaryText),
                             SizedBox(width: 4),
                             Text(
                               'Choose / Capture Document',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primaryText,
-                              ),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primaryText),
                             ),
                           ],
                         ),
                         if (_pickedDocumentSource != null)
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.successLight,
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: AppColors.successBorder,
-                              ),
+                              border: Border.all(color: AppColors.successBorder),
                             ),
                             child: Text(
                               _pickedDocumentSource!,
@@ -737,15 +861,12 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                           setState(() {
                             _fileNameController.text = doc.name;
                             _pickedFileBytes = doc.bytes;
-                            _pickedDocumentSource =
-                                doc.source == DocumentUploadSource.camera
+                            _pickedDocumentSource = doc.source == DocumentUploadSource.camera
                                 ? 'From Camera'
                                 : 'From Gallery/Device';
                             if (doc.name.toLowerCase().endsWith('.pdf')) {
                               _selectedContentType = 'application/pdf';
-                            } else if (doc.name.toLowerCase().endsWith(
-                              '.png',
-                            )) {
+                            } else if (doc.name.toLowerCase().endsWith('.png')) {
                               _selectedContentType = 'image/png';
                             } else {
                               _selectedContentType = 'image/jpeg';
@@ -762,13 +883,8 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                         foregroundColor: AppColors.primaryAccent,
                         side: const BorderSide(color: AppColors.indigo200),
                         backgroundColor: AppColors.indigo50,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       ),
                     ),
                   ],
@@ -781,13 +897,9 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                 decoration: const InputDecoration(
                   labelText: 'File Name *',
                   border: OutlineInputBorder(),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.primaryAccent),
-                  ),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
                 ),
-                validator: (val) => val == null || val.trim().isEmpty
-                    ? 'File name is required'
-                    : null,
+                validator: (val) => val == null || val.trim().isEmpty ? 'File name is required' : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -795,23 +907,12 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                 decoration: const InputDecoration(
                   labelText: 'MIME Type',
                   border: OutlineInputBorder(),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.primaryAccent),
-                  ),
+                  focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
                 ),
                 items: const [
-                  DropdownMenuItem(
-                    value: 'application/pdf',
-                    child: Text('PDF Document (.pdf)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'image/jpeg',
-                    child: Text('JPEG Image (.jpg)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'image/png',
-                    child: Text('PNG Image (.png)'),
-                  ),
+                  DropdownMenuItem(value: 'application/pdf', child: Text('PDF Document (.pdf)')),
+                  DropdownMenuItem(value: 'image/jpeg', child: Text('JPEG Image (.jpg)')),
+                  DropdownMenuItem(value: 'image/png', child: Text('PNG Image (.png)')),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedContentType = val);
@@ -834,9 +935,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
               if (_pickedFileBytes == null || _pickedFileBytes!.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text(
-                      'Please choose a document or photo from your device/camera before uploading.',
-                    ),
+                    content: Text('Please choose a document or photo from your device/camera before uploading.'),
                     backgroundColor: Colors.red,
                   ),
                 );
@@ -858,11 +957,9 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primaryAccent,
             foregroundColor: AppColors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
-          child: const Text('Upload to S3'),
+          child: const Text('Upload Material'),
         ),
       ],
     );

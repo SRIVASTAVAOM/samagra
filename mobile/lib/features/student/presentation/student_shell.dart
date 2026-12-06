@@ -32,6 +32,7 @@ import '../../leaves/repository/leaves_repository.dart';
 import '../../materials/bloc/materials_bloc.dart';
 import '../../materials/presentation/study_materials_flow.dart';
 import '../../materials/repository/materials_repository.dart';
+import '../../schedule/presentation/student_timetable_view.dart';
 import '../../profiles/bloc/profile_bloc.dart';
 import '../../profiles/bloc/profile_event.dart';
 import '../../profiles/bloc/profile_state.dart';
@@ -72,12 +73,27 @@ class _StudentShellState extends State<StudentShell> {
   List<SubjectModel> _subjects = [];
   SubjectModel? _selectedSubject;
   bool _loadingSubjects = false;
+  AcademicsBloc? _academicsBloc;
   String? _subjectsError;
   bool _handlingSystemBack = false;
   final PageStorageBucket _pageStorageBucket = PageStorageBucket();
   CurriculumBloc? _curriculumBloc;
   final GlobalKey<StudyMaterialsFlowViewState> _materialsFlowKey =
       GlobalKey<StudyMaterialsFlowViewState>();
+
+  void _loadClassmates() {
+    final classId = widget.user.classId ?? '';
+    final sectionId = widget.user.sectionId ?? '';
+    if (classId.isEmpty || sectionId.isEmpty) {
+      return;
+    }
+    _academicsBloc?.add(
+      LoadClassRosterEvent(
+        classId: classId,
+        sectionId: sectionId,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -95,7 +111,7 @@ class _StudentShellState extends State<StudentShell> {
         _subjectsError = null;
       });
       final repo = context.read<AcademicsRepository>();
-      final subjects = await repo.getSubjects();
+      final subjects = await repo.getSubjects(classId: widget.user.classId);
       if (mounted) {
         setState(() {
           _subjects = subjects;
@@ -152,9 +168,17 @@ class _StudentShellState extends State<StudentShell> {
     final subjectId =
         _selectedSubject?.id ??
         (_subjects.isNotEmpty ? _subjects.first.id : '');
-    if (tabIndex == 2 && classId.isNotEmpty && subjectId.isNotEmpty) {
-      if (academicSubTab == 2) {
-        _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, subjectId));
+    if (tabIndex == 2) {
+      if (academicSubTab == 3) {
+        _loadClassmates();
+      } else if (academicSubTab == 4) {
+        _academicsBloc?.add(LoadClassmatesBirthdaysEvent());
+      } else if (academicSubTab == 5) {
+        _academicsBloc?.add(LoadSubjectTeachersEvent());
+      } else if (classId.isNotEmpty && subjectId.isNotEmpty) {
+        if (academicSubTab == 2) {
+          _curriculumBloc?.add(LoadCurriculumUnitsEvent(classId, subjectId));
+        }
       }
     }
   }
@@ -198,13 +222,22 @@ class _StudentShellState extends State<StudentShell> {
     return MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (ctx) =>
-              AcademicsBloc(repository: ctx.read<AcademicsRepository>())..add(
+          create: (ctx) {
+            final bloc = AcademicsBloc(
+              repository: ctx.read<AcademicsRepository>(),
+            );
+            _academicsBloc = bloc;
+            if ((widget.user.classId ?? '').isNotEmpty &&
+                (widget.user.sectionId ?? '').isNotEmpty) {
+              bloc.add(
                 LoadClassRosterEvent(
                   classId: widget.user.classId ?? '',
                   sectionId: widget.user.sectionId ?? '',
                 ),
-              ),
+              );
+            }
+            return bloc;
+          },
         ),
         BlocProvider(
           create: (ctx) =>
@@ -533,12 +566,7 @@ class _StudentShellState extends State<StudentShell> {
                   isSelected: _academicSubTab == 3,
                   onTap: () {
                     _navigateToAcademicSubTab(3);
-                    context.read<AcademicsBloc>().add(
-                      LoadClassRosterEvent(
-                        classId: widget.user.classId ?? '',
-                        sectionId: widget.user.sectionId ?? '',
-                      ),
-                    );
+                    _loadClassmates();
                   },
                 ),
                 const SizedBox(width: 8),
@@ -587,6 +615,15 @@ class _StudentShellState extends State<StudentShell> {
                     );
                   },
                 ),
+                const SizedBox(width: 8),
+                _buildSubTabButton(
+                  title: 'Timetable',
+                  isSelected: _academicSubTab == 8,
+                  onTap: () {
+                    setState(() => _academicSubTab = 8);
+                    context.read<ScheduleBloc>().add(const LoadStudentTimetableEvent());
+                  },
+                ),
               ],
             ),
           ),
@@ -595,6 +632,9 @@ class _StudentShellState extends State<StudentShell> {
         Expanded(
           child: Builder(
             builder: (context) {
+              if (_academicSubTab == 8) {
+                return const StudentTimetableView();
+              }
               if (_academicSubTab == 7) {
                 return const StudentOnlineClassesView();
               }
@@ -647,6 +687,18 @@ class _StudentShellState extends State<StudentShell> {
               }
 
               // AcademicsBloc handles Subtabs 3 (Classmates) and 5 (Teachers)
+              if (_academicSubTab == 3 &&
+                  ((widget.user.classId ?? '').isEmpty ||
+                      (widget.user.sectionId ?? '').isEmpty)) {
+                return StudentRosterView(
+                  students: const [],
+                  isStudentClassmatesMode: true,
+                  errorMessage:
+                      'Class or section assignment is missing for your profile.',
+                  onRetry: _loadClassmates,
+                );
+              }
+
               return BlocBuilder<AcademicsBloc, AcademicsState>(
                 builder: (context, state) {
                   if (state is AcademicsLoading) {
@@ -683,12 +735,7 @@ class _StudentShellState extends State<StudentShell> {
                             OutlinedButton(
                               onPressed: () {
                                 if (_academicSubTab == 3) {
-                                  context.read<AcademicsBloc>().add(
-                                    LoadClassRosterEvent(
-                                      classId: widget.user.classId ?? '',
-                                      sectionId: widget.user.sectionId ?? '',
-                                    ),
-                                  );
+                                  _loadClassmates();
                                 } else if (_academicSubTab == 5) {
                                   context.read<AcademicsBloc>().add(
                                     LoadSubjectTeachersEvent(),
@@ -707,11 +754,19 @@ class _StudentShellState extends State<StudentShell> {
                   }
 
                   if (_academicSubTab == 3 && state is RosterLoaded) {
-                    return StudentRosterView(students: state.students);
+                    return StudentRosterView(
+                      students: state.students,
+                      isStudentClassmatesMode: true,
+                      onRetry: _loadClassmates,
+                    );
                   }
 
                   if (_academicSubTab == 5 && state is SubjectTeachersLoaded) {
-                    return SubjectTeachersView(teachers: state.teachers);
+                    return SubjectTeachersView(
+                      teachers: state.teachers,
+                      onRetry: () =>
+                          _academicsBloc?.add(LoadSubjectTeachersEvent()),
+                    );
                   }
 
                   return const Center(

@@ -16,11 +16,18 @@ class StudentNoticesView extends StatefulWidget {
 class _StudentNoticesViewState extends State<StudentNoticesView> {
   String? _selectedMonth; // 'YYYY-MM' e.g. '2026-11' or null for All
   DateTime? _selectedDate; // Specific date filter or null
+  List<NoticeModel> _cachedNotices = [];
 
   @override
   void initState() {
     super.initState();
-    context.read<StudentFeaturesBloc>().add(const LoadStudentNoticesEvent());
+    final bloc = context.read<StudentFeaturesBloc>();
+    if (bloc.state is StudentNoticesLoaded) {
+      _cachedNotices = (bloc.state as StudentNoticesLoaded).notices;
+    } else if (bloc.cachedNotices.isNotEmpty) {
+      _cachedNotices = bloc.cachedNotices;
+    }
+    bloc.add(const LoadStudentNoticesEvent());
   }
 
   String _formatMonthYear(String yearMonth) {
@@ -187,6 +194,29 @@ class _StudentNoticesViewState extends State<StudentNoticesView> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              context
+                  .read<StudentFeaturesBloc>()
+                  .add(DismissStudentNoticeEvent(notice.id));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Notice "${notice.title}" dismissed.'),
+                  action: SnackBarAction(
+                    label: 'Undo',
+                    onPressed: () {
+                      context.read<StudentFeaturesBloc>().add(
+                            RestoreStudentNoticesEvent(noticeIds: [notice.id]),
+                          );
+                    },
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.clear, size: 16),
+            label: const Text('Dismiss', style: TextStyle(color: AppColors.secondaryText)),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
@@ -217,28 +247,108 @@ class _StudentNoticesViewState extends State<StudentNoticesView> {
                   color: AppColors.primaryText,
                 ),
               ),
-              IconButton(
-                icon: const Icon(Icons.refresh,
-                    size: 20, color: AppColors.secondaryText),
-                tooltip: 'Refresh',
-                onPressed: () {
-                  context
-                      .read<StudentFeaturesBloc>()
-                      .add(const LoadStudentNoticesEvent());
-                },
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (context.watch<StudentFeaturesBloc>().hasDismissedNotices)
+                    TextButton.icon(
+                      onPressed: () {
+                        context
+                            .read<StudentFeaturesBloc>()
+                            .add(const RestoreStudentNoticesEvent());
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('All cleared notices restored.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.restore, size: 16),
+                      label: const Text('Restore', style: TextStyle(fontSize: 11)),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.clear_all, size: 20, color: AppColors.secondaryText),
+                    tooltip: 'Clear all notifications',
+                    onPressed: () {
+                      final bloc = context.read<StudentFeaturesBloc>();
+                      final currentNotices = bloc.state is StudentNoticesLoaded
+                          ? (bloc.state as StudentNoticesLoaded).notices
+                          : _cachedNotices;
+                      if (currentNotices.isNotEmpty) {
+                        final clearIds = currentNotices.map((n) => n.id).toList();
+                        showDialog(
+                          context: context,
+                          builder: (dialogCtx) => AlertDialog(
+                            backgroundColor: AppColors.surface,
+                            title: const Text('Clear Notifications', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            content: const Text(
+                              'Clear all current notifications? This will dismiss them from your screen without deleting permanent school or leave records.',
+                              style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogCtx),
+                                child: const Text('Cancel'),
+                              ),
+                              ElevatedButton(
+                                onPressed: () {
+                                  Navigator.pop(dialogCtx);
+                                  bloc.add(ClearAllStudentNoticesEvent(clearIds));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: const Text('Notifications cleared from view.'),
+                                      action: SnackBarAction(
+                                        label: 'Undo',
+                                        onPressed: () {
+                                          bloc.add(RestoreStudentNoticesEvent(noticeIds: clearIds));
+                                        },
+                                      ),
+                                    ),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primaryText,
+                                  foregroundColor: AppColors.surface,
+                                ),
+                                child: const Text('Clear All'),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.refresh, size: 20, color: AppColors.secondaryText),
+                    tooltip: 'Refresh',
+                    onPressed: () {
+                      context
+                          .read<StudentFeaturesBloc>()
+                          .add(const LoadStudentNoticesEvent());
+                    },
+                  ),
+                ],
               ),
             ],
           ),
         ),
         Expanded(
-          child: BlocBuilder<StudentFeaturesBloc, StudentFeaturesState>(
+          child: BlocConsumer<StudentFeaturesBloc, StudentFeaturesState>(
+            listener: (context, state) {
+              if (state is StudentNoticesLoaded) {
+                setState(() => _cachedNotices = state.notices);
+              }
+            },
             builder: (context, state) {
-              if (state is StudentFeaturesLoading) {
+              if (state is StudentFeaturesLoading && _cachedNotices.isEmpty) {
                 return const Center(
                     child: CircularProgressIndicator(strokeWidth: 2));
               }
 
-              if (state is StudentFeaturesError) {
+              if (state is StudentFeaturesError && _cachedNotices.isEmpty) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24.0),
@@ -269,32 +379,54 @@ class _StudentNoticesViewState extends State<StudentNoticesView> {
                 );
               }
 
-              if (state is StudentNoticesLoaded) {
-                final allNotices = state.notices;
-                if (allNotices.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.campaign_outlined,
-                            size: 48, color: AppColors.secondaryText),
-                        SizedBox(height: 12),
-                        Text(
-                          'No active notices at this time',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.secondaryText,
-                          ),
+              final allNotices = state is StudentNoticesLoaded
+                  ? state.notices
+                  : _cachedNotices;
+
+              if (allNotices.isEmpty) {
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    context
+                        .read<StudentFeaturesBloc>()
+                        .add(const LoadStudentNoticesEvent());
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(height: 120),
+                      Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.campaign_outlined,
+                                size: 48, color: AppColors.secondaryText),
+                            SizedBox(height: 12),
+                            Text(
+                              'No active notices at this time',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  );
-                }
+                      ),
+                    ],
+                  ),
+                );
+              }
 
-                final filteredNotices = _filterNotices(allNotices);
+              final filteredNotices = _filterNotices(allNotices);
 
-                return ListView(
+              return RefreshIndicator(
+                onRefresh: () async {
+                  context
+                      .read<StudentFeaturesBloc>()
+                      .add(const LoadStudentNoticesEvent());
+                },
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
                     // Date & Month Filter Bar
@@ -370,10 +502,8 @@ class _StudentNoticesViewState extends State<StudentNoticesView> {
                             child: _buildNoticeCard(n),
                           )),
                   ],
-                );
-              }
-
-              return const SizedBox.shrink();
+                ),
+              );
             },
           ),
         ),
@@ -635,12 +765,45 @@ class _StudentNoticesViewState extends State<StudentNoticesView> {
                     ),
                   ),
                 ),
-                Text(
-                  notice.publishedAt.length >= 10
-                      ? notice.publishedAt.substring(0, 10)
-                      : notice.publishedAt,
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.secondaryText),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      notice.publishedAt.length >= 10
+                          ? notice.publishedAt.substring(0, 10)
+                          : notice.publishedAt,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.secondaryText),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: () {
+                        context
+                            .read<StudentFeaturesBloc>()
+                            .add(DismissStudentNoticeEvent(notice.id));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Notice "${notice.title}" dismissed.'),
+                            action: SnackBarAction(
+                              label: 'Undo',
+                              onPressed: () {
+                                context.read<StudentFeaturesBloc>().add(
+                                      RestoreStudentNoticesEvent(
+                                          noticeIds: [notice.id]),
+                                    );
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(Icons.close,
+                            size: 16, color: AppColors.secondaryText),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

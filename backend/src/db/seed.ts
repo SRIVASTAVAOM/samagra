@@ -316,17 +316,19 @@ export async function runSeeds(): Promise<void> {
         [schoolId, tId]
       );
 
-      // 13. Seed a pending Staff Leave for Teacher 1
-      await client.query(
-        `INSERT INTO staff_leaves (school_id, staff_id, leave_type, start_date, end_date, reason, status)
-         VALUES ($1, $2, 'CASUAL', '2026-10-20', '2026-10-21', 'Attending family function', 'PENDING')
-         ON CONFLICT DO NOTHING;`,
-        [schoolId, tId]
-      );
+      // 13. Seed a pending Staff Leave for Teacher 1 (only if SEED_MOCK_LEAVES is enabled)
+      if (process.env.SEED_MOCK_LEAVES === 'true') {
+        await client.query(
+          `INSERT INTO staff_leaves (school_id, staff_id, leave_type, start_date, end_date, reason, status)
+           VALUES ($1, $2, 'CASUAL', '2026-10-20', '2026-10-21', 'Attending family function', 'PENDING')
+           ON CONFLICT DO NOTHING;`,
+          [schoolId, tId]
+        );
+      }
     }
 
-    // 14. Seed a pending Student Leave for Student 1
-    if (std1Res.rows.length > 0) {
+    // 14. Seed a pending Student Leave for Student 1 (only if SEED_MOCK_LEAVES is enabled)
+    if (std1Res.rows.length > 0 && process.env.SEED_MOCK_LEAVES === 'true') {
       const s1Id = std1Res.rows[0].id;
       await client.query(
         `INSERT INTO student_leaves (school_id, student_id, class_id, section_id, start_date, end_date, reason, status)
@@ -465,6 +467,10 @@ export async function runSeeds(): Promise<void> {
     }
 
     // 19. Seed Examination (Mid-Term Examination 2026)
+    const legacyExamsTable = await client.query(
+      `SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'exams' LIMIT 1;`
+    );
+    if (legacyExamsTable.rows.length > 0) {
     let examId: string;
     const existingExam = await client.query(
       `SELECT id FROM exams WHERE school_id = $1 AND academic_year_id = $2 AND name = $3;`,
@@ -568,6 +574,7 @@ export async function runSeeds(): Promise<void> {
         [examId, s1Id, classId, sectionId, tId]
       );
     }
+    }
 
     // 23. Seed Sample Notices
     await client.query(`
@@ -582,8 +589,11 @@ export async function runSeeds(): Promise<void> {
       WHERE NOT EXISTS (SELECT 1 FROM notices WHERE school_id = $1 AND title = 'Grade 10 Science Exhibition & Project Submission');
     `, [schoolId, classId]);
 
-    // 24. Seed Student Fees for Student 1
-    if (std1Res.rows.length > 0) {
+    // 24. Seed Student Fees for Student 1 (only when legacy student_fees base table exists)
+    const legacyFeesTable = await client.query(
+      `SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'student_fees' LIMIT 1;`
+    );
+    if (std1Res.rows.length > 0 && legacyFeesTable.rows.length > 0) {
       const s1Id = std1Res.rows[0].id;
       const feeRes = await client.query(`
         INSERT INTO student_fees (school_id, student_id, academic_year_id, fee_title, due_date, amount, amount_paid, status)

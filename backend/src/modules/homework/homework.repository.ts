@@ -22,6 +22,10 @@ export interface HomeworkAssignment {
   created_at: string;
   student_status?: 'PENDING' | 'COMPLETED';
   completed_at?: string | null;
+  submission_text?: string | null;
+  submission_attachment_key?: string | null;
+  submission_attachment_name?: string | null;
+  submitted_at?: string | null;
   completed_count?: number;
   total_students?: number;
 }
@@ -86,6 +90,11 @@ export class HomeworkRepository {
         h.s3_attachment_key, h.attachment_name, h.created_at,
         ${studentId ? `COALESCE(shc.status, 'PENDING')` : `'PENDING'`} AS student_status,
         ${studentId ? `shc.completed_at` : `NULL`} AS completed_at,
+        ${studentId ? `shc.submission_text` : `NULL`} AS submission_text,
+        ${studentId ? `shc.submission_attachment_key` : `NULL`} AS submission_attachment_key,
+        ${studentId ? `shc.submission_attachment_key` : `NULL`} AS submission_attachment_url,
+        ${studentId ? `shc.submission_attachment_name` : `NULL`} AS submission_attachment_name,
+        ${studentId ? `shc.submitted_at` : `NULL`} AS submitted_at,
         (SELECT COUNT(*)::int FROM student_homework_completions WHERE homework_id = h.id AND status = 'COMPLETED') AS completed_count,
         (SELECT COUNT(*)::int FROM student_profiles WHERE current_class_id = h.class_id AND current_section_id = h.section_id) AS total_students
       FROM homework_assignments h
@@ -95,7 +104,7 @@ export class HomeworkRepository {
       JOIN staff_profiles sp ON h.assigned_by_staff_id = sp.id
       ${studentId ? `LEFT JOIN student_homework_completions shc ON shc.homework_id = h.id AND shc.student_id = $3` : ''}
       WHERE h.class_id = $1 AND h.section_id = $2
-      ORDER BY h.due_date DESC, h.assigned_date DESC;
+      ORDER BY h.created_at DESC, h.due_date DESC;
     `;
 
     const params = studentId ? [classId, sectionId, studentId] : [classId, sectionId];
@@ -124,7 +133,7 @@ export class HomeworkRepository {
       JOIN subjects sub ON h.subject_id = sub.id
       JOIN staff_profiles sp ON h.assigned_by_staff_id = sp.id
       WHERE h.assigned_by_staff_id = $1
-      ORDER BY h.due_date DESC, h.assigned_date DESC;
+      ORDER BY h.created_at DESC, h.due_date DESC;
     `;
     const { rows } = await pool.query(query, [staffId]);
     return rows;
@@ -145,6 +154,11 @@ export class HomeworkRepository {
         h.s3_attachment_key, h.attachment_name, h.created_at,
         ${studentId ? `COALESCE(shc.status, 'PENDING')` : `'PENDING'`} AS student_status,
         ${studentId ? `shc.completed_at` : `NULL`} AS completed_at,
+        ${studentId ? `shc.submission_text` : `NULL`} AS submission_text,
+        ${studentId ? `shc.submission_attachment_key` : `NULL`} AS submission_attachment_key,
+        ${studentId ? `shc.submission_attachment_key` : `NULL`} AS submission_attachment_url,
+        ${studentId ? `shc.submission_attachment_name` : `NULL`} AS submission_attachment_name,
+        ${studentId ? `shc.submitted_at` : `NULL`} AS submitted_at,
         (SELECT COUNT(*)::int FROM student_homework_completions WHERE homework_id = h.id AND status = 'COMPLETED') AS completed_count,
         (SELECT COUNT(*)::int FROM student_profiles WHERE current_class_id = h.class_id AND current_section_id = h.section_id) AS total_students
       FROM homework_assignments h
@@ -163,15 +177,59 @@ export class HomeworkRepository {
   static async setCompletionStatus(
     homeworkId: string,
     studentId: string,
-    status: 'COMPLETED' | 'PENDING'
-  ): Promise<{ status: string; completed_at: string }> {
+    status: 'COMPLETED' | 'PENDING',
+    submission?: {
+      submissionText?: string | null;
+      submissionAttachmentKey?: string | null;
+      submissionAttachmentName?: string | null;
+    }
+  ): Promise<{
+    status: string;
+    completed_at: string;
+    submission_text: string | null;
+    submission_attachment_key: string | null;
+    submission_attachment_name: string | null;
+    submitted_at: string | null;
+  }> {
+    const hasSubmissionPayload =
+      submission?.submissionText !== undefined ||
+      submission?.submissionAttachmentKey !== undefined ||
+      submission?.submissionAttachmentName !== undefined;
+
     const { rows } = await pool.query(
-      `INSERT INTO student_homework_completions (homework_id, student_id, status, completed_at)
-       VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+      `INSERT INTO student_homework_completions (
+         homework_id, student_id, status, completed_at,
+         submission_text, submission_attachment_key, submission_attachment_name, submitted_at
+       )
+       VALUES (
+         $1, $2, $3, CURRENT_TIMESTAMP,
+         $4, $5, $6,
+         CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP ELSE NULL END
+       )
        ON CONFLICT (homework_id, student_id)
-       DO UPDATE SET status = EXCLUDED.status, completed_at = CURRENT_TIMESTAMP
-       RETURNING status, completed_at;`,
-      [homeworkId, studentId, status]
+       DO UPDATE SET
+         status = EXCLUDED.status,
+         completed_at = CURRENT_TIMESTAMP,
+         submission_text = CASE WHEN $7::boolean THEN EXCLUDED.submission_text ELSE student_homework_completions.submission_text END,
+         submission_attachment_key = CASE WHEN $7::boolean THEN EXCLUDED.submission_attachment_key ELSE student_homework_completions.submission_attachment_key END,
+         submission_attachment_name = CASE WHEN $7::boolean THEN EXCLUDED.submission_attachment_name ELSE student_homework_completions.submission_attachment_name END,
+         submitted_at = CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP ELSE student_homework_completions.submitted_at END
+       RETURNING
+         status,
+         completed_at,
+         submission_text,
+         submission_attachment_key,
+         submission_attachment_name,
+         submitted_at;`,
+      [
+        homeworkId,
+        studentId,
+        status,
+        submission?.submissionText ?? null,
+        submission?.submissionAttachmentKey ?? null,
+        submission?.submissionAttachmentName ?? null,
+        hasSubmissionPayload,
+      ]
     );
     return rows[0];
   }
@@ -225,5 +283,50 @@ export class HomeworkRepository {
     const { rows } = await pool.query(query, values);
     if (rows.length === 0) return null;
     return await this.getHomeworkById(id);
+  }
+
+  /**
+   * Lists every active student in the homework's target class/section with their completion status and submission.
+   */
+  static async getHomeworkSubmissions(
+    homeworkId: string,
+    schoolId: string,
+    classId: string,
+    sectionId: string | null
+  ): Promise<{
+    summary: { total_students: number; completed_count: number; pending_count: number };
+    students: any[];
+  }> {
+    const query = `
+      SELECT
+        stp.id AS student_id,
+        CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
+        stp.roll_number,
+        stp.admission_number,
+        COALESCE(shc.status, 'PENDING') AS status,
+        shc.completed_at,
+        shc.submission_text,
+        shc.submission_attachment_key AS submission_attachment_url,
+        shc.submission_attachment_name
+      FROM student_profiles stp
+      JOIN users u ON stp.user_id = u.id
+      LEFT JOIN student_homework_completions shc
+        ON shc.homework_id = $1 AND shc.student_id = stp.id
+      WHERE u.school_id = $2
+        AND stp.is_active = TRUE
+        AND stp.current_class_id = $3
+        AND ($4::uuid IS NULL OR stp.current_section_id = $4::uuid)
+      ORDER BY stp.roll_number ASC NULLS LAST, stp.first_name ASC;
+    `;
+    const { rows } = await pool.query(query, [homeworkId, schoolId, classId, sectionId]);
+    const completed_count = rows.filter((r) => r.status === 'COMPLETED').length;
+    return {
+      summary: {
+        total_students: rows.length,
+        completed_count,
+        pending_count: rows.length - completed_count,
+      },
+      students: rows,
+    };
   }
 }

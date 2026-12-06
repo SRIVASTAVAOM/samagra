@@ -34,6 +34,10 @@ class ApiEndpoints {
 
   // Academics Endpoints
   static String get subjects => '$baseUrl/academics/subjects';
+  static String subjectsForClass(String? classId) =>
+      (classId != null && classId.isNotEmpty)
+          ? '$baseUrl/academics/subjects?classId=$classId'
+          : subjects;
   static String classRoster(String classId, String sectionId) =>
       '$baseUrl/academics/class-roster/$classId/$sectionId';
   static String get myRoster => '$baseUrl/academics/my-roster';
@@ -43,6 +47,12 @@ class ApiEndpoints {
 
   // Notices Endpoints
   static String get studentNotices => '$baseUrl/notices/student';
+  static String get teacherNotices => '$baseUrl/notices/teacher';
+  static String dismissStudentNotice(String id) =>
+      '$baseUrl/notices/student/$id/dismiss';
+  static String get dismissAllStudentNotices =>
+      '$baseUrl/notices/student/dismiss-all';
+  static String get restoreStudentNotices => '$baseUrl/notices/student/restore';
 
   // Fees Endpoints
   static String get studentFees => '$baseUrl/fees/my-fees';
@@ -55,6 +65,7 @@ class ApiEndpoints {
 
   // Profiles Endpoints
   static String get studentProfile => '$baseUrl/profiles/student';
+  static String get studentProfilePhoto => '$baseUrl/profiles/student/photo';
   static String get staffProfile => '$baseUrl/profiles/staff';
 
   // Attendance Endpoints
@@ -92,6 +103,7 @@ class ApiEndpoints {
   static String decideStaffLeave(String id) =>
       '$baseUrl/leaves/staff/$id/decide';
   static String get studentLeaves => '$baseUrl/leaves/student';
+  static String get leaveAttachmentUpload => '$baseUrl/leaves/attachment-upload';
   static String get studentMyLeaves => '$baseUrl/leaves/student/my-leaves';
   static String get studentClassLeaves => '$baseUrl/leaves/student/class-requests';
   static String get studentPendingApprovals => '$baseUrl/leaves/student/pending-approvals';
@@ -111,8 +123,12 @@ class ApiEndpoints {
   static String homeworkDetail(String id) => '$baseUrl/homework/$id';
   static String homeworkUpdate(String id) => '$baseUrl/homework/$id';
   static String homeworkCompletion(String id) => '$baseUrl/homework/$id/completion';
-  static String homeworkAttachmentDownload(String id) =>
-      '$baseUrl/homework/$id/attachment-download';
+  static String homeworkSubmissions(String id) => '$baseUrl/homework/$id/submissions';
+  static String homeworkSubmit(String id) => '$baseUrl/homework/$id/submit';
+  static String homeworkAttachmentDownload(String id, {bool isSubmission = false}) =>
+      isSubmission
+          ? '$baseUrl/homework/$id/attachment-download?kind=submission'
+          : '$baseUrl/homework/$id/attachment-download';
 
   // Curriculum Endpoints
   static String curriculumUnits(String classId, String subjectId, {String? academicYearId}) =>
@@ -157,8 +173,14 @@ class ApiEndpoints {
       '$baseUrl/exams/$examId/classes/$classId/sections/$sectionId/approve-report-cards';
   static String examStudentResult(String examId) => '$baseUrl/exams/$examId/results/me';
 
+  // New Marks Entry & Student Results
+  static String get marksContext => '$baseUrl/marks/context';
+  static String get marksSheet => '$baseUrl/marks/sheet';
+  static String get marksMyResults => '$baseUrl/marks/my-results';
+
   // Schedule Endpoints
   static String get teacherTimetable => '$baseUrl/schedule/timetable/my-teacher';
+  static String get studentTimetable => '$baseUrl/schedule/timetable/my-student';
   static String get teacherSubstitutions => '$baseUrl/schedule/substitutions/my-teacher';
   static String get onlineClasses => '$baseUrl/schedule/online-classes';
   static String deleteOnlineClass(String id) => '$baseUrl/schedule/online-classes/$id';

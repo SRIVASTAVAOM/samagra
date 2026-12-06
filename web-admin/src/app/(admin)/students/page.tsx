@@ -41,8 +41,11 @@ import {
   FileText,
   Layers,
   Plus,
+  Camera,
+  Trash2,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
+import { api, apiRequest } from '@/lib/api';
 import { ClassItem } from '@/lib/types';
 
 /**
@@ -126,6 +129,28 @@ function formatSectionName(name?: string | null): string {
 
 export default function StudentsDirectoryPage() {
   const [students, setStudents] = useState<any[]>([]);
+  // Session-wise list: '' = current session. Old sessions are view-only for class/section.
+  const sessions = useSessions();
+  const [sessionId, setSessionId] = useState('');
+  const viewSession = resolveSession(sessions, sessionId);
+  const isOldSession = !!viewSession && !viewSession.is_current;
+  // Class & Section master: new admissions only into active classes and sections
+  const [masterActive, setMasterActive] = useState<{ classes: Set<string>; sections: Set<string> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiRequest<{ classes: { id: string; is_active: boolean; sections: { id: string; is_active: boolean }[] }[] }>('/class-master')
+      .then((m) => {
+        if (!live) return;
+        setMasterActive({
+          classes: new Set(m.classes.filter((c) => c.is_active).map((c) => c.id)),
+          sections: new Set(m.classes.flatMap((c) => c.sections.filter((x) => x.is_active).map((x) => x.id))),
+        });
+      })
+      .catch(() => { /* older server: show every class */ });
+    return () => { live = false; };
+  }, []);
+  // Session for new admissions and bulk upload ('' = current)
+  const [admitSessionId, setAdmitSessionId] = useState('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -153,25 +178,46 @@ export default function StudentsDirectoryPage() {
   const [editForm, setEditForm] = useState({
     first_name: '',
     last_name: '',
+    admission_number: '',
     roll_number: '',
     current_class_id: '',
     current_section_id: '',
     phone: '',
     emergency_phone: '',
+    email: '',
     father_name: '',
     mother_name: '',
+    guardian_name: '',
     gender: '',
     date_of_birth: '',
+    admission_date: '',
     blood_group: '',
     medical_notes: '',
+    address: '',
+    caste: '',
+    religion: '',
+    nationality: '',
+    student_aadhar: '',
+    aadhar_father: '',
+    aadhar_mother: '',
+    father_pan: '',
+    pan_mother: '',
+    photo_url: '',
+    can_reupload_photo: false,
+    photo_self_edit_used: false,
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Student Credentials State
+  // Student Credentials & Photo Management State
   const [showStudentPassword, setShowStudentPassword] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [resettingPassword, setResettingPassword] = useState(false);
+  const [editingCredLoginId, setEditingCredLoginId] = useState(false);
+  const [credLoginIdInput, setCredLoginIdInput] = useState('');
+  const [savingCredLoginId, setSavingCredLoginId] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
+  const [editPhotoUploading, setEditPhotoUploading] = useState(false);
+  const [togglingReupload, setTogglingReupload] = useState(false);
 
   // Active View Tab on Students Page ('directory' | 'admission' | 'bulk')
   const [activeTab, setActiveTab] = useState<'directory' | 'admission' | 'bulk'>('directory');
@@ -452,6 +498,7 @@ export default function StudentsDirectoryPage() {
   const handleCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     setCsvFileName(file.name);
     setBulkError(null);
     setBulkSuccess(null);
@@ -461,7 +508,7 @@ export default function StudentsDirectoryPage() {
       try {
         const text = evt.target?.result as string;
         if (!text) throw new Error('File is empty');
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        const lines = text.split(/\r\n|\r|\n/).filter((l) => l.trim().length > 0);
         if (lines.length < 2) {
           throw new Error('CSV must contain a header row and at least 1 data row.');
         }
@@ -496,6 +543,10 @@ export default function StudentsDirectoryPage() {
           values.push(current.trim().replace(/^["']|["']$/g, ''));
           return values;
         };
+
+        if (lines.length < 2) {
+          throw new Error('CSV file must include a header row and at least one student data row.');
+        }
 
         const headers = parseRow(lines[0]).map((h) =>
           h.trim().toLowerCase().replace(/['"]/g, '').replace(/[\s\.\-_]+/g, '_').replace(/^_+|_+$/g, '')
@@ -585,7 +636,12 @@ export default function StudentsDirectoryPage() {
             fat_name: rowObj.fat_name || rowObj.father_name || rowObj.father || '',
             mother_name: rowObj.mot_name || rowObj.mother_name || rowObj.mother || '',
             mot_name: rowObj.mot_name || rowObj.mother_name || rowObj.mother || '',
+            guardian_name: rowObj.guardian_name || rowObj.guard_name || '',
             blood_group: rowObj.blood_group || rowObj.bloodgroup || '',
+            medical_notes: rowObj.medical_notes || '',
+            photo_url: rowObj.photo_url || rowObj.photo_stu || '',
+            email: rowObj.stu_email || rowObj.email || '',
+            stu_email: rowObj.stu_email || rowObj.email || '',
             password: rowObj.password || 'Student@123',
             address: rowObj.address || rowObj.address_co || '',
             caste: rowObj.caste || rowObj.category || '',
@@ -600,7 +656,7 @@ export default function StudentsDirectoryPage() {
         }
 
         if (parsed.length === 0) {
-          throw new Error('No valid student rows found in the CSV file.');
+          throw new Error('No valid student rows found in the CSV file. Check that rows use comma (,) or semicolon (;) delimiters and at least 2 columns.');
         }
 
         setCsvPreview(parsed);
@@ -608,6 +664,7 @@ export default function StudentsDirectoryPage() {
         setBulkError(err?.message || 'Failed to parse CSV file');
       }
     };
+    reader.readAsText(file);
   };
 
   const handleExecuteBulkUpload = async () => {
@@ -615,10 +672,11 @@ export default function StudentsDirectoryPage() {
     try {
       setBulkUploading(true);
       setBulkError(null);
-      const res = await api.admin.bulkUploadStudents(csvPreview);
+      const res = await api.admin.bulkUploadStudents(csvPreview, admitSessionId || undefined);
       setBulkSuccess(res.data || res);
       showToast(`Successfully processed ${csvPreview.length} students!`);
-      await loadData();
+      if (admitSessionId !== sessionId) setSessionId(admitSessionId);
+      else await loadData();
     } catch (err: any) {
       setBulkError(err?.message || 'Failed to upload students data');
     } finally {
@@ -674,6 +732,8 @@ export default function StudentsDirectoryPage() {
       setAdmissionError(null);
       const res = await api.admin.createStudent({
         ...admissionForm,
+        ...(admitSessionId ? { session_id: admitSessionId } : {}),
+        session: resolveSession(sessions, admitSessionId)?.label ?? admissionForm.session,
         first_name: studentName,
         last_name: admissionForm.last_name.trim(),
         admission_number: admissionNumber,
@@ -690,11 +750,17 @@ export default function StudentsDirectoryPage() {
         roll_no: admissionForm.roll_number.trim() || null,
         phone: admissionForm.phone.trim() || admissionForm.fat_mobile.trim() || null,
         mobile: admissionForm.phone.trim() || admissionForm.fat_mobile.trim() || null,
-        emergency_phone: admissionForm.fat_mobile.trim() || admissionForm.phone.trim() || null,
+        emergency_phone:
+          admissionForm.emergency_phone.trim() ||
+          admissionForm.fat_mobile.trim() ||
+          admissionForm.phone.trim() ||
+          null,
         father_name: admissionForm.father_name.trim() || null,
         fat_name: admissionForm.father_name.trim() || null,
         mother_name: admissionForm.mother_name.trim() || null,
         mot_name: admissionForm.mother_name.trim() || null,
+        guardian_name: admissionForm.guard_name.trim() || null,
+        photo_url: admissionForm.photo_stu.trim() || null,
         email: admissionForm.email.trim() || null,
         stu_email: admissionForm.email.trim() || null,
         address: admissionForm.address.trim() || null,
@@ -709,8 +775,10 @@ export default function StudentsDirectoryPage() {
       setAdmissionForm(initialAdmissionForm);
       showToast(`Admission confirmed for ${created.full_name || created.first_name}!`);
 
-      // Refresh live server state
-      await loadData();
+      // Show the session the student was admitted into, then refresh
+      const admittedIn = created.session_id && !sessions.find((x) => x.id === created.session_id)?.is_current ? created.session_id : '';
+      if (admittedIn !== sessionId) setSessionId(admittedIn);
+      else await loadData();
 
       // Automatically focus on this student's class (e.g. Class 7) so they show right there with classmates!
       if (created.class_id) {
@@ -745,11 +813,11 @@ export default function StudentsDirectoryPage() {
     }, 4000);
   };
 
-  const loadData = async () => {
+  const loadData = async (sid: string = sessionId) => {
     try {
       setLoading(true);
       const [studentsData, classesData] = await Promise.all([
-        api.admin.getStudents(),
+        api.admin.getStudents({ session_id: sid || undefined }),
         api.academics.getClasses().catch(() => []),
       ]);
       setStudents(studentsData || []);
@@ -762,8 +830,9 @@ export default function StudentsDirectoryPage() {
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    loadData(sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
 
   // Compute unified classes dynamically from BOTH classes API and student records
   // This guarantees Class & Section filters are NEVER empty if any students exist
@@ -814,16 +883,16 @@ export default function StudentsDirectoryPage() {
         id: c.id,
         name: c.name,
         sections: Array.from(c.sections.values()),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      }));
+      // Classes keep the server's order (the school's class order from Promote Class)
   }, [classes, students]);
 
   // Admission Form Available Sections
   const admissionClassSections = useMemo(() => {
-    if (!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__') return [];
+    if (!admissionForm.current_class_id) return [];
     const cls = allClasses.find((c) => c.id === admissionForm.current_class_id);
-    return cls ? cls.sections : [];
-  }, [allClasses, admissionForm.current_class_id]);
+    return cls ? cls.sections.filter((x) => !masterActive || masterActive.sections.has(x.id)) : [];
+  }, [allClasses, admissionForm.current_class_id, masterActive]);
 
   // Compute available sections based on selected classes (only show sections of selected classes)
   const availableSections = useMemo(() => {
@@ -909,18 +978,101 @@ export default function StudentsDirectoryPage() {
     setEditForm({
       first_name: student.first_name || '',
       last_name: student.last_name || '',
+      admission_number: student.admission_number || '',
       roll_number: student.roll_number || '',
       current_class_id: student.class_id || student.current_class_id || '',
       current_section_id: student.section_id || student.current_section_id || '',
       phone: student.phone || '',
       emergency_phone: student.emergency_phone || '',
+      email: student.email || '',
       father_name: student.father_name || '',
       mother_name: student.mother_name || '',
+      guardian_name: student.guardian_name || student.extra_data?.guard_name || '',
       gender: student.gender || 'Other',
       date_of_birth: student.date_of_birth ? String(student.date_of_birth).split('T')[0] : '',
+      admission_date: student.admission_date ? String(student.admission_date).split('T')[0] : '',
       blood_group: student.blood_group || '',
       medical_notes: student.medical_notes || '',
+      address: student.address || '',
+      caste: student.caste || '',
+      religion: student.religion || '',
+      nationality: student.nationality || '',
+      student_aadhar: student.student_aadhar || '',
+      aadhar_father: student.aadhar_father || '',
+      aadhar_mother: student.aadhar_mother || '',
+      father_pan: student.father_pan || '',
+      pan_mother: student.pan_mother || '',
+      photo_url: student.photo_url || '',
+      can_reupload_photo: Boolean(student.can_reupload_photo),
+      photo_self_edit_used: Boolean(student.photo_self_edit_used),
     });
+  };
+
+  // Upload photo inside Edit Student Modal
+  const handleEditPhotoUpload = async (file: File) => {
+    if (!editingStudent) return;
+    try {
+      setEditPhotoUploading(true);
+      const uploaded = await api.admin.uploadPhoto(file);
+      const updated = await api.admin.updateStudentPhoto(editingStudent.id, uploaded.photoUrl);
+      const newUrl = updated?.photo_url || uploaded.photoUrl;
+      setEditForm((prev) => ({ ...prev, photo_url: newUrl }));
+      setStudents((prev) =>
+        prev.map((s) => (s.id === editingStudent.id ? { ...s, photo_url: newUrl, avatar_url: newUrl } : s))
+      );
+      if (selectedStudent && selectedStudent.id === editingStudent.id) {
+        setSelectedStudent((prev: any) => (prev ? { ...prev, photo_url: newUrl, avatar_url: newUrl } : prev));
+      }
+      showToast('Student photo uploaded and saved!');
+    } catch (err: any) {
+      alert(err?.message || 'Failed to upload student photo');
+    } finally {
+      setEditPhotoUploading(false);
+    }
+  };
+
+  const handleRemoveEditPhoto = async () => {
+    if (!editingStudent) return;
+    try {
+      setEditPhotoUploading(true);
+      await api.admin.deleteStudentPhoto(editingStudent.id);
+      setEditForm((prev) => ({ ...prev, photo_url: '' }));
+      setStudents((prev) =>
+        prev.map((s) => (s.id === editingStudent.id ? { ...s, photo_url: null, avatar_url: null } : s))
+      );
+      if (selectedStudent && selectedStudent.id === editingStudent.id) {
+        setSelectedStudent((prev: any) => (prev ? { ...prev, photo_url: null, avatar_url: null } : prev));
+      }
+      showToast('Student photo removed!');
+    } catch (err: any) {
+      alert(err?.message || 'Failed to remove student photo');
+    } finally {
+      setEditPhotoUploading(false);
+    }
+  };
+
+  // One-click Admin toggle for granting / revoking Student one-time photo re-upload
+  const handleTogglePhotoReupload = async (student: any) => {
+    try {
+      setTogglingReupload(true);
+      const nextAllowed = !Boolean(student.can_reupload_photo);
+      const updated = await api.admin.updateStudent(student.id, {
+        can_reupload_photo: nextAllowed,
+      });
+      setStudents((prev) =>
+        prev.map((s) => (s.id === student.id ? { ...s, ...updated } : s))
+      );
+      setSelectedStudent((prev: any) => (prev && prev.id === student.id ? { ...prev, ...updated } : prev));
+      showToast(
+        nextAllowed
+          ? 'Photo re-upload permission granted to student!'
+          : 'Photo re-upload permission revoked.'
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update photo re-upload permission');
+    } finally {
+      setTogglingReupload(false);
+    }
   };
 
   // Submit Edit Student
@@ -933,17 +1085,35 @@ export default function StudentsDirectoryPage() {
       const updated = await api.admin.updateStudent(editingStudent.id, {
         first_name: editForm.first_name.trim(),
         last_name: editForm.last_name.trim(),
+        admission_number: editForm.admission_number.trim() || undefined,
         roll_number: editForm.roll_number.trim() || null,
-        current_class_id: editForm.current_class_id || null,
-        current_section_id: editForm.current_section_id || null,
+        // Class and section can be changed only in the current session
+        ...(isOldSession ? {} : {
+          current_class_id: editForm.current_class_id || null,
+          current_section_id: editForm.current_section_id || null,
+        }),
         phone: editForm.phone.trim() || null,
         emergency_phone: editForm.emergency_phone.trim() || null,
+        email: editForm.email.trim() || null,
         father_name: editForm.father_name.trim() || null,
         mother_name: editForm.mother_name.trim() || null,
+        guardian_name: editForm.guardian_name.trim() || null,
         gender: editForm.gender || null,
         date_of_birth: editForm.date_of_birth || null,
+        admission_date: editForm.admission_date || null,
         blood_group: editForm.blood_group || null,
         medical_notes: editForm.medical_notes.trim() || null,
+        address: editForm.address.trim() || null,
+        caste: editForm.caste.trim() || null,
+        religion: editForm.religion.trim() || null,
+        nationality: editForm.nationality.trim() || null,
+        student_aadhar: editForm.student_aadhar.trim() || null,
+        aadhar_father: editForm.aadhar_father.trim() || null,
+        aadhar_mother: editForm.aadhar_mother.trim() || null,
+        father_pan: editForm.father_pan.trim() || null,
+        pan_mother: editForm.pan_mother.trim() || null,
+        photo_url: editForm.photo_url.trim() || null,
+        can_reupload_photo: Boolean(editForm.can_reupload_photo),
       });
 
       // Update state locally
@@ -957,14 +1127,15 @@ export default function StudentsDirectoryPage() {
               ...updated,
               first_name: editForm.first_name,
               last_name: editForm.last_name,
-              full_name: `${editForm.first_name} ${editForm.last_name}`,
+              full_name: `${editForm.first_name} ${editForm.last_name}`.trim(),
               roll_number: editForm.roll_number,
-              class_id: editForm.current_class_id,
-              class_name: classObj ? classObj.name : s.class_name,
-              section_id: editForm.current_section_id,
-              section_name: secObj ? secObj.name : s.section_name,
+              class_id: isOldSession ? s.class_id : editForm.current_class_id,
+              class_name: !isOldSession && classObj ? classObj.name : s.class_name,
+              section_id: isOldSession ? s.section_id : editForm.current_section_id,
+              section_name: !isOldSession && secObj ? secObj.name : s.section_name,
               father_name: editForm.father_name,
               mother_name: editForm.mother_name,
+              guardian_name: editForm.guardian_name,
               phone: editForm.phone,
               emergency_phone: editForm.emergency_phone,
               blood_group: editForm.blood_group,
@@ -1094,6 +1265,7 @@ export default function StudentsDirectoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SessionSelect id="list-session" sessions={sessions} value={sessionId} onChange={(v) => { setSessionId(v); setActiveTab('directory'); }} className="mr-1" />
           <button
             onClick={() => {
               setAdmissionError(null);
@@ -1134,7 +1306,7 @@ export default function StudentsDirectoryPage() {
             <span>Export Credentials</span>
           </button>
           <button
-            onClick={loadData}
+            onClick={() => loadData()}
             title="Refresh Directory"
             className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-2xs transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
           >
@@ -1143,6 +1315,13 @@ export default function StudentsDirectoryPage() {
           </button>
         </div>
       </div>
+
+      {isOldSession && viewSession && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          You are viewing session <b>{viewSession.label}</b>. Class and section shown are of that session. Student details can be edited here;
+          class and section can be changed only in the current session.
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1594,12 +1773,27 @@ export default function StudentsDirectoryPage() {
                     <tr key={s.id} className="hover:bg-slate-50/80 transition">
                       <td className="p-3.5 pl-6">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                            {s.first_name?.[0] || 'S'}
-                          </div>
+                          {s.photo_url ? (
+                            <img
+                              src={s.photo_url}
+                              alt={s.full_name || s.first_name || 'Student'}
+                              className="w-8 h-8 rounded-full object-cover border border-indigo-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                              {s.first_name?.[0] || 'S'}
+                            </div>
+                          )}
                           <div>
                             <div className="font-bold text-slate-900 text-xs">
                               {s.full_name || `${s.first_name || ''} ${s.last_name || ''}`}
+                              {(s as { tc_no?: string | null }).tc_no ? (
+                                <span title={`TC ${(s as { tc_no?: string | null }).tc_no}`} className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">TC Issued</span>
+                              ) : s.exit_status === 'LEFT' ? (
+                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">Left</span>
+                              ) : s.exit_status === 'PASSED_OUT' ? (
+                                <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">Passed Out</span>
+                              ) : null}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">
                               User: {s.identifier}
@@ -1707,7 +1901,7 @@ export default function StudentsDirectoryPage() {
 
             <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 relative z-10">
               <div className="text-xs text-indigo-200">
-                Enrolling in Session: <strong className="text-white">{admissionForm.session || '2026-2027'}</strong> | Initial Password: <code className="bg-white/20 px-1.5 py-0.5 rounded text-white font-mono">Student@123</code>
+                Enrolling in Session: <strong className="text-white">{resolveSession(sessions, admitSessionId)?.label ?? 'Current session'}</strong> | Initial Password: <code className="bg-white/20 px-1.5 py-0.5 rounded text-white font-mono">Student@123</code>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1792,22 +1986,13 @@ export default function StudentsDirectoryPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
                   >
                     <option value="">-- Select Class --</option>
-                    {allClasses.map((c) => (
+                    {allClasses.filter((c) => !masterActive || masterActive.classes.has(c.id)).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Class (e.g. Class 7)</option>
                   </select>
-                  {admissionForm.current_class_id === '__custom__' && (
-                    <input
-                      type="text"
-                      placeholder="Type Class Name (e.g. Class 7)"
-                      value={admissionForm.custom_class_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_class_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
+                  <p className="mt-1 text-[10px] text-slate-400">Classes come from Masters → Class &amp; Section.</p>
                 </div>
 
                 {/* Section */}
@@ -1816,7 +2001,7 @@ export default function StudentsDirectoryPage() {
                   <select
                     value={admissionForm.current_section_id}
                     onChange={(e) => setAdmissionForm((prev) => ({ ...prev, current_section_id: e.target.value }))}
-                    disabled={!admissionForm.current_class_id || admissionForm.current_class_id === '__custom__'}
+                    disabled={!admissionForm.current_class_id}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">-- Select Section --</option>
@@ -1825,17 +2010,7 @@ export default function StudentsDirectoryPage() {
                         {s.name}
                       </option>
                     ))}
-                    <option value="__custom__">+ Enter Custom Section (e.g. Section B)</option>
                   </select>
-                  {(admissionForm.current_section_id === '__custom__' || admissionForm.current_class_id === '__custom__') && (
-                    <input
-                      type="text"
-                      placeholder="Type Section (e.g. Section A)"
-                      value={admissionForm.custom_section_name}
-                      onChange={(e) => setAdmissionForm((prev) => ({ ...prev, custom_section_name: e.target.value }))}
-                      className="mt-1.5 w-full px-3 py-1.5 rounded-xl border border-indigo-300 text-xs font-semibold bg-indigo-50/50 text-indigo-900"
-                    />
-                  )}
                 </div>
 
                 {/* Roll Number */}
@@ -1863,14 +2038,18 @@ export default function StudentsDirectoryPage() {
 
                 {/* Session */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Session</label>
-                  <input
-                    type="text"
-                    placeholder="2026-2027"
-                    value={admissionForm.session}
-                    onChange={(e) => setAdmissionForm((prev) => ({ ...prev, session: e.target.value }))}
+                  <label htmlFor="admit-session" className="block text-xs font-semibold text-slate-700 mb-1">Session</label>
+                  <select
+                    id="admit-session"
+                    value={admitSessionId || resolveSession(sessions, '')?.id || ''}
+                    onChange={(e) => setAdmitSessionId(sessions.find((x) => x.id === e.target.value)?.is_current ? '' : e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
-                  />
+                  >
+                    {!resolveSession(sessions, '') && <option value="">Current session</option>}
+                    {sessions.filter((x) => x.is_active).map((x) => (
+                      <option key={x.id} value={x.id}>{x.label}{x.is_current ? ' (current)' : ''}</option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Enrollment Type */}
@@ -2136,7 +2315,7 @@ export default function StudentsDirectoryPage() {
                     maxLength={12}
                     placeholder="e.g. 998877665544"
                     value={admissionForm.student_aadhar}
-                    onChange={(e) => setAdmissionForm((prev) => ({ ...prev, student_aadhar: e.target.value }))}
+                    onChange={(e) => setAdmissionForm((prev) => ({ ...prev, student_aadhar: e.target.value.replace(/\D/g, '').slice(0, 12) }))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
                   />
                 </div>
@@ -2907,13 +3086,16 @@ export default function StudentsDirectoryPage() {
                 Bulk Upload Students via CSV / Excel
               </h2>
               <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-                Import your entire school roster in seconds. Classes &amp; Sections are automatically detected and created, student accounts are provisioned, and login credentials are generated instantly.
+                Import your entire school roster in seconds. Class and Section must be written exactly as in Masters → Class &amp; Section; if any row has a class or section that is not there, the whole file is rejected so you can fix it. Student accounts and login credentials are created instantly.
               </p>
             </div>
 
             <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 relative z-10">
               <span className="text-xs text-slate-400">
                 Supports standard headers: <code>id, adm_no, stu_name, class, sec, mobile, dob, fat_name...</code>
+              </span>
+              <span className="rounded-xl bg-white px-2 py-1">
+                <SessionSelect id="bulk-session" sessions={sessions} value={admitSessionId} onChange={setAdmitSessionId} activeOnly label="Upload into session" />
               </span>
               <button
                 type="button"
@@ -2981,14 +3163,65 @@ export default function StudentsDirectoryPage() {
               </div>
             )}
 
+            {csvFileName && csvPreview.length === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-xs font-semibold text-slate-600">
+                  {bulkError ? 'Fix CSV errors above to enable upload.' : `Loaded ${csvFileName} — waiting for valid student rows.`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCsvPreview([]);
+                      setCsvFileName('');
+                      setBulkError(null);
+                      setBulkSuccess(null);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition cursor-pointer"
+                  >
+                    Clear File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBulkUpload}
+                    disabled
+                    className="px-5 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow-md flex items-center gap-2 opacity-50 cursor-not-allowed"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Upload &amp; Enroll Students</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* CSV Preview Table */}
             {csvPreview.length > 0 && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                    Preview Data ({csvPreview.length} rows detected)
-                  </span>
-                  <span className="text-xs text-slate-500">Showing first 5 preview rows</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                      Preview Data ({csvPreview.length} rows detected)
+                    </span>
+                    <span className="ml-2 text-xs text-slate-500">Showing first 5 preview rows</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBulkUpload}
+                    disabled={bulkUploading || csvPreview.length === 0}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition cursor-pointer flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {bulkUploading ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Enrolling Students...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        <span>Upload &amp; Enroll All {csvPreview.length} Students</span>
+                      </>
+                    )}
+                  </button>
                 </div>
                 <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-72">
                   <table className="w-full text-left text-xs border-collapse">
@@ -3064,9 +3297,17 @@ export default function StudentsDirectoryPage() {
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-lg uppercase shadow-xs">
-                  {selectedStudent.first_name?.[0] || 'S'}
-                </div>
+                {selectedStudent.photo_url ? (
+                  <img
+                    src={selectedStudent.photo_url}
+                    alt={`${selectedStudent.first_name || ''} ${selectedStudent.last_name || ''}`}
+                    className="w-12 h-12 rounded-full object-cover border-2 border-indigo-200 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-lg uppercase shadow-xs">
+                    {selectedStudent.first_name?.[0] || 'S'}
+                  </div>
+                )}
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">
                     {selectedStudent.first_name} {selectedStudent.last_name}
@@ -3170,14 +3411,24 @@ export default function StudentsDirectoryPage() {
                 <span className="text-slate-400 font-medium">Father / Guardian</span>
                 <div className="font-semibold text-slate-900">{selectedStudent.father_name || '—'}</div>
                 <div className="text-slate-500">Mother: {selectedStudent.mother_name || '—'}</div>
+                {(selectedStudent.guardian_name || selectedStudent.extra_data?.guard_name) && (
+                  <div className="text-slate-500">
+                    Guardian: {selectedStudent.guardian_name || selectedStudent.extra_data?.guard_name}
+                  </div>
+                )}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
-                <span className="text-slate-400 font-medium">Emergency Contact</span>
+                <span className="text-slate-400 font-medium">Emergency &amp; Contact</span>
                 <div className="font-mono font-semibold text-slate-900">
                   {selectedStudent.emergency_phone || selectedStudent.phone || '—'}
                 </div>
                 <div className="text-slate-500">Primary Phone: {selectedStudent.phone || '—'}</div>
+                {selectedStudent.email && (
+                  <div className="text-slate-500 truncate" title={selectedStudent.email}>
+                    Email: {selectedStudent.email}
+                  </div>
+                )}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
@@ -3199,10 +3450,50 @@ export default function StudentsDirectoryPage() {
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1 sm:col-span-2">
-                <span className="text-slate-400 font-medium">Admission &amp; Enrollment</span>
+                <span className="text-slate-400 font-medium">Address, Demographics &amp; Documents</span>
                 <div className="font-semibold text-slate-900">
-                  Enrolled on: {selectedStudent.admission_date ? String(selectedStudent.admission_date).split('T')[0] : 'Standard Admission'}
+                  {selectedStudent.address || 'No residential address recorded'}
                 </div>
+                <div className="text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                  <span>Enrolled: {selectedStudent.admission_date ? String(selectedStudent.admission_date).split('T')[0] : 'Standard Admission'}</span>
+                  {selectedStudent.caste && <span>Category: {selectedStudent.caste}</span>}
+                  {selectedStudent.religion && <span>Religion: {selectedStudent.religion}</span>}
+                  {selectedStudent.nationality && <span>Nationality: {selectedStudent.nationality}</span>}
+                  {selectedStudent.student_aadhar && <span>Aadhar: {selectedStudent.student_aadhar}</span>}
+                </div>
+              </div>
+
+              {/* Profile Photo Permission Control */}
+              <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/80 sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Student Self Photo Upload Status</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    {selectedStudent.can_reupload_photo
+                      ? 'Re-upload Approved: Student can upload a new profile photo once.'
+                      : selectedStudent.photo_self_edit_used
+                      ? 'One-time upload used & locked. Approve re-upload to let the student change their photo.'
+                      : 'Eligible: Student has not yet used their one-time photo upload.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={togglingReupload}
+                  onClick={() => handleTogglePhotoReupload(selectedStudent)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer shrink-0 disabled:opacity-50 ${
+                    selectedStudent.can_reupload_photo
+                      ? 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                      : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  {togglingReupload
+                    ? 'Updating...'
+                    : selectedStudent.can_reupload_photo
+                    ? 'Revoke Re-Upload'
+                    : 'Allow Photo Re-Upload'}
+                </button>
               </div>
             </div>
 
@@ -3258,6 +3549,73 @@ export default function StudentsDirectoryPage() {
 
             {/* Form */}
             <form onSubmit={handleSaveEdit} className="space-y-4">
+              {/* Photo Management & Re-Upload Approval */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {editForm.photo_url ? (
+                      <img
+                        src={editForm.photo_url}
+                        alt={editForm.first_name || 'Student'}
+                        className="w-12 h-12 rounded-full object-cover border border-indigo-200"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-base uppercase">
+                        {editForm.first_name?.[0] || 'S'}
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">Student Profile Photo</div>
+                      <div className="text-[11px] text-slate-500">
+                        {editForm.photo_self_edit_used
+                          ? 'Student has already used their one-time upload.'
+                          : 'Student can upload once from mobile.'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer transition">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{editPhotoUploading ? 'Uploading...' : 'Upload Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={editPhotoUploading}
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleEditPhotoUpload(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {editForm.photo_url && (
+                      <button
+                        type="button"
+                        disabled={editPhotoUploading}
+                        onClick={handleRemoveEditPhoto}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 pt-2 border-t border-slate-200/70 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editForm.can_reupload_photo}
+                    onChange={(e) => setEditForm({ ...editForm, can_reupload_photo: e.target.checked })}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="font-semibold text-slate-700">
+                    Allow Student Photo Re-Upload (Admin Re-Approval)
+                  </span>
+                </label>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                 {/* First Name */}
                 <div className="space-y-1">
@@ -3279,6 +3637,17 @@ export default function StudentsDirectoryPage() {
                     value={editForm.last_name}
                     onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Admission Number */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Admission Number</label>
+                  <input
+                    type="text"
+                    value={editForm.admission_number}
+                    onChange={(e) => setEditForm({ ...editForm, admission_number: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
                   />
                 </div>
 
@@ -3312,6 +3681,8 @@ export default function StudentsDirectoryPage() {
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Assigned Class</label>
                   <select
+                    disabled={isOldSession}
+                    title={isOldSession ? 'Class can be changed only in the current session' : undefined}
                     value={editForm.current_class_id}
                     onChange={(e) => {
                       const newClassId = e.target.value;
@@ -3338,6 +3709,8 @@ export default function StudentsDirectoryPage() {
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Assigned Section</label>
                   <select
+                    disabled={isOldSession}
+                    title={isOldSession ? 'Section can be changed only in the current session' : undefined}
                     value={editForm.current_section_id}
                     onChange={(e) => setEditForm({ ...editForm, current_section_id: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
@@ -3426,6 +3799,140 @@ export default function StudentsDirectoryPage() {
                     <option value="O+">O+</option>
                     <option value="O-">O-</option>
                   </select>
+                </div>
+
+                {/* Email */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Email Address</label>
+                  <input
+                    type="email"
+                    value={editForm.email}
+                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                    placeholder="student@school.edu"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Guardian Name */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Guardian Name</label>
+                  <input
+                    type="text"
+                    value={editForm.guardian_name}
+                    onChange={(e) => setEditForm({ ...editForm, guardian_name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Admission Date */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Admission Date</label>
+                  <input
+                    type="date"
+                    value={editForm.admission_date}
+                    onChange={(e) => setEditForm({ ...editForm, admission_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
+                  />
+                </div>
+
+                {/* Caste / Category */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Category / Caste</label>
+                  <input
+                    type="text"
+                    value={editForm.caste}
+                    onChange={(e) => setEditForm({ ...editForm, caste: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Religion */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Religion</label>
+                  <input
+                    type="text"
+                    value={editForm.religion}
+                    onChange={(e) => setEditForm({ ...editForm, religion: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Nationality */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Nationality</label>
+                  <input
+                    type="text"
+                    value={editForm.nationality}
+                    onChange={(e) => setEditForm({ ...editForm, nationality: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Residential Address */}
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="font-semibold text-slate-700">Residential Address</label>
+                  <input
+                    type="text"
+                    value={editForm.address}
+                    onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                    placeholder="House No, Street, City, Pincode"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+                  />
+                </div>
+
+                {/* Student Aadhar */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Student Aadhar</label>
+                  <input
+                    type="text"
+                    value={editForm.student_aadhar}
+                    onChange={(e) => setEditForm({ ...editForm, student_aadhar: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
+                  />
+                </div>
+
+                {/* Father Aadhar */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Father Aadhar</label>
+                  <input
+                    type="text"
+                    value={editForm.aadhar_father}
+                    onChange={(e) => setEditForm({ ...editForm, aadhar_father: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
+                  />
+                </div>
+
+                {/* Mother Aadhar */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Mother Aadhar</label>
+                  <input
+                    type="text"
+                    value={editForm.aadhar_mother}
+                    onChange={(e) => setEditForm({ ...editForm, aadhar_mother: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
+                  />
+                </div>
+
+                {/* Father PAN */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Father PAN</label>
+                  <input
+                    type="text"
+                    value={editForm.father_pan}
+                    onChange={(e) => setEditForm({ ...editForm, father_pan: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
+                  />
+                </div>
+
+                {/* Mother PAN */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Mother PAN</label>
+                  <input
+                    type="text"
+                    value={editForm.pan_mother}
+                    onChange={(e) => setEditForm({ ...editForm, pan_mother: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-medium"
+                  />
                 </div>
 
                 {/* Medical Notes */}
@@ -3629,7 +4136,12 @@ export default function StudentsDirectoryPage() {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50/50">
+            <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+              <span className="text-[11px] text-slate-500">
+                {csvPreview.length === 0 ? 'Select a valid CSV file with student rows to enable Import.' : `${csvPreview.length} student(s) ready to import`}
+              </span>
+              <div className="flex items-center gap-2">
+              <SessionSelect id="bulk-modal-session" sessions={sessions} value={admitSessionId} onChange={setAdmitSessionId} activeOnly label="Into session" />
               <button
                 type="button"
                 onClick={() => setIsBulkModalOpen(false)}
@@ -3655,6 +4167,7 @@ export default function StudentsDirectoryPage() {
                   </>
                 )}
               </button>
+              </div>
             </div>
           </div>
         </div>
@@ -4243,22 +4756,78 @@ export default function StudentsDirectoryPage() {
                   <span className="text-[10px] text-slate-400 font-semibold block uppercase">
                     Username / Login ID
                   </span>
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-xs text-slate-800">
-                      {admissionSuccessData.admission_number}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(admissionSuccessData.admission_number);
-                        showToast('Username copied to clipboard!');
-                      }}
-                      className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-700 transition cursor-pointer"
-                      title="Copy Username"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {editingCredLoginId ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={credLoginIdInput}
+                        onChange={(e) => setCredLoginIdInput(e.target.value)}
+                        className="w-full px-2 py-1 text-xs font-mono font-bold border border-indigo-300 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingCredLoginId}
+                        onClick={async () => {
+                          const trimmed = credLoginIdInput.trim();
+                          if (trimmed.length < 2) {
+                            showToast('Login ID must be at least 2 characters');
+                            return;
+                          }
+                          try {
+                            setSavingCredLoginId(true);
+                            await api.admin.updateStudentUsername(admissionSuccessData.id, trimmed);
+                            setAdmissionSuccessData((prev: any) => prev ? { ...prev, admission_number: trimmed } : prev);
+                            setEditingCredLoginId(false);
+                            showToast('Login ID updated successfully!');
+                          } catch (err: any) {
+                            showToast(err?.message || 'Failed to update Login ID');
+                          } finally {
+                            setSavingCredLoginId(false);
+                          }
+                        }}
+                        className="px-2 py-1 bg-indigo-600 text-white rounded text-[10px] font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {savingCredLoginId ? '...' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCredLoginId(false)}
+                        className="px-1.5 py-1 text-slate-500 hover:text-slate-700 text-[10px] font-semibold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-xs text-slate-800">
+                        {admissionSuccessData.admission_number}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCredLoginIdInput(admissionSuccessData.admission_number || '');
+                            setEditingCredLoginId(true);
+                          }}
+                          className="px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-50 rounded transition cursor-pointer"
+                          title="Edit Login ID"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(admissionSuccessData.admission_number);
+                            showToast('Username copied to clipboard!');
+                          }}
+                          className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-700 transition cursor-pointer"
+                          title="Copy Username"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Password */}

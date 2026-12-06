@@ -1,12 +1,10 @@
 import {
   DashboardSummaryResponse,
-  GreensheetResponse,
   LoginResponse,
   SubjectItem,
   SubjectMasterItem,
   TimetableGridResponse,
   TimetableSlotEntry,
-  ExamItem,
   ClassItem,
   AdminNoticeItem,
   SuperAdminMetrics,
@@ -46,6 +44,7 @@ export function clearSession() {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('school_erp_token');
   localStorage.removeItem('school_erp_user');
+  localStorage.removeItem('samagra_menu_access');
   document.cookie = 'school_erp_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 
@@ -199,17 +198,6 @@ export const api = {
       });
     },
 
-    getGreensheet: async (
-      classId: string,
-      sectionId: string,
-      examId?: string
-    ): Promise<GreensheetResponse> => {
-      const examQuery = examId ? `&exam_id=${encodeURIComponent(examId)}` : '';
-      return request<GreensheetResponse>(
-        `/admin/reports/greensheet?class_id=${encodeURIComponent(classId)}&section_id=${encodeURIComponent(sectionId)}${examQuery}`
-      );
-    },
-
     getTeachers: async (): Promise<any[]> => {
       return request<any[]>('/admin/staff/teachers');
     },
@@ -248,8 +236,11 @@ export const api = {
       class_ids?: string[];
       section_ids?: string[];
       search?: string;
+      /** Students of this session; blank = current session */
+      session_id?: string;
     }): Promise<any[]> => {
       const params = new URLSearchParams();
+      if (filters?.session_id) params.set('session_id', filters.session_id);
       if (filters?.class_id) params.set('class_id', filters.class_id);
       if (filters?.section_id) params.set('section_id', filters.section_id);
       if (filters?.class_ids && filters.class_ids.length > 0) {
@@ -270,10 +261,10 @@ export const api = {
       });
     },
 
-    bulkUploadStudents: async (students: any[]): Promise<any> => {
+    bulkUploadStudents: async (students: any[], sessionId?: string): Promise<any> => {
       return request<any>('/admin/students/bulk-upload', {
         method: 'POST',
-        body: JSON.stringify({ students }),
+        body: JSON.stringify({ students, ...(sessionId ? { sessionId } : {}) }),
       });
     },
 
@@ -288,10 +279,58 @@ export const api = {
       });
     },
 
+    uploadPhoto: async (file: File): Promise<{
+      photoUrl: string;
+      publicId?: string;
+      format?: string;
+      bytes?: number;
+    }> => {
+      const token = getToken();
+      const formData = new FormData();
+      formData.append('photo', file);
+      const url = `${API_BASE_URL}/admin/upload/photo`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: formData,
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new ApiError(
+          json.error || json.message || 'Failed to upload photo',
+          response.status,
+          json.details
+        );
+      }
+      return json.data;
+    },
+
+    updateStudentPhoto: async (id: string, photo_url: string): Promise<any> => {
+      return request<any>(`/admin/students/${encodeURIComponent(id)}/photo`, {
+        method: 'PATCH',
+        body: JSON.stringify({ photo_url }),
+      });
+    },
+
+    deleteStudentPhoto: async (id: string): Promise<any> => {
+      return request<any>(`/admin/students/${encodeURIComponent(id)}/photo`, {
+        method: 'DELETE',
+      });
+    },
+
     resetStudentPassword: async (id: string, password?: string): Promise<any> => {
       return request<any>(`/admin/students/${encodeURIComponent(id)}/reset-password`, {
         method: 'POST',
         body: JSON.stringify({ password }),
+      });
+    },
+
+    updateStudentUsername: async (id: string, username: string): Promise<any> => {
+      return request<any>(`/admin/students/${encodeURIComponent(id)}/username`, {
+        method: 'PATCH',
+        body: JSON.stringify({ username }),
       });
     },
 
@@ -607,12 +646,6 @@ export const api = {
     },
   },
 
-  exams: {
-    list: async (): Promise<ExamItem[]> => {
-      return request<ExamItem[]>('/exams');
-    },
-  },
-
   // Notices Management (Live sync with Student and Teacher Apps)
   notices: {
     list: async (): Promise<AdminNoticeItem[]> => {
@@ -642,6 +675,19 @@ export const api = {
 
   // Leave Management (Dual-visibility Approvals)
   leaves: {
+    getStaffManagementQueue: async (filters?: {
+      status?: string;
+      timeframe?: string;
+      search?: string;
+    }): Promise<any[]> => {
+      const params = new URLSearchParams();
+      if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
+      if (filters?.timeframe && filters.timeframe !== 'all') params.set('timeframe', filters.timeframe);
+      if (filters?.search?.trim()) params.set('search', filters.search.trim());
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return request<any[]>(`/leaves/staff/management-queue${qs}`);
+    },
+
     updateStudentLeaveStatus: async (
       id: string,
       status: 'APPROVED' | 'REJECTED',
@@ -666,271 +712,6 @@ export const api = {
   },
 
   // Fee Management & Collections (Live sync with Student Receipts)
-  fees: {
-    getOverview: async (filters?: {
-      class_id?: string;
-      section_id?: string;
-      status?: string;
-      search?: string;
-    }): Promise<{
-      kpis: {
-        total_receivable: number;
-        total_collected: number;
-        total_pending: number;
-        collection_percentage: number;
-      };
-      records: any[];
-    }> => {
-      const params = new URLSearchParams();
-      if (filters?.class_id) params.set('class_id', filters.class_id);
-      if (filters?.section_id) params.set('section_id', filters.section_id);
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.search) params.set('search', filters.search);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      return request(`/fees/admin/overview${qs}`);
-    },
-
-    collectFee: async (payload: {
-      student_id: string;
-      student_fee_id?: string;
-      amount_paid: number;
-      payment_mode: 'CASH' | 'CHEQUE' | 'BANK_TRANSFER' | 'DEMAND_DRAFT' | 'ONLINE';
-      transaction_reference?: string;
-      cheque_number?: string;
-      cheque_bank?: string;
-      cheque_date?: string;
-      idempotency_key?: string;
-      remarks?: string;
-    }): Promise<any> => {
-      return request('/fees/admin/collect', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    getStudentCounterProfile: async (identifier: string): Promise<any> => {
-      return request(`/fees/admin/counter-profile/${encodeURIComponent(identifier)}`);
-    },
-
-    getPrintableReceipt: async (id: string): Promise<any> => {
-      return request(`/fees/admin/receipts/${encodeURIComponent(id)}/print`);
-    },
-
-    markChequeBounced: async (
-      id: string,
-      payload?: { penalty_amount?: number; reason?: string }
-    ): Promise<any> => {
-      return request(`/fees/admin/receipts/${encodeURIComponent(id)}/cheque-bounce`, {
-        method: 'POST',
-        body: JSON.stringify(payload || {}),
-      });
-    },
-
-    getCurrentShift: async (): Promise<any> => {
-      return request('/fees/admin/shifts/current');
-    },
-
-    closeCounterShift: async (payload: {
-      physical_cash: number;
-      denominations: Record<string, number>;
-      closing_notes?: string;
-    }): Promise<any> => {
-      return request('/fees/admin/shifts/close', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    getReceipts: async (
-      params?: string | { search?: string; date?: string; mode?: string }
-    ): Promise<any[]> => {
-      let qs = '';
-      if (typeof params === 'string') {
-        qs = params ? `?search=${encodeURIComponent(params)}` : '';
-      } else if (params) {
-        const query = new URLSearchParams();
-        if (params.search) query.set('search', params.search);
-        if (params.date) query.set('date', params.date);
-        if (params.mode) query.set('mode', params.mode);
-        const str = query.toString();
-        qs = str ? `?${str}` : '';
-      }
-      return request<any[]>(`/fees/admin/receipts${qs}`);
-    },
-
-    assignFeeHead: async (payload: {
-      class_id?: string;
-      fee_title: string;
-      amount: number;
-      due_date: string;
-    }): Promise<any> => {
-      return request('/fees/admin/assign', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    // Fee Master & Configurable Structures
-    getFeeHeads: async (): Promise<any[]> => {
-      return request<any[]>('/fees/admin/heads');
-    },
-
-    createFeeHead: async (payload: {
-      name: string;
-      code: string;
-      type?: string;
-      is_optional?: boolean;
-      description?: string;
-    }): Promise<any> => {
-      return request('/fees/admin/heads', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    updateFeeHead: async (
-      id: string,
-      payload: { name?: string; type?: string; is_optional?: boolean; description?: string }
-    ): Promise<any> => {
-      return request(`/fees/admin/heads/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    deleteFeeHead: async (id: string): Promise<any> => {
-      return request(`/fees/admin/heads/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-    },
-
-    getFeeCycles: async (): Promise<any[]> => {
-      return request<any[]>('/fees/admin/cycles');
-    },
-
-    createFeeCycle: async (payload: {
-      name: string;
-      cycle_type: string;
-      due_date: string;
-      grace_period_days?: number;
-      sequence_order?: number;
-    }): Promise<any> => {
-      return request('/fees/admin/cycles', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    getFeeStructures: async (): Promise<any[]> => {
-      return request<any[]>('/fees/admin/structures');
-    },
-
-    getFeeStructureById: async (id: string): Promise<any> => {
-      return request(`/fees/admin/structures/${encodeURIComponent(id)}`);
-    },
-
-    saveFeeStructure: async (payload: {
-      id?: string;
-      name: string;
-      class_id?: string;
-      items: Array<{ fee_head_id: string; fee_cycle_id: string; amount: number }>;
-      apply_to_students?: boolean;
-    }): Promise<any> => {
-      return request('/fees/admin/structures', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    // Concessions & Scholarships
-    getConcessions: async (studentId?: string): Promise<any[]> => {
-      const qs = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
-      return request<any[]>(`/fees/admin/concessions${qs}`);
-    },
-
-    createConcession: async (payload: {
-      student_id: string;
-      fee_head_id?: string;
-      concession_type: 'PERCENTAGE' | 'FLAT_AMOUNT';
-      concession_value: number;
-      reason: string;
-    }): Promise<any> => {
-      return request('/fees/admin/concessions', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    deleteConcession: async (id: string): Promise<any> => {
-      return request(`/fees/admin/concessions/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-    },
-
-    // Reports: Defaulters & Day Book
-    getDefaulters: async (filters?: {
-      class_id?: string;
-      section_id?: string;
-      search?: string;
-      min_days?: number;
-    }): Promise<any[]> => {
-      const params = new URLSearchParams();
-      if (filters?.class_id) params.set('class_id', filters.class_id);
-      if (filters?.section_id) params.set('section_id', filters.section_id);
-      if (filters?.search) params.set('search', filters.search);
-      if (filters?.min_days) params.set('min_days', String(filters.min_days));
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      return request<any[]>(`/fees/admin/defaulters${qs}`);
-    },
-
-    getDayBook: async (date?: string): Promise<any> => {
-      const qs = date ? `?date=${encodeURIComponent(date)}` : '';
-      return request(`/fees/admin/day-book${qs}`);
-    },
-
-    // Standard ERP 20 Head Slots & Transport Definition
-    getFeeHeadSlots: async (): Promise<{
-      slots: Array<{ slot_number: number; head_name: string; is_active: boolean }>;
-      transport: { head_name: string; collection_method: string };
-    }> => {
-      return request('/fees/admin/slots');
-    },
-
-    saveFeeHeadSlots: async (payload: {
-      slots: Array<{ slot_number: number; head_name: string; is_active?: boolean }>;
-      transport?: { head_name?: string; collection_method?: string };
-    }): Promise<any> => {
-      return request('/fees/admin/slots', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    collectExtraFee: async (payload: {
-      student_id: string;
-      fee_category: string;
-      amount: number;
-      payment_mode: string;
-      remarks?: string;
-    }): Promise<any> => {
-      return request('/fees/admin/collect-extra', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-
-    applyAnnualFeeCalculation: async (payload: {
-      class_id: string;
-      matrix: Record<string, number>;
-    }): Promise<any> => {
-      return request('/fees/admin/apply-annual-matrix', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    },
-  },
-
-  // Attendance Management (Students & Staff)
   attendance: {
     getClassStudentAttendance: async (
       classId: string,
@@ -1023,7 +804,18 @@ export const api = {
       });
     },
 
-    updateSchoolConfig: async (schoolId: string, payload: { name?: string; branding?: any; features?: any; menuConfig?: any }): Promise<any> => {
+    updateSchoolConfig: async (
+      schoolId: string,
+      payload: {
+        name?: string;
+        contactEmail?: string;
+        contactPhone?: string;
+        address?: string;
+        branding?: any;
+        features?: any;
+        menuConfig?: any;
+      }
+    ): Promise<any> => {
       return request(`/super-admin/schools/${encodeURIComponent(schoolId)}/config`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
@@ -1031,3 +823,6 @@ export const api = {
     },
   },
 };
+
+/** Low-level JSON request with the session token; for screens that do not have a helper in `api` yet. */
+export { request as apiRequest };

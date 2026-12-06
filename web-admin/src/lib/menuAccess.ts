@@ -1,0 +1,85 @@
+/**
+ * Menu access of the signed-in school admin.
+ *
+ * Admin users created in Settings → Users & Roles can be limited to chosen
+ * menus and sub-menus. The menu, the page guard and the header session switch
+ * read it from here. The server checks the same access on every API call, so
+ * this only decides what is shown.
+ */
+import { API_BASE_URL } from './api';
+import type { NavGroup } from './navConfig';
+
+export interface MenuAccess { fullAccess: boolean; menuAccess: string[]; canManageUsers: boolean }
+
+const KEY = 'samagra_menu_access';
+const FULL: MenuAccess = { fullAccess: true, menuAccess: [], canManageUsers: true };
+export const ATTENDANCE_REPORT = '/students/reports?r=attendance-register';
+
+let current: MenuAccess | null = null;
+
+function read(): MenuAccess | null {
+  try { const raw = localStorage.getItem(KEY); return raw ? (JSON.parse(raw) as MenuAccess) : null; } catch { return null; }
+}
+
+/** Access for the screens. Full access until it is loaded. */
+export function getMenuAccess(): MenuAccess {
+  if (!current && typeof window !== 'undefined') current = read();
+  return current ?? FULL;
+}
+
+export function clearMenuAccess() {
+  current = null;
+  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+}
+
+/** Loads my access from the server. If the server is older and has no such call, the menus stay full. */
+export async function loadMenuAccess(): Promise<MenuAccess> {
+  let token: string | null = null;
+  try { token = localStorage.getItem('school_erp_token'); } catch { /* ignore */ }
+  try {
+    const res = await fetch(`${API_BASE_URL}/admin-users/me`, { headers: { Authorization: `Bearer ${token ?? ''}` } });
+    if (res.ok) {
+      const j = await res.json();
+      current = j.data as MenuAccess;
+      try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* ignore */ }
+      return current;
+    }
+    if (res.status === 404) { current = FULL; return current; }
+  } catch { /* network: use the last known access */ }
+  return getMenuAccess();
+}
+
+/** A menu item can be shown. Items without a page ("Soon") show only for full access. */
+export function canOpenHref(href: string | undefined, a: MenuAccess = getMenuAccess()): boolean {
+  if (a.fullAccess) return true;
+  if (!href) return false;
+  if (href === '/dashboard') return true;
+  return a.menuAccess.includes(href);
+}
+
+export function filterNav(groups: NavGroup[], a: MenuAccess = getMenuAccess()): NavGroup[] {
+  if (a.fullAccess) return groups;
+  return groups.map((g) => ({ ...g, items: g.items.filter((i) => canOpenHref(i.href, a)) })).filter((g) => g.items.length > 0);
+}
+
+// Pages that are not in the menu but belong to a menu
+const EXTRA: [string, string[]][] = [
+  ['/reports/daily-transactions', ['/fees', '/fees/receipts', '/fees/reports']],
+  ['/allocations', ['/academics/allocations']],
+  ['/academics/subjects', ['/subjects']],
+  ['/academics/uploads', ['/students', '/staff', '/students/admission']],
+  ['/students/reports', ['/students/reports', ATTENDANCE_REPORT]],
+];
+
+/** The page at `pathname` can be opened. The owner is the longest menu path that matches. */
+export function canOpenPath(pathname: string, groups: NavGroup[], a: MenuAccess = getMenuAccess()): boolean {
+  if (a.fullAccess || pathname === '/dashboard') return true;
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  for (const [base, keys] of EXTRA) if (under(base)) return keys.some((k) => a.menuAccess.includes(k));
+  let owner: string | null = null;
+  for (const g of groups) for (const i of g.items) {
+    const base = i.href?.split('?')[0];
+    if (base && under(base) && (!owner || base.length > owner.length)) owner = i.href!;
+  }
+  return owner === null || a.menuAccess.includes(owner);
+}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../academics/bloc/academics_bloc.dart';
 import '../../academics/bloc/academics_event.dart';
 import '../../academics/bloc/academics_state.dart';
@@ -141,19 +142,30 @@ class _TeacherHomeworkManageViewState extends State<TeacherHomeworkManageView> {
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: Colors.blue.shade200),
-                ),
-                child: Text(
-                  '${hw.completedCount} / ${hw.totalStudents} Completed',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.blue.shade800,
+              InkWell(
+                onTap: () => _showSubmissionsReport(context, hw),
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.blue.shade200),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${hw.completedCount} / ${hw.totalStudents} Completed',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue.shade800,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.visibility_outlined, size: 14, color: Colors.blue.shade800),
+                    ],
                   ),
                 ),
               ),
@@ -195,12 +207,28 @@ class _TeacherHomeworkManageViewState extends State<TeacherHomeworkManageView> {
               if (hw.hasAttachment) ...[
                 const SizedBox(width: 16),
                 InkWell(
-                  onTap: () {
+                  onTap: () async {
                     final targetUrl = (hw.attachmentUrl != null && hw.attachmentUrl!.isNotEmpty)
                         ? hw.attachmentUrl!
                         : hw.s3AttachmentKey;
-                    if (targetUrl != null && targetUrl.isNotEmpty) {
-                      _showAttachmentPreviewDialog(context, targetUrl, hw.attachmentName);
+                    if (targetUrl != null &&
+                        (targetUrl.startsWith('http://') ||
+                            targetUrl.startsWith('https://'))) {
+                      _showAttachmentPreviewDialog(
+                          context, targetUrl, hw.attachmentName);
+                    } else if (targetUrl != null && targetUrl.isNotEmpty) {
+                      try {
+                        final res = await context
+                            .read<HomeworkRepository>()
+                            .getAttachmentDownloadUrl(hw.id);
+                        if (!mounted) return;
+                        _showAttachmentPreviewDialog(
+                            context, res.downloadUrl, res.fileName);
+                      } catch (_) {
+                        if (!mounted) return;
+                        _showAttachmentPreviewDialog(
+                            context, targetUrl, hw.attachmentName);
+                      }
                     } else {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -285,9 +313,15 @@ class _TeacherHomeworkManageViewState extends State<TeacherHomeworkManageView> {
                               Text(name ?? 'Homework PDF', style: const TextStyle(fontWeight: FontWeight.w600)),
                               const SizedBox(height: 16),
                               ElevatedButton.icon(
-                                onPressed: () {
+                                onPressed: () async {
                                   try {
-                                    Clipboard.setData(ClipboardData(text: url));
+                                    final uri = Uri.tryParse(url);
+                                    if (uri != null &&
+                                        await launchUrl(uri,
+                                            mode: LaunchMode.externalApplication)) {
+                                      return;
+                                    }
+                                    await Clipboard.setData(ClipboardData(text: url));
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
@@ -956,3 +990,165 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
     );
   }
 }
+
+void _showSubmissionsReport(BuildContext context, HomeworkModel hw) {
+    final repo = context.read<HomeworkRepository>();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        String filter = 'ALL';
+        return FutureBuilder<Map<String, dynamic>>(
+          future: repo.fetchHomeworkSubmissions(hw.id),
+          builder: (ctx, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 260,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return SizedBox(
+                height: 220,
+                child: Center(child: Text('Failed to load report: ${snapshot.error}')),
+              );
+            }
+            final data = snapshot.data ?? {};
+            final summary = (data['summary'] as Map<String, dynamic>?) ?? {};
+            final allStudents = (data['students'] as List<dynamic>?) ?? [];
+            final total = summary['total_students'] ?? allStudents.length;
+            final completed = summary['completed_count'] ?? 0;
+            final pending = summary['pending_count'] ?? 0;
+
+            return StatefulBuilder(
+              builder: (stCtx, setModalState) {
+                final filtered = filter == 'ALL'
+                    ? allStudents
+                    : allStudents.where((s) => s['status'] == filter).toList();
+                return DraggableScrollableSheet(
+                  initialChildSize: 0.72,
+                  minChildSize: 0.45,
+                  maxChildSize: 0.92,
+                  expand: false,
+                  builder: (_, scrollCtrl) => Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hw.title,
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    '$completed / $total Completed • $pending Pending',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            for (final entry in [
+                              ('ALL', 'All ($total)'),
+                              ('COMPLETED', 'Done ($completed)'),
+                              ('PENDING', 'Pending ($pending)'),
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(entry.$2),
+                                  selected: filter == entry.$1,
+                                  onSelected: (_) => setModalState(() => filter = entry.$1),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const Divider(),
+                      Expanded(
+                        child: filtered.isEmpty
+                            ? const Center(child: Text('No students in this filter'))
+                            : ListView.separated(
+                                controller: scrollCtrl,
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, __) => const Divider(height: 1),
+                                itemBuilder: (_, i) {
+                                  final st = filtered[i] as Map<String, dynamic>;
+                                  final isDone = st['status'] == 'COMPLETED';
+                                  final note = (st['submission_text'] as String?)?.trim() ?? '';
+                                  final fileName = (st['submission_attachment_name'] as String?)?.trim() ?? '';
+                                  return ListTile(
+                                    leading: CircleAvatar(
+                                      backgroundColor: isDone ? Colors.green.shade50 : Colors.orange.shade50,
+                                      child: Icon(
+                                        isDone ? Icons.check_circle : Icons.schedule,
+                                        color: isDone ? Colors.green.shade700 : Colors.orange.shade700,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      st['student_name']?.toString() ?? 'Student',
+                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                    ),
+                                    subtitle: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Roll: ${st['roll_number'] ?? '-'} • Adm: ${st['admission_number'] ?? '-'}',
+                                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                        ),
+                                        if (note.isNotEmpty)
+                                          Text('Note: $note', style: const TextStyle(fontSize: 12)),
+                                        if (fileName.isNotEmpty)
+                                          Text('File: $fileName', style: TextStyle(fontSize: 12, color: Colors.blue.shade700)),
+                                      ],
+                                    ),
+                                    trailing: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: isDone ? Colors.green.shade50 : Colors.orange.shade50,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        isDone ? 'DONE' : 'PENDING',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDone ? Colors.green.shade800 : Colors.orange.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }

@@ -134,6 +134,7 @@ export class AttendanceRepository {
    * Retrieves attendance records for a specific class & section on a given date.
    */
   static async getClassAttendance(
+    schoolId: string,
     classId: string,
     sectionId: string,
     attendanceDate: string
@@ -147,21 +148,23 @@ export class AttendanceRepository {
         CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
         sar.class_id,
         sar.section_id,
-        COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $3::text) AS attendance_date,
+        COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $4::text) AS attendance_date,
         sar.status,
         sar.remarks,
         CONCAT(sp.first_name, ' ', sp.last_name) AS marked_by_name,
         sar.updated_at
       FROM student_profiles stp
+      JOIN users u ON stp.user_id = u.id
+      JOIN classes c ON stp.current_class_id = c.id
       LEFT JOIN student_attendance_records sar 
-        ON stp.id = sar.student_id AND sar.attendance_date = $3
+        ON stp.id = sar.student_id AND sar.attendance_date = $4 AND sar.school_id = $1
       LEFT JOIN staff_profiles sp 
         ON sar.marked_by_staff_id = sp.id
-      WHERE stp.current_class_id = $1 AND stp.current_section_id = $2 AND stp.is_active = TRUE
+      WHERE u.school_id = $1 AND c.school_id = $1 AND stp.current_class_id = $2 AND stp.current_section_id = $3 AND stp.is_active = TRUE
       ORDER BY stp.roll_number ASC, stp.first_name ASC;
     `;
 
-    const { rows } = await pool.query(query, [classId, sectionId, attendanceDate]);
+    const { rows } = await pool.query(query, [schoolId, classId, sectionId, attendanceDate]);
     return rows;
   }
 
@@ -169,6 +172,7 @@ export class AttendanceRepository {
    * Retrieves student's own attendance history.
    */
   static async getStudentAttendanceHistory(
+    schoolId: string,
     studentId: string
   ): Promise<StudentAttendanceRecord[]> {
     const query = `
@@ -187,11 +191,11 @@ export class AttendanceRepository {
       FROM student_attendance_records sar
       JOIN student_profiles stp ON sar.student_id = stp.id
       LEFT JOIN staff_profiles sp ON sar.marked_by_staff_id = sp.id
-      WHERE sar.student_id = $1
+      WHERE sar.student_id = $1 AND sar.school_id = $2
       ORDER BY sar.attendance_date DESC;
     `;
 
-    const { rows } = await pool.query(query, [studentId]);
+    const { rows } = await pool.query(query, [studentId, schoolId]);
     return rows;
   }
 
@@ -199,6 +203,7 @@ export class AttendanceRepository {
    * Retrieves teacher's own attendance history.
    */
   static async getStaffAttendanceHistory(
+    schoolId: string,
     staffId: string
   ): Promise<StaffAttendanceRecord[]> {
     const query = `
@@ -214,11 +219,11 @@ export class AttendanceRepository {
         sar.remarks
       FROM staff_attendance_records sar
       JOIN staff_profiles sp ON sar.staff_id = sp.id
-      WHERE sar.staff_id = $1
+      WHERE sar.staff_id = $1 AND sar.school_id = $2
       ORDER BY sar.attendance_date DESC;
     `;
 
-    const { rows } = await pool.query(query, [staffId]);
+    const { rows } = await pool.query(query, [staffId, schoolId]);
     return rows;
   }
 
@@ -226,29 +231,39 @@ export class AttendanceRepository {
    * Retrieves attendance of all staff in a specific wing on a given date (for Coordinator).
    */
   static async getWingStaffAttendance(
+    schoolId: string,
     wingId: string,
     attendanceDate: string
   ): Promise<StaffAttendanceRecord[]> {
     const query = `
-      SELECT 
-        sar.id,
-        sp.id AS staff_id,
-        sp.employee_code,
-        CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
-        COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $2::text) AS attendance_date,
-        COALESCE(sar.status, 'ABSENT') AS status,
-        sar.in_time,
-        sar.out_time,
-        sar.remarks
-      FROM staff_profiles sp
-      JOIN staff_assignments sa ON sp.id = sa.staff_id
-      LEFT JOIN staff_attendance_records sar 
-        ON sp.id = sar.staff_id AND sar.attendance_date = $2::date
-      WHERE sa.wing_id = $1
-      ORDER BY sp.first_name ASC;
+      -- Staff of a wing: assigned to the wing, or to a class of the wing (assignments made in the
+      -- app often have no wing of their own); each staff member once, scoped to school_id
+      SELECT * FROM (
+        SELECT DISTINCT ON (sp.id)
+          sar.id,
+          sp.id AS staff_id,
+          sp.employee_code,
+          CONCAT(sp.first_name, ' ', sp.last_name) AS staff_name,
+          sp.first_name,
+          COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $3::text) AS attendance_date,
+          COALESCE(sar.status, 'ABSENT') AS status,
+          sar.in_time,
+          sar.out_time,
+          sar.remarks
+        FROM staff_profiles sp
+        JOIN users u ON sp.user_id = u.id
+        JOIN staff_assignments sa ON sp.id = sa.staff_id
+        LEFT JOIN classes c ON c.id = sa.class_id
+        JOIN wings w ON COALESCE(sa.wing_id, c.wing_id) = w.id
+        LEFT JOIN staff_attendance_records sar
+          ON sp.id = sar.staff_id AND sar.attendance_date = $3::date AND sar.school_id = $1
+        WHERE u.school_id = $1 AND w.school_id = $1 AND COALESCE(sa.wing_id, c.wing_id) = $2
+        ORDER BY sp.id
+      ) x
+      ORDER BY x.first_name ASC;
     `;
 
-    const { rows } = await pool.query(query, [wingId, attendanceDate]);
+    const { rows } = await pool.query(query, [schoolId, wingId, attendanceDate]);
     return rows;
   }
 

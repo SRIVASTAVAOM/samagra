@@ -51,6 +51,30 @@ export interface PendingLeaveSummary {
   created_at: string;
 }
 
+export interface StaffLeaveRecordItem {
+  id: string;
+  school_id: string;
+  staff_id: string;
+  employee_code: string;
+  staff_name: string;
+  wing_id?: string | null;
+  wing_name?: string | null;
+  leave_type: 'SICK' | 'CASUAL' | 'EARNED';
+  start_date: string;
+  end_date: string;
+  reason: string;
+  status: 'PENDING' | 'RECOMMENDED' | 'APPROVED' | 'REJECTED';
+  coordinator_recommendation?: string | null;
+  recommended_by_name?: string | null;
+  recommended_at?: string | null;
+  management_comment?: string | null;
+  sanctioned_by_identifier?: string | null;
+  sanctioned_at?: string | null;
+  document_url?: string | null;
+  attachment_name?: string | null;
+  created_at: string;
+}
+
 export interface BirthdaySummary {
   id: string;
   name: string;
@@ -223,63 +247,6 @@ export interface TimetableGridResponse {
   matrix: Record<string, Record<string, TimetableSlotEntry[]>>;
 }
 
-export interface GreensheetSubjectHeader {
-  datesheet_id: string;
-  subject_id: string;
-  subject_name: string;
-  subject_code: string;
-  max_marks: number;
-  passing_marks: number;
-}
-
-export interface GreensheetStudentSubjectMark {
-  datesheet_id: string;
-  subject_id: string;
-  subject_name: string;
-  subject_code: string;
-  max_marks: number;
-  passing_marks: number;
-  marks_obtained: number | null;
-  is_absent: boolean;
-  status: 'PASS' | 'FAIL' | 'ABSENT' | 'NOT_ENTERED';
-}
-
-export interface GreensheetStudentRow {
-  student_id: string;
-  admission_number: string;
-  roll_number: string;
-  student_name: string;
-  gender: string;
-  subject_marks: GreensheetStudentSubjectMark[];
-  total_marks_obtained: number;
-  total_max_marks: number;
-  percentage: number;
-  grade: string;
-  rank: number;
-  result_status: 'PASS' | 'FAIL' | 'INCOMPLETE';
-}
-
-export interface GreensheetStatistics {
-  total_enrolled: number;
-  total_appeared: number;
-  total_passed: number;
-  total_failed: number;
-  pass_percentage: number;
-  class_average_percentage: number;
-  highest_percentage: number;
-  lowest_percentage: number;
-}
-
-export interface GreensheetResponse {
-  school_name: string;
-  academic_year_name: string;
-  exam_name: string;
-  class_name: string;
-  section_name: string;
-  subjects: GreensheetSubjectHeader[];
-  students: GreensheetStudentRow[];
-  statistics: GreensheetStatistics;
-}
 
 export interface SubjectItem {
   id: string;
@@ -302,13 +269,6 @@ export interface TeacherItem {
   id: string;
   name: string;
   employee_code?: string;
-}
-
-export interface ExamItem {
-  id: string;
-  name: string;
-  term?: string;
-  is_published?: boolean;
 }
 
 export type UploadCategory =

@@ -2,9 +2,9 @@ import {
   AdminRepository,
   DashboardSummaryResponse,
   TimetableGridResponse,
-  GreensheetResponse,
 } from './admin.repository';
 import { TokenPayload } from '../../types/auth.types';
+import { NoticeService } from '../notices/notice.service';
 
 export class AdminService {
   /**
@@ -64,23 +64,6 @@ export class AdminService {
     return AdminRepository.saveTimetableGrid(user.schoolId, data);
   }
 
-  /**
-   * Computes Master Tabulation Marksheet (Greensheet) for Class & Section.
-   */
-  static async getGreensheet(
-    user: TokenPayload,
-    classId: string,
-    sectionId: string,
-    examId?: string
-  ): Promise<GreensheetResponse> {
-    if (!classId || !sectionId) {
-      const error: any = new Error('class_id and section_id are required');
-      error.statusCode = 400;
-      throw error;
-    }
-    return AdminRepository.getGreensheet(user.schoolId, classId, sectionId, examId);
-  }
-
   static async getTeachers(user: TokenPayload): Promise<any[]> {
     return AdminRepository.getTeachers(user.schoolId);
   }
@@ -117,7 +100,7 @@ export class AdminService {
 
   static async getStudentsList(
     user: TokenPayload,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
   ): Promise<any[]> {
     return AdminRepository.getStudentsList(user.schoolId, filters);
   }
@@ -154,7 +137,59 @@ export class AdminService {
       error.statusCode = 400;
       throw error;
     }
+
+    const rawAadhaar = (data.aadhaar || data.aadhar || data.aadhaar_no || data.aadhar_no || '').toString().trim();
+    if (rawAadhaar && !/^\d{12}$/.test(rawAadhaar)) {
+      const error: any = new Error('Aadhaar number must be exactly 12 digits');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const phoneFields = [data.primary_phone, data.phone, data.mobile, data.fat_mobile, data.mot_mobile];
+    for (const p of phoneFields) {
+      const rawPhone = (p || '').toString().trim();
+      if (rawPhone && !/^\d{10}$/.test(rawPhone)) {
+        const error: any = new Error('Phone number must be exactly 10 digits');
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
+    const rawPin = (data.pin || data.pincode || '').toString().trim();
+    if (rawPin && !/^\d{6}$/.test(rawPin)) {
+      const error: any = new Error('PIN code must be exactly 6 digits');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const rawEmail = (data.email || '').toString().trim();
+    if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      const error: any = new Error('Invalid email format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const rawDob = (data.date_of_birth || data.dob || '').toString().trim();
+    if (rawDob) {
+      const parsedDob = new Date(rawDob);
+      if (!Number.isNaN(parsedDob.getTime()) && parsedDob > new Date()) {
+        const error: any = new Error('Date of birth cannot be in the future');
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
     return AdminRepository.createStudent(user.schoolId, data);
+  }
+
+  static async updateStudentUsername(user: TokenPayload, studentId: string, username: string): Promise<any> {
+    const clean = (username || '').trim();
+    if (!clean || clean.length < 2) {
+      const error: any = new Error('Login ID / Username must be at least 2 characters');
+      error.statusCode = 400;
+      throw error;
+    }
+    return AdminRepository.updateStudentUsername(user.schoolId, studentId, clean);
   }
 
   // Staff Management
@@ -256,22 +291,71 @@ export class AdminService {
     complaintId: string,
     data: { status: string; resolution_notes?: string }
   ): Promise<any> {
-    if (!data.status) {
-      const error: any = new Error('Status is required');
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!complaintId || !uuidRegex.test(complaintId.trim())) {
+      const error: any = new Error('Invalid complaint ID');
       error.statusCode = 400;
       throw error;
     }
-    return AdminRepository.updateComplaintStatus(user.schoolId, complaintId, data);
+
+    const validStatuses = ['PENDING', 'IN_REVIEW', 'RESOLVED'];
+    const normalizedStatus =
+      typeof data.status === 'string' ? data.status.trim().toUpperCase() : '';
+    if (!validStatuses.includes(normalizedStatus)) {
+      const error: any = new Error(
+        'Status must be one of PENDING, IN_REVIEW, or RESOLVED'
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const updated = await AdminRepository.updateComplaintStatus(
+      user.schoolId,
+      complaintId.trim(),
+      {
+        status: normalizedStatus,
+        resolution_notes: data.resolution_notes,
+      }
+    );
+
+    if (!updated) {
+      const error: any = new Error('Complaint not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (updated.student_id) {
+      const statusLabel = normalizedStatus.replace('_', ' ');
+      const notes = updated.resolution_notes
+        ? ` Response: ${updated.resolution_notes}`
+        : '';
+      try {
+        await NoticeService.createNotice(user, {
+          title: `Complaint Update: ${String(updated.title || '').slice(0, 180)}`,
+          content: `Your grievance status has been updated to ${statusLabel}.${notes}`,
+          target_role: 'STUDENT',
+          target_student_id: updated.student_id,
+          priority: normalizedStatus === 'RESOLVED' ? 'NORMAL' : 'INFO',
+          channel: 'IN_APP',
+          idempotencyKey: `complaint_${updated.id}_${normalizedStatus}_${updated.resolution_notes || ''}`,
+        });
+      } catch (noticeErr) {
+        console.warn('[Complaint Notice Warning]:', (noticeErr as any)?.message || noticeErr);
+      }
+    }
+
+    return updated;
   }
 
   // Bulk Ingestion & Academic Allocation Hub
-  static async bulkUploadStudents(user: TokenPayload, students: any[]): Promise<any> {
+  static async bulkUploadStudents(user: TokenPayload, students: any[], sessionId: string | null = null): Promise<any> {
     if (!Array.isArray(students) || students.length === 0) {
       const error: any = new Error('Students list is required and must not be empty');
       error.statusCode = 400;
       throw error;
     }
-    return AdminRepository.bulkUploadStudents(user.schoolId, students);
+    return AdminRepository.bulkUploadStudents(user.schoolId, students, sessionId);
   }
 
   static async bulkUploadStaff(user: TokenPayload, staffList: any[]): Promise<any> {

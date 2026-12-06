@@ -40,7 +40,7 @@ describe('Authentication API Tests', () => {
       const res = await request(app)
         .post('/api/v1/auth/login')
         .send({
-          identifier: 'accountant1@apex.edu',
+          identifier: 'management1@apex.edu',
           password: 'Password@123',
         });
 
@@ -162,10 +162,13 @@ describe('Authentication API Tests', () => {
         .send({ identifier: empCode.toLowerCase(), password: 'Teacher@123' });
       expect(lowerEmpLogin.status).toBe(200);
 
-      // 4. Login using username with leading '@' (as copied from web table)
+      // 4. Login using the username the system gave, with a leading '@' (as copied from the web table)
+      const made = await pool.query(
+        `SELECT u.identifier FROM users u JOIN staff_profiles sp ON sp.user_id = u.id WHERE sp.employee_code = $1`, [empCode]);
+      expect(made.rows[0].identifier).toBeTruthy();
       const atLogin = await request(app)
         .post('/api/v1/auth/login')
-        .send({ identifier: `@${username}`, password: 'Teacher@123' });
+        .send({ identifier: `@${made.rows[0].identifier}`, password: 'Teacher@123' });
       expect(atLogin.status).toBe(200);
     });
   });

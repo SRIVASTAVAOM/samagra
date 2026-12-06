@@ -102,6 +102,14 @@ export class AttendanceController {
         });
         return;
       }
+      if (err.message === 'TEACHER_TODAY_ONLY') {
+        res.status(400).json({ success: false, error: 'Teachers can only mark attendance for today.' });
+        return;
+      }
+      if (err.message === 'ATTENDANCE_ALREADY_MARKED') {
+        res.status(409).json({ success: false, error: 'Attendance for today has already been submitted.' });
+        return;
+      }
       if (err.message === 'FORBIDDEN_SCOPE') {
         res.status(403).json({
           success: false,
@@ -138,6 +146,14 @@ export class AttendanceController {
 
       res.status(200).json({ success: true, data: records });
     } catch (err: any) {
+      if (err.message === 'TEACHER_TODAY_ONLY') {
+        res.status(400).json({ success: false, error: 'Teachers can only mark attendance for today.' });
+        return;
+      }
+      if (err.message === 'ATTENDANCE_ALREADY_MARKED') {
+        res.status(409).json({ success: false, error: 'Attendance for today has already been submitted.' });
+        return;
+      }
       if (err.message === 'FORBIDDEN_SCOPE') {
         res.status(403).json({
           success: false,
@@ -180,11 +196,23 @@ export class AttendanceController {
 
       res.status(200).json({ success: true, data: records });
     } catch (err: any) {
+      if (err.message === 'TEACHER_TODAY_ONLY') {
+        res.status(400).json({ success: false, error: 'Teachers can only mark attendance for today.' });
+        return;
+      }
+      if (err.message === 'ATTENDANCE_ALREADY_MARKED') {
+        res.status(409).json({ success: false, error: 'Attendance for today has already been submitted.' });
+        return;
+      }
       if (err.message === 'FORBIDDEN_SCOPE') {
         res.status(403).json({
           success: false,
           error: 'Forbidden: You are not authorized to view staff attendance for this wing.',
         });
+        return;
+      }
+      if (err.message === 'INVALID_WING' || err.message === 'INVALID_DATE') {
+        res.status(400).json({ success: false, error: err.message === 'INVALID_WING' ? 'Invalid wing' : 'Invalid date' });
         return;
       }
       res.status(500).json({ success: false, error: err.message || 'Internal server error' });

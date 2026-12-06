@@ -25,8 +25,14 @@ describe('Admin Student Directory & Multi-Select Integration Tests', () => {
 
     if (res.body.data.length > 0) {
       testStudentId = res.body.data[0].id;
-      testClassId = res.body.data[0].class_id;
     }
+    // a class of the Class & Section master (the list can be empty on a fresh school)
+    const master = await request(app).get('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`);
+    expect(master.status).toBe(200);
+    const cls = master.body.data.classes.find((c: { is_active: boolean; sections: { is_active: boolean }[] }) =>
+      c.is_active && c.sections.some((x) => x.is_active));
+    expect(cls).toBeDefined();
+    testClassId = cls.id;
   });
 
   it('GET /api/v1/admin/students supports multi-select class_ids', async () => {
@@ -126,8 +132,27 @@ describe('Admin Student Directory & Multi-Select Integration Tests', () => {
       expect(res.body.success).toBe(false);
     });
 
-    it('should dynamically create and resolve class (e.g. Class 7) and store 94 ERP fields', async () => {
+    it('accepts only classes of the Class & Section master (no class is created), and stores 94 ERP fields', async () => {
       const dynamicAdmNo = `ADM-C7-${Date.now().toString().slice(-6)}`;
+      const unknown = await request(app)
+        .post('/api/v1/admin/students')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ stu_name: 'Kabir Verma', adm_no: `${dynamicAdmNo}-X`, class: `Class 77 ${dynamicAdmNo}`, sec: 'A' });
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error).toContain('is not in the Class & Section master');
+
+      // Class 7 with Section B defined in the master (already there on a re-run)
+      const add = await request(app).post('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Class 7', sections: ['Section B'] });
+      expect([201, 409]).toContain(add.status);
+      if (add.status === 409) {
+        const m = await request(app).get('/api/v1/class-master').set('Authorization', `Bearer ${adminToken}`);
+        const c7 = m.body.data.classes.find((c: { name: string }) => c.name === 'Class 7');
+        if (!c7.sections.some((x: { name: string }) => x.name === 'Section B')) {
+          await request(app).post(`/api/v1/class-master/${c7.id}/sections`).set('Authorization', `Bearer ${adminToken}`).send({ name: 'Section B' });
+        }
+      }
+
       const res = await request(app)
         .post('/api/v1/admin/students')
         .set('Authorization', `Bearer ${adminToken}`)

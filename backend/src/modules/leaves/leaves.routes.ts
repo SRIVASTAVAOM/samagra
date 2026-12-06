@@ -1,50 +1,63 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { LeavesController } from './leaves.controller';
 
 const router = Router();
 
-// Staff Leave Endpoints
+const uploadParser = express.raw({
+  type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/octet-stream'],
+  limit: '10mb',
+});
+
+// Leave Attachment Upload (Supports Students, Teachers, and Admins)
+router.post(
+  '/attachment-upload',
+  authenticateToken,
+  uploadParser,
+  LeavesController.uploadLeaveAttachment
+);
+
+// Staff Leave Endpoints (Teachers self-apply & view own leaves; ADMIN approves/rejects)
 router.post(
   '/staff',
   authenticateToken,
-  requireRole(['TEACHER', 'ADMIN']),
+  requireRole(['TEACHER']),
   LeavesController.createStaffLeave
 );
 
 router.get(
   '/staff/my-leaves',
   authenticateToken,
-  requireRole(['TEACHER', 'ADMIN']),
+  requireRole(['TEACHER']),
   LeavesController.getStaffMyLeaves
 );
 
 router.get(
   '/staff/wing-leaves',
   authenticateToken,
-  requireRole(['ADMIN', 'SUPER_ADMIN']),
+  requireRole(['TEACHER', 'ADMIN']),
   LeavesController.getStaffWingLeaves
 );
 
 router.get(
   '/staff/management-queue',
   authenticateToken,
-  requireRole(['ADMIN', 'SUPER_ADMIN']),
+  requireRole(['ADMIN']),
   LeavesController.getAllStaffLeavesForManagement
 );
 
 router.patch(
   '/staff/:id/recommend',
   authenticateToken,
-  requireRole(['ADMIN', 'SUPER_ADMIN']),
+  requireRole(['TEACHER', 'ADMIN']),
   LeavesController.recommendStaffLeave
 );
 
 router.patch(
   '/staff/:id/decide',
   authenticateToken,
-  requireRole(['ADMIN', 'SUPER_ADMIN']),
+  requireRole(['ADMIN']),
   LeavesController.sanctionStaffLeave
 );
 

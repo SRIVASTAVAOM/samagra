@@ -35,7 +35,7 @@ class _RosterRepository implements AcademicsRepository {
   Future<List<StudentRosterItem>> getMyTeacherRoster() async => _students;
 
   @override
-  Future<List<SubjectModel>> getSubjects() async => [];
+  Future<List<SubjectModel>> getSubjects({String? classId}) async => [];
 
   @override
   Future<List<SubjectTeacherItem>> getSubjectTeachers() async => [];
