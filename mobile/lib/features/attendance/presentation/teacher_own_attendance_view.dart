@@ -494,6 +494,9 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                     child: DropdownButton<String?>(
                       value: _selectedMonth,
                       isExpanded: true,
+                      menuWidth: MediaQuery.sizeOf(context).width < 400
+                          ? MediaQuery.sizeOf(context).width - 32
+                          : null,
                       icon: const Icon(Icons.arrow_drop_down, size: 20),
                       style: const TextStyle(
                         fontSize: 12,
@@ -505,9 +508,17 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                           Icon(Icons.calendar_month_outlined,
                               size: 16, color: AppColors.secondaryText),
                           SizedBox(width: 6),
-                          Text('All Months',
+                          Expanded(
+                            child: Text(
+                              'All Months',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  fontSize: 12, color: AppColors.primaryText)),
+                                fontSize: 12,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                       items: [
@@ -518,10 +529,17 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                               Icon(Icons.calendar_month_outlined,
                                   size: 16, color: AppColors.secondaryText),
                               SizedBox(width: 6),
-                              Text('All Months',
+                              Expanded(
+                                child: Text(
+                                  'All Months',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.primaryText)),
+                                    fontSize: 12,
+                                    color: AppColors.primaryText,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -533,8 +551,14 @@ class _TeacherOwnAttendanceViewState extends State<TeacherOwnAttendanceView> {
                                 const Icon(Icons.calendar_today_outlined,
                                     size: 14, color: AppColors.secondaryText),
                                 const SizedBox(width: 6),
-                                Text(_formatMonthYear(m),
-                                    style: const TextStyle(fontSize: 12)),
+                                Expanded(
+                                  child: Text(
+                                    _formatMonthYear(m),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
                               ],
                             ),
                           );

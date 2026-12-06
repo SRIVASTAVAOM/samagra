@@ -284,12 +284,16 @@ class _StudentAttendanceHistoryViewState
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Attendance Logs',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryText,
+                      const Expanded(
+                        child: Text(
+                          'Attendance Logs',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryText,
+                          ),
                         ),
                       ),
                       Text(
@@ -418,6 +422,9 @@ class _StudentAttendanceHistoryViewState
                     child: DropdownButton<String?>(
                       value: _selectedMonth,
                       isExpanded: true,
+                      menuWidth: MediaQuery.sizeOf(context).width < 400
+                          ? MediaQuery.sizeOf(context).width - 32
+                          : null,
                       icon: const Icon(Icons.arrow_drop_down,
                           size: 22, color: AppColors.secondaryText),
                       style: const TextStyle(
@@ -430,37 +437,40 @@ class _StudentAttendanceHistoryViewState
                           Icon(Icons.calendar_month_outlined,
                               size: 18, color: AppColors.secondaryText),
                           const SizedBox(width: 8),
-                          const Text('All Months',
+                          Expanded(
+                            child: Text(
+                              'All Months',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  fontSize: 13, color: AppColors.primaryText)),
+                                fontSize: 13,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Row(
-                            children: [
-                              Icon(Icons.calendar_month_outlined,
-                                  size: 18, color: AppColors.secondaryText),
-                              SizedBox(width: 8),
-                              Text('All Months',
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.primaryText)),
-                            ],
+                          child: Text(
+                            'All Months',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.primaryText,
+                            ),
                           ),
                         ),
                         ...availableMonths.map((m) {
                           return DropdownMenuItem<String?>(
                             value: m,
-                            child: Row(
-                              children: [
-                                const Icon(Icons.calendar_today_outlined,
-                                    size: 16, color: AppColors.secondaryText),
-                                const SizedBox(width: 8),
-                                Text(_formatMonthYear(m),
-                                    style: const TextStyle(fontSize: 13)),
-                              ],
+                            child: Text(
+                              _formatMonthYear(m),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
                             ),
                           );
                         }),

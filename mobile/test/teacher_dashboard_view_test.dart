@@ -216,6 +216,11 @@ void main() {
     }
 
     testWidgets('Renders all 5 layout sections in strictly correct order', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       profileBloc.emit(const StaffProfileLoaded(
         StaffProfileModel(
           id: 'stf-101',
@@ -277,6 +282,19 @@ void main() {
       expect(find.text('Senior PGT Mathematics'), findsOneWidget);
       expect(find.text('Class Teacher: Class 10 A'), findsOneWidget);
 
+      final avatarFinder = find
+          .ancestor(
+            of: find.text('MS'),
+            matching: find.byWidgetPredicate((widget) {
+              if (widget is! Container) return false;
+              final decoration = widget.decoration;
+              return decoration is BoxDecoration &&
+                  decoration.shape == BoxShape.circle;
+            }),
+          )
+          .first;
+      expect(tester.getSize(avatarFinder), const Size(64, 64));
+
       // 2. Overview Section
       expect(find.text('Overview'), findsOneWidget);
       expect(find.text('My Attendance & Classes'), findsOneWidget);
@@ -315,6 +333,13 @@ void main() {
       expect(overviewTop < noticesTop, isTrue, reason: 'Overview must be above Notices');
       expect(noticesTop < quickLinksTop, isTrue, reason: 'Notices must be above Quick Links');
       expect(quickLinksTop < footerTop, isTrue, reason: 'Quick Links must be above Footer');
+
+      for (final width in [390.0, 800.0, 1200.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(avatarFinder), const Size(64, 64));
+      }
     });
 
     testWidgets('Quick Links safely trigger navigation callbacks with correct tab indices',

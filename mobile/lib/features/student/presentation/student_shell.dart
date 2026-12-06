@@ -334,12 +334,16 @@ class _StudentShellState extends State<StudentShell> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _selectedIndex == 0
-                          ? 'Student Dashboard'
-                          : widget.user.displayName,
+                      _selectedIndex == 0 ? 'Samagra' : widget.user.displayName,
+                      style: _selectedIndex == 0
+                          ? const TextStyle(fontWeight: FontWeight.w700)
+                          : null,
                     ),
                     BlocBuilder<ProfileBloc, ProfileState>(
                       builder: (context, state) {
+                        if (_selectedIndex == 0) {
+                          return const SizedBox.shrink();
+                        }
                         String subtitle = 'Student Portal';
                         if (state is StudentProfileLoaded) {
                           final isUuid = RegExp(

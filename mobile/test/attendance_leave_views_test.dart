@@ -26,29 +26,46 @@ class StubAttendanceRepository implements AttendanceRepository {
   StubAttendanceRepository({this.managementStaffList = const []});
 
   @override
-  DioClient get dioClient =>
-      DioClient(storageService: SecureStorageService());
+  DioClient get dioClient => DioClient(storageService: SecureStorageService());
 
   @override
-  Future<List<StudentAttendanceRecordModel>> getStudentAttendanceHistory() async => [];
+  Future<List<StudentAttendanceRecordModel>>
+  getStudentAttendanceHistory() async => [];
   @override
-  Future<List<StudentAttendanceRecordModel>> getClassAttendance(String c, String s, {String? date}) async => [];
+  Future<List<StudentAttendanceRecordModel>> getClassAttendance(
+    String c,
+    String s, {
+    String? date,
+  }) async => [];
   @override
-  Future<void> markStudentAttendance({required String classId, required String sectionId, required String attendanceDate, required List<Map<String, dynamic>> records}) async {}
+  Future<void> markStudentAttendance({
+    required String classId,
+    required String sectionId,
+    required String attendanceDate,
+    required List<Map<String, dynamic>> records,
+  }) async {}
   @override
-  Future<List<StaffAttendanceRecordModel>> getStaffAttendanceHistory() async => [];
+  Future<List<StaffAttendanceRecordModel>> getStaffAttendanceHistory() async =>
+      [];
   @override
-  Future<List<StaffAttendanceRecordModel>> getWingStaffAttendance(String w, {String? date}) async => [];
+  Future<List<StaffAttendanceRecordModel>> getWingStaffAttendance(
+    String w, {
+    String? date,
+  }) async => [];
   @override
-  Future<List<StaffAttendanceRecordModel>> getManagementStaffAttendanceOverview({String? date, String? wingId}) async => managementStaffList;
+  Future<List<StaffAttendanceRecordModel>>
+  getManagementStaffAttendanceOverview({String? date, String? wingId}) async =>
+      managementStaffList;
   @override
-  Future<void> markStaffAttendance({required String date, required List<Map<String, dynamic>> records}) async {}
+  Future<void> markStaffAttendance({
+    required String date,
+    required List<Map<String, dynamic>> records,
+  }) async {}
 }
 
 class StubLeavesRepository implements LeavesRepository {
   @override
-  DioClient get dioClient =>
-      DioClient(storageService: SecureStorageService());
+  DioClient get dioClient => DioClient(storageService: SecureStorageService());
 
   @override
   Future<StaffLeaveModel> applyStaffLeave({
@@ -58,18 +75,17 @@ class StubLeavesRepository implements LeavesRepository {
     required String reason,
     String? documentUrl,
     String? attachmentName,
-  }) async =>
-      StaffLeaveModel(
-        id: '1',
-        staffId: '1',
-        startDate: startDate,
-        endDate: endDate,
-        leaveType: leaveType,
-        reason: reason,
-        documentUrl: documentUrl,
-        attachmentName: attachmentName,
-        status: 'PENDING',
-      );
+  }) async => StaffLeaveModel(
+    id: '1',
+    staffId: '1',
+    startDate: startDate,
+    endDate: endDate,
+    leaveType: leaveType,
+    reason: reason,
+    documentUrl: documentUrl,
+    attachmentName: attachmentName,
+    status: 'PENDING',
+  );
   @override
   Future<List<StaffLeaveModel>> getStaffMyLeaves() async => [];
   @override
@@ -85,7 +101,12 @@ class StubLeavesRepository implements LeavesRepository {
     String? search,
   }) async => [];
   @override
-  Future<void> decideStaffLeave(String l, {required String decision, String? note, String? rejectionReason}) async {}
+  Future<void> decideStaffLeave(
+    String l, {
+    required String decision,
+    String? note,
+    String? rejectionReason,
+  }) async {}
   @override
   Future<StudentLeaveModel> applyStudentLeave({
     required String startDate,
@@ -93,8 +114,16 @@ class StubLeavesRepository implements LeavesRepository {
     required String reason,
     String? documentUrl,
     String? attachmentName,
-  }) async =>
-      StudentLeaveModel(id: '1', studentId: '1', startDate: startDate, endDate: endDate, reason: reason, documentUrl: documentUrl, attachmentName: attachmentName, status: 'PENDING');
+  }) async => StudentLeaveModel(
+    id: '1',
+    studentId: '1',
+    startDate: startDate,
+    endDate: endDate,
+    reason: reason,
+    documentUrl: documentUrl,
+    attachmentName: attachmentName,
+    status: 'PENDING',
+  );
   @override
   Future<List<StudentLeaveModel>> getStudentMyLeaves() async => [];
   @override
@@ -107,34 +136,47 @@ class StubLeavesRepository implements LeavesRepository {
   }) async => [];
 
   @override
-  Future<Map<String, dynamic>> uploadAttachment(List<int> bytes, String fileName) async => {
-        'attachmentUrl': 'https://mock.example.com/doc.pdf',
-        'fileKey': 'mock_key',
-        'attachmentName': fileName,
-      };
+  Future<Map<String, dynamic>> uploadAttachment(
+    List<int> bytes,
+    String fileName,
+  ) async => {
+    'attachmentUrl': 'https://mock.example.com/doc.pdf',
+    'fileKey': 'mock_key',
+    'attachmentName': fileName,
+  };
 
   @override
-  Future<void> updateStudentLeaveStatus(String leaveId, {required String status, String? remarks}) async {}
+  Future<void> updateStudentLeaveStatus(
+    String leaveId, {
+    required String status,
+    String? remarks,
+  }) async {}
 }
-
 
 class FakeAttendanceBloc extends AttendanceBloc {
   FakeAttendanceBloc(AttendanceState initialState)
-      : super(repository: StubAttendanceRepository()) {
+    : super(repository: StubAttendanceRepository()) {
     emit(initialState);
   }
 }
 
 class FakeLeavesBloc extends LeavesBloc {
   FakeLeavesBloc(LeavesState initialState)
-      : super(repository: StubLeavesRepository()) {
+    : super(repository: StubLeavesRepository()) {
     emit(initialState);
   }
 }
 
 void main() {
   group('Attendance & Leave Views Widget Tests', () {
-    testWidgets('StudentAttendanceHistoryView renders summary and logs', (tester) async {
+    testWidgets('StudentAttendanceHistoryView renders summary and logs', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final fakeBloc = FakeAttendanceBloc(
         const StudentAttendanceHistoryLoaded([
           StudentAttendanceRecordModel(
@@ -171,9 +213,22 @@ void main() {
       expect(find.text('PRESENT'), findsOneWidget);
       expect(find.text('09 Oct 2026'), findsOneWidget);
       expect(find.text('ABSENT'), findsOneWidget);
+
+      for (final width in [390.0, 800.0, 1200.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
     });
 
-    testWidgets('TeacherOwnAttendanceView renders staff log tiles', (tester) async {
+    testWidgets('TeacherOwnAttendanceView renders staff log tiles', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final fakeBloc = FakeAttendanceBloc(
         const StaffAttendanceHistoryLoaded([
           StaffAttendanceRecordModel(
@@ -211,143 +266,174 @@ void main() {
       expect(find.text('Marked by: Sunita Sharma'), findsNWidgets(2));
       expect(find.text('PRESENT'), findsOneWidget);
       expect(find.text('ABSENT'), findsOneWidget);
+
+      for (final width in [390.0, 800.0, 1200.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
     });
 
-    testWidgets('CoordinatorStaffAttendanceView renders wing staff attendance with stats', (tester) async {
-      final fakeBloc = FakeAttendanceBloc(
-        const WingStaffAttendanceLoaded([
-          StaffAttendanceRecordModel(
-            staffId: 'stf_1',
-            staffName: 'Vikram Joshi',
-            designation: 'Senior Teacher',
-            employeeCode: 'EMP101',
-            attendanceDate: '2026-10-10',
-            status: 'PRESENT',
-          ),
-        ]),
-      );
+    testWidgets(
+      'CoordinatorStaffAttendanceView renders wing staff attendance with stats',
+      (tester) async {
+        final fakeBloc = FakeAttendanceBloc(
+          const WingStaffAttendanceLoaded([
+            StaffAttendanceRecordModel(
+              staffId: 'stf_1',
+              staffName: 'Vikram Joshi',
+              designation: 'Senior Teacher',
+              employeeCode: 'EMP101',
+              attendanceDate: '2026-10-10',
+              status: 'PRESENT',
+            ),
+          ]),
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: BlocProvider<AttendanceBloc>.value(
-              value: fakeBloc,
-              child: const CoordinatorStaffAttendanceView(
-                wingId: 'wing_senior',
-                wingName: 'Senior Wing',
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BlocProvider<AttendanceBloc>.value(
+                value: fakeBloc,
+                child: const CoordinatorStaffAttendanceView(
+                  wingId: 'wing_senior',
+                  wingName: 'Senior Wing',
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Senior Wing Staff Attendance'), findsOneWidget);
-      expect(find.text('Vikram Joshi'), findsOneWidget);
-      expect(find.text('Senior Teacher • Code: EMP101'), findsOneWidget);
-      expect(find.text('PRESENT'), findsOneWidget);
-    });
+        expect(find.text('Senior Wing Staff Attendance'), findsOneWidget);
+        expect(find.text('Vikram Joshi'), findsOneWidget);
+        expect(find.text('Senior Teacher • Code: EMP101'), findsOneWidget);
+        expect(find.text('PRESENT'), findsOneWidget);
+      },
+    );
 
-    testWidgets('CoordinatorLeaveReviewView renders leave card with Recommend button', (tester) async {
-      final fakeBloc = FakeLeavesBloc(
-        const CoordinatorWingLeavesLoaded([
-          StaffLeaveModel(
-            id: 'l1',
-            staffId: 'stf_1',
-            staffName: 'Vikram Joshi',
-            startDate: '2026-10-15',
-            endDate: '2026-10-16',
-            leaveType: 'CASUAL',
-            reason: 'Attending family wedding',
-            status: 'PENDING',
-          ),
-        ]),
-      );
+    testWidgets(
+      'CoordinatorLeaveReviewView renders leave card with Recommend button',
+      (tester) async {
+        final fakeBloc = FakeLeavesBloc(
+          const CoordinatorWingLeavesLoaded([
+            StaffLeaveModel(
+              id: 'l1',
+              staffId: 'stf_1',
+              staffName: 'Vikram Joshi',
+              startDate: '2026-10-15',
+              endDate: '2026-10-16',
+              leaveType: 'CASUAL',
+              reason: 'Attending family wedding',
+              status: 'PENDING',
+            ),
+          ]),
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: BlocProvider<LeavesBloc>.value(
-              value: fakeBloc,
-              child: const CoordinatorLeaveReviewView(wingName: 'Senior Wing'),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BlocProvider<LeavesBloc>.value(
+                value: fakeBloc,
+                child: const CoordinatorLeaveReviewView(
+                  wingName: 'Senior Wing',
+                ),
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Senior Wing Teacher Leave Applications'), findsOneWidget);
-      expect(find.text('Vikram Joshi'), findsOneWidget);
-      expect(find.text('CASUAL Leave • 2026-10-15 to 2026-10-16'), findsOneWidget);
-      expect(find.text('Reason: "Attending family wedding"'), findsOneWidget);
-      expect(find.text('Recommend Leave'), findsOneWidget);
-    });
+        expect(
+          find.text('Senior Wing Teacher Leave Applications'),
+          findsOneWidget,
+        );
+        expect(find.text('Vikram Joshi'), findsOneWidget);
+        expect(
+          find.text('CASUAL Leave • 2026-10-15 to 2026-10-16'),
+          findsOneWidget,
+        );
+        expect(find.text('Reason: "Attending family wedding"'), findsOneWidget);
+        expect(find.text('Recommend Leave'), findsOneWidget);
+      },
+    );
 
-    testWidgets('ManagementLeaveApprovalView renders Approve and Reject buttons', (tester) async {
-      final fakeBloc = FakeLeavesBloc(
-        const ManagementLeaveQueueLoaded([
-          StaffLeaveModel(
-            id: 'l1',
-            staffId: 'stf_1',
-            staffName: 'Vikram Joshi',
-            startDate: '2026-10-15',
-            endDate: '2026-10-16',
-            leaveType: 'CASUAL',
-            reason: 'Attending family wedding',
-            status: 'RECOMMENDED',
-            recommendationNote: 'Substitute arranged: Mr. Gupta',
-            recommendedByName: 'Coordinator Senior',
-          ),
-        ]),
-      );
+    testWidgets(
+      'ManagementLeaveApprovalView renders Approve and Reject buttons',
+      (tester) async {
+        final fakeBloc = FakeLeavesBloc(
+          const ManagementLeaveQueueLoaded([
+            StaffLeaveModel(
+              id: 'l1',
+              staffId: 'stf_1',
+              staffName: 'Vikram Joshi',
+              startDate: '2026-10-15',
+              endDate: '2026-10-16',
+              leaveType: 'CASUAL',
+              reason: 'Attending family wedding',
+              status: 'RECOMMENDED',
+              recommendationNote: 'Substitute arranged: Mr. Gupta',
+              recommendedByName: 'Coordinator Senior',
+            ),
+          ]),
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: BlocProvider<LeavesBloc>.value(
-              value: fakeBloc,
-              child: const ManagementLeaveApprovalView(),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BlocProvider<LeavesBloc>.value(
+                value: fakeBloc,
+                child: const ManagementLeaveApprovalView(),
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Executive Leave Approval Queue'), findsOneWidget);
-      expect(find.text('Vikram Joshi'), findsOneWidget);
-      expect(find.text('Coordinator Recommendation: "Substitute arranged: Mr. Gupta" (Coordinator Senior)'), findsOneWidget);
-      expect(find.text('Approve'), findsOneWidget);
-      expect(find.text('Reject'), findsOneWidget);
-    });
-
-    testWidgets('ManagementStaffAttendanceView renders staff list and save button', (tester) async {
-      final mockRepo = StubAttendanceRepository(
-        managementStaffList: [
-          const StaffAttendanceRecordModel(
-            id: 'sar1',
-            staffId: 'stf_teacher',
-            staffName: 'Teacher One',
-            employeeCode: 'EMP-TEACHER1',
-            wingName: 'Senior Wing',
-            attendanceDate: '2026-10-14',
-            status: 'PRESENT',
+        expect(find.text('Executive Leave Approval Queue'), findsOneWidget);
+        expect(find.text('Vikram Joshi'), findsOneWidget);
+        expect(
+          find.text(
+            'Coordinator Recommendation: "Substitute arranged: Mr. Gupta" (Coordinator Senior)',
           ),
-        ],
-      );
+          findsOneWidget,
+        );
+        expect(find.text('Approve'), findsOneWidget);
+        expect(find.text('Reject'), findsOneWidget);
+      },
+    );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: RepositoryProvider<AttendanceRepository>.value(
-              value: mockRepo,
-              child: const ManagementStaffAttendanceView(),
+    testWidgets(
+      'ManagementStaffAttendanceView renders staff list and save button',
+      (tester) async {
+        final mockRepo = StubAttendanceRepository(
+          managementStaffList: [
+            const StaffAttendanceRecordModel(
+              id: 'sar1',
+              staffId: 'stf_teacher',
+              staffName: 'Teacher One',
+              employeeCode: 'EMP-TEACHER1',
+              wingName: 'Senior Wing',
+              attendanceDate: '2026-10-14',
+              status: 'PRESENT',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: RepositoryProvider<AttendanceRepository>.value(
+                value: mockRepo,
+                child: const ManagementStaffAttendanceView(),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Teacher & Staff Attendance'), findsOneWidget);
-      expect(find.text('Teacher One'), findsOneWidget);
-      expect(find.text('EMP-TEACHER1'), findsOneWidget);
-      expect(find.byKey(const Key('saveStaffAttendanceBtn')), findsOneWidget);
-    });
+        expect(find.text('Teacher & Staff Attendance'), findsOneWidget);
+        expect(find.text('Teacher One'), findsOneWidget);
+        expect(find.text('EMP-TEACHER1'), findsOneWidget);
+        expect(find.byKey(const Key('saveStaffAttendanceBtn')), findsOneWidget);
+      },
+    );
   });
 }
