@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:dio/dio.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/pdf_downloader.dart';
 import '../../bloc/student_features_bloc.dart';
 import '../../bloc/student_features_event.dart';
 import '../../bloc/student_features_state.dart';
@@ -1041,8 +1040,8 @@ class _StudentFeesViewState extends State<StudentFeesView> {
     late final Map<String, dynamic> data;
     try {
       data = await _fetchReceiptDetails(receipt);
-    } catch (error) {
-      _showReceiptFailure(error, 'Unable to load this receipt.');
+    } catch (e) {
+      _showReceiptError('Unable to load this receipt: $e');
       return;
     } finally {
       if (mounted) setState(() => _loadingReceiptId = null);
@@ -1278,36 +1277,12 @@ class _StudentFeesViewState extends State<StudentFeesView> {
         data['receipt_code'],
         fallback: _pdfText(receipt.receiptNumber),
       ).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'receipt_$receiptNumber.pdf',
-      );
-    } catch (error) {
-      _showReceiptFailure(
-        error,
-        'Unable to download this receipt. Please try again.',
-      );
+      await downloadPdfBytes(bytes, 'receipt_$receiptNumber.pdf');
+    } catch (e) {
+      _showReceiptError('Unable to download this receipt: $e');
     } finally {
       if (mounted) setState(() => _loadingReceiptId = null);
     }
-  }
-
-  void _showReceiptFailure(Object error, String fallback) {
-    if (error is DioException) {
-      final body = error.response?.data;
-      final message = body is Map
-          ? _pdfText(body['error'], fallback: '')
-          : '';
-      if (message.isNotEmpty) {
-        _showReceiptError(message);
-        return;
-      }
-    }
-    if (error is PlatformException && (error.message?.isNotEmpty ?? false)) {
-      _showReceiptError(error.message!);
-      return;
-    }
-    _showReceiptError(fallback);
   }
 
   pw.Document _createReceiptPdf(
@@ -1454,7 +1429,12 @@ class _StudentFeesViewState extends State<StudentFeesView> {
 
   String _pdfText(Object? value, {String fallback = '-'}) {
     if (value == null) return fallback;
-    final text = value.toString().trim();
+    final text = value
+        .toString()
+        .replaceAll('₹', 'Rs. ')
+        .replaceAll(RegExp('[–—]'), '-')
+        .replaceAll(RegExp(r'[^\x20-\x7E\n]'), '')
+        .trim();
     return text.isEmpty ? fallback : text;
   }
 
