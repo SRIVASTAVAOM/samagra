@@ -102,4 +102,21 @@ export class NoticeController {
       next(error);
     }
   }
+
+  static async createTeacherNotice(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const notice = await NoticeService.createTeacherNotice(req.user!, req.body);
+      res.status(201).json({ success: true, message: 'Class notice published successfully', data: notice });
+    } catch (error: any) {
+      if (error.message === 'CLASS_ID_REQUIRED') {
+        res.status(400).json({ success: false, error: 'Target class is required' });
+        return;
+      }
+      if (error.message === 'FORBIDDEN_CLASS_SCOPE') {
+        res.status(403).json({ success: false, error: 'Forbidden: You can only post notices to your assigned classes' });
+        return;
+      }
+      next(error);
+    }
+  }
 }

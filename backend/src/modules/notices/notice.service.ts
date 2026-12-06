@@ -442,8 +442,54 @@ export class NoticeService {
         expiresAt: now + 5 * 60 * 1000,
       });
     }
-
     return created;
+  }
+
+  /**
+   * Allows a Teacher to publish a STUDENT notice to a class they teach (homeroom, subject allocation, or timetable).
+   */
+  static async createTeacherNotice(
+    user: TokenPayload,
+    data: {
+      title: string;
+      content: string;
+      target_class_id: string;
+      target_section_id?: string | null;
+      priority?: 'INFO' | 'NORMAL' | 'URGENT';
+    }
+  ) {
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
+    if (!data.target_class_id) {
+      throw new Error('CLASS_ID_REQUIRED');
+    }
+
+    const allowed = await pool.query(
+      `SELECT 1 FROM staff_assignments
+        WHERE staff_id = $1 AND class_id = $2
+       UNION
+       SELECT 1 FROM teacher_subject_allocations
+        WHERE staff_id = $1 AND class_id = $2
+       UNION
+       SELECT 1 FROM timetable_slots
+        WHERE staff_id = $1 AND class_id = $2 AND school_id = $3
+       LIMIT 1;`,
+      [user.profileId, data.target_class_id, user.schoolId]
+    );
+    if (allowed.rows.length === 0) {
+      throw new Error('FORBIDDEN_CLASS_SCOPE');
+    }
+
+    return await this.createNotice(user, {
+      title: data.title,
+      content: data.content,
+      target_role: 'STUDENT',
+      target_class_id: data.target_class_id,
+      target_section_id: data.target_section_id || null,
+      priority: data.priority || 'NORMAL',
+      channel: 'IN_APP',
+    });
   }
 
   static async deleteNotice(user: TokenPayload, id: string): Promise<boolean> {
