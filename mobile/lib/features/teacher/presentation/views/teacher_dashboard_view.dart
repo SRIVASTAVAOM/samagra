@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/dio_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -721,7 +723,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
     List<Map<String, String>> classOptions = [];
     try {
-      final res = await client.get(ApiEndpoints.teacherAllocations);
+      final res = await client.get('${ApiEndpoints.baseUrl}/academics/teacher/allocations');
       final rows = (res.data['data'] as List<dynamic>?) ?? [];
       final seen = <String>{};
       for (final r in rows) {

@@ -989,8 +989,9 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
       },
     );
   }
+}
 
-  void _showSubmissionsReport(BuildContext context, HomeworkModel hw) {
+void _showSubmissionsReport(BuildContext context, HomeworkModel hw) {
     final repo = context.read<HomeworkRepository>();
     showModalBottomSheet<void>(
       context: context,
@@ -1151,4 +1152,3 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
       },
     );
   }
-}

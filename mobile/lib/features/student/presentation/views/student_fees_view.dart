@@ -1014,7 +1014,7 @@ class _StudentFeesViewState extends State<StudentFeesView> {
       'SAMAGRA Fee Receipt',
       'Receipt No: ${receipt.receiptNumber}',
       'Date: ${receipt.paymentDate}',
-      if (receipt.feeTitle.isNotEmpty) 'Fee: ${receipt.feeTitle}',
+      if ((receipt.feeTitle ?? '').isNotEmpty) 'Fee: ${receipt.feeTitle}',
       'Amount Paid: ₹${_formatAmount(receipt.amountPaid)}',
       'Payment Mode: ${receipt.paymentMode}',
       if (receipt.transactionReference != null &&
@@ -1059,8 +1059,8 @@ class _StudentFeesViewState extends State<StudentFeesView> {
               const SizedBox(height: 8),
               _receiptRow('Receipt No', receipt.receiptNumber),
               _receiptRow('Date', receipt.paymentDate),
-              if (receipt.feeTitle.isNotEmpty)
-                _receiptRow('Fee Head', receipt.feeTitle),
+              if ((receipt.feeTitle ?? '').isNotEmpty)
+                _receiptRow('Fee Head', receipt.feeTitle!),
               _receiptRow('Amount Paid', '₹${_formatAmount(receipt.amountPaid)}'),
               _receiptRow('Mode', receipt.paymentMode),
               if (receipt.transactionReference != null &&
