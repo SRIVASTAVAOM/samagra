@@ -195,8 +195,8 @@ export class ScheduleRepository {
       JOIN timetable_slots ts ON sub.timetable_slot_id = ts.id
       JOIN classes c ON ts.class_id = c.id
       JOIN sections sec ON ts.section_id = sec.id
-      JOIN subjects subj ON ts.subject_id = subj.id
-      JOIN staff_profiles orig_sp ON sub.original_teacher_id = orig_sp.id
+      LEFT JOIN subjects subj ON ts.subject_id = subj.id
+      LEFT JOIN staff_profiles orig_sp ON sub.original_teacher_id = orig_sp.id
       JOIN staff_profiles sub_sp ON sub.substitute_teacher_id = sub_sp.id
       WHERE sub.school_id = $1 
         AND (sub.substitute_teacher_id = $2 OR sub_sp.user_id = $3 
