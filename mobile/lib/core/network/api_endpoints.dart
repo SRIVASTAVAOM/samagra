@@ -173,6 +173,11 @@ class ApiEndpoints {
       '$baseUrl/exams/$examId/classes/$classId/sections/$sectionId/approve-report-cards';
   static String examStudentResult(String examId) => '$baseUrl/exams/$examId/results/me';
 
+  // New Marks Entry & Student Results
+  static String get marksContext => '$baseUrl/marks/context';
+  static String get marksSheet => '$baseUrl/marks/sheet';
+  static String get marksMyResults => '$baseUrl/marks/my-results';
+
   // Schedule Endpoints
   static String get teacherTimetable => '$baseUrl/schedule/timetable/my-teacher';
   static String get studentTimetable => '$baseUrl/schedule/timetable/my-student';

@@ -1,14 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../bloc/exams_bloc.dart';
-import '../models/exam_model.dart';
-import '../repositories/exams_repository.dart';
-import 'exam_datesheet_view.dart';
-import 'teacher_marks_entry_view.dart';
-import 'coordinator_marks_review_view.dart';
-import 'class_report_cards_view.dart';
-import 'student_result_view.dart';
 
 class ExamsListView extends StatefulWidget {
   final String userRole; // 'STUDENT', 'TEACHER', 'COORDINATOR'
@@ -27,494 +21,431 @@ class ExamsListView extends StatefulWidget {
 }
 
 class _ExamsListViewState extends State<ExamsListView> {
-  // Cache the last loaded exams so we can re-render after navigation back
-  List<ExamModel>? _cachedExams;
+  bool _loading = true;
+  String? _error;
+
+  // Teacher state
+  String? _sessionId;
+  List<dynamic> _classes = [];
+
+  // Student state
+  List<dynamic> _studentResults = [];
 
   @override
   void initState() {
     super.initState();
-    context.read<ExamsBloc>().add(const LoadExamsEvent());
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final client = context.read<DioClient>();
+      if (widget.userRole == 'STUDENT') {
+        final res = await client.get(ApiEndpoints.marksMyResults);
+        final data = res.data['data'] as Map<String, dynamic>? ?? {};
+        setState(() {
+          _studentResults = (data['results'] as List<dynamic>?) ?? [];
+          _loading = false;
+        });
+      } else {
+        final res = await client.get(ApiEndpoints.marksContext);
+        final data = res.data['data'] as Map<String, dynamic>? ?? {};
+        setState(() {
+          _sessionId = data['sessionId'] as String?;
+          _classes = (data['classes'] as List<dynamic>?) ?? [];
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      body: BlocConsumer<ExamsBloc, ExamsState>(
-        listener: (context, state) {
-          if (state is ExamsError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error,
-              ),
-            );
-          }
-          // Cache exams whenever they load so navigating to datesheet and back
-          // doesn't produce a blank screen (Bloc state is overwritten by
-          // ExamDatesheetsLoaded while on the child screen).
-          if (state is ExamsLoaded) {
-            _cachedExams = state.exams;
-          }
-        },
-        builder: (context, state) {
-          if (state is ExamsLoading && _cachedExams == null) {
-            return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-          }
-
-          // Prefer live data; fall back to cache when state has moved on
-          // (e.g. ExamDatesheetsLoaded after returning from datesheet screen).
-          final exams = (state is ExamsLoaded) ? state.exams : (_cachedExams ?? []);
-
-          if (exams.isEmpty && state is! ExamsLoading) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.assignment_outlined, size: 48, color: AppColors.tertiaryText),
-                  const SizedBox(height: 12),
-                  Text(
-                    'No examinations scheduled.',
-                    style: TextStyle(color: AppColors.secondaryText, fontSize: 14),
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: () => context.read<ExamsBloc>().add(const LoadExamsEvent()),
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Refresh'),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.border),
-                      foregroundColor: AppColors.primaryText,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        title: Text(
+          widget.userRole == 'STUDENT' ? 'My Exam Results' : 'Exams & Marks Entry',
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.primaryText,
+        elevation: 0,
+        actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Failed to load: $_error', textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            );
-          }
-
-          return RefreshIndicator(
-            color: AppColors.primaryAccent,
-            backgroundColor: AppColors.surface,
-            onRefresh: () async {
-              context.read<ExamsBloc>().add(const LoadExamsEvent());
-            },
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: exams.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final exam = exams[index];
-                return _buildExamCard(context, exam);
-              },
-            ),
-          );
-        },
-      ),
+                )
+              : widget.userRole == 'STUDENT'
+                  ? _buildStudentResults()
+                  : _buildTeacherTests(),
     );
   }
 
-  Widget _buildExamCard(BuildContext context, ExamModel exam) {
-    return Container(
+  Widget _buildStudentResults() {
+    if (_studentResults.isEmpty) {
+      return const Center(
+        child: Text(
+          'No exam marks published yet.',
+          style: TextStyle(color: AppColors.secondaryText, fontSize: 15),
+        ),
+      );
+    }
+    return ListView.separated(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
+      itemCount: _studentResults.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, i) {
+        final row = _studentResults[i] as Map<String, dynamic>;
+        final isAbsent = row['is_absent'] == true;
+        final marks = isAbsent ? 'AB' : (row['marks']?.toString() ?? '-');
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
               Expanded(
-                child: Text(
-                  exam.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    color: AppColors.primaryText,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: exam.isPublished ? AppColors.successLight : AppColors.warningLight,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: exam.isPublished ? AppColors.successBorder : AppColors.warningBorder,
-                  ),
-                ),
-                child: Text(
-                  exam.isPublished ? 'PUBLISHED' : 'UPCOMING',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: exam.isPublished ? AppColors.success : AppColors.warning,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (exam.description != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              exam.description!,
-              style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(Icons.calendar_month_outlined, size: 15, color: AppColors.secondaryText),
-              const SizedBox(width: 6),
-              Text(
-                '${exam.startDate} → ${exam.endDate}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.secondaryText,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              if (exam.academicYearLabel != null) ...[
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.indigo50,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: AppColors.indigo100),
-                  ),
-                  child: Text(
-                    exam.academicYearLabel!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.primaryAccent,
-                      fontWeight: FontWeight.w500,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (row['subject_key'] ?? '').toString().toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Test: ${row['test_key'] ?? '-'}',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isAbsent ? Colors.red.shade50 : Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  marks,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: isAbsent ? Colors.red.shade700 : Colors.blue.shade800,
                   ),
                 ),
-              ],
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          Divider(color: AppColors.borderLight, height: 1),
-          const SizedBox(height: 10),
-          _buildActionRow(context, exam),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildActionRow(BuildContext context, ExamModel exam) {
-    if (widget.userRole == 'STUDENT') {
-      return Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => _openDatesheet(context, exam),
-              icon: const Icon(Icons.calendar_today_outlined, size: 15),
-              label: const Text('Datesheet'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primaryAccent,
-                side: const BorderSide(color: AppColors.indigo200),
-                backgroundColor: AppColors.indigo50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-              ),
-            ),
+  Widget _buildTeacherTests() {
+    if (_classes.isEmpty || _sessionId == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No exam tests assigned to your classes/subjects yet.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.secondaryText, fontSize: 15),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BlocProvider.value(
-                      value: context.read<ExamsBloc>(),
-                      child: StudentResultView(
-                        examId: exam.id,
-                        examName: exam.name,
-                      ),
-                    ),
-                  ),
-                ).then((_) {
-                  // Reload exams list when returning from result screen
-                  if (mounted) {
-                    context.read<ExamsBloc>().add(const LoadExamsEvent());
-                  }
-                });
-              },
-              icon: const Icon(Icons.assignment_turned_in_outlined, size: 15),
-              label: const Text('View Result'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryAccent,
-                foregroundColor: AppColors.surface,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-              ),
-            ),
-          ),
-        ],
+        ),
       );
     }
 
-    if (widget.userRole == 'TEACHER') {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          OutlinedButton.icon(
-            onPressed: () => _openDatesheet(context, exam),
-            icon: const Icon(Icons.calendar_today_outlined, size: 14),
-            label: const Text('Datesheet', style: TextStyle(fontSize: 12)),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primaryAccent,
-              side: const BorderSide(color: AppColors.indigo200),
-              backgroundColor: AppColors.indigo50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+    final items = <Widget>[];
+    for (final c in _classes) {
+      final cls = c as Map<String, dynamic>;
+      final classId = cls['id'] as String;
+      final className = cls['name'] as String;
+      final sections = (cls['sections'] as List<dynamic>?) ?? [];
+      final terms = (cls['terms'] as List<dynamic>?) ?? [];
+      final locked = Set<String>.from((cls['locked'] as List<dynamic>?) ?? []);
+
+      for (final s in sections) {
+        final sec = s as Map<String, dynamic>;
+        final sectionId = sec['id'] as String;
+        final sectionName = sec['name'] as String;
+        for (final t in terms) {
+          final term = t as Map<String, dynamic>;
+          final tests = (term['tests'] as List<dynamic>?) ?? [];
+          for (final tst in tests) {
+            final test = tst as Map<String, dynamic>;
+            final testKey = test['key'] as String;
+            final testName = test['name'] as String;
+            final isLocked = locked.contains(testKey);
+            items.add(
+              Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                child: ListTile(
+                  title: Text(
+                    '$className ($sectionName) — $testName',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: Text('${term['name']} • Max: ${test['maxMarks']}'),
+                  trailing: isLocked
+                      ? const Icon(Icons.lock_outline, color: Colors.grey)
+                      : const Icon(Icons.edit_note, color: AppColors.primaryAccent),
+                  onTap: () => _openMarksSheet(
+                    classId: classId,
+                    sectionId: sectionId,
+                    testKey: testKey,
+                    title: '$className ($sectionName) • $testName',
+                  ),
+                ),
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    return ListView(padding: const EdgeInsets.all(16), children: items);
+  }
+
+  void _openMarksSheet({
+    required String classId,
+    required String sectionId,
+    required String testKey,
+    required String title,
+  }) {
+    final client = context.read<DioClient>();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return FutureBuilder<dynamic>(
+          future: client.get(
+            ApiEndpoints.marksSheet,
+            queryParameters: {
+              'sessionId': _sessionId,
+              'classId': classId,
+              'sectionId': sectionId,
+              'testKey': testKey,
+            },
           ),
-          ElevatedButton.icon(
-            onPressed: () => _openTeacherMarksEntry(exam),
-            icon: const Icon(Icons.edit_note_outlined, size: 14),
-            label: const Text('Marks Entry', style: TextStyle(fontSize: 12)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryAccent,
-              foregroundColor: AppColors.surface,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          ),
-          if (widget.classId != null && widget.sectionId != null)
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BlocProvider.value(
-                      value: context.read<ExamsBloc>(),
-                      child: ClassReportCardsView(
-                        examId: exam.id,
-                        examName: exam.name,
-                        classId: widget.classId!,
-                        sectionId: widget.sectionId!,
-                        isCoordinator: false,
+          builder: (ctx, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const SizedBox(height: 260, child: Center(child: CircularProgressIndicator()));
+            }
+            if (snap.hasError) {
+              return SizedBox(height: 220, child: Center(child: Text('Error: ${snap.error}')));
+            }
+            final data = snap.data?.data['data'] as Map<String, dynamic>? ?? {};
+            final subjects = (data['subjects'] as List<dynamic>?) ?? [];
+            final students = (data['students'] as List<dynamic>?) ?? [];
+            if (subjects.isEmpty) {
+              return const SizedBox(height: 180, child: Center(child: Text('No editable subjects for this test.')));
+            }
+
+            String selectedSubKey = (subjects.first as Map<String, dynamic>)['key'] as String;
+            final controllers = <String, TextEditingController>{};
+            final absentMap = <String, bool>{};
+            bool saving = false;
+
+            void initControllers(String subKey) {
+              for (final st in students) {
+                final m = st as Map<String, dynamic>;
+                final sid = m['studentId'] as String;
+                final marksObj = (m['marks'] as Map<String, dynamic>?) ?? {};
+                final cell = marksObj[subKey] as Map<String, dynamic>?;
+                controllers[sid]?.dispose();
+                controllers[sid] = TextEditingController(
+                  text: cell?['marks'] != null ? cell!['marks'].toString() : '',
+                );
+                absentMap[sid] = cell?['absent'] == true;
+              }
+            }
+
+            initControllers(selectedSubKey);
+
+            return StatefulBuilder(
+              builder: (stCtx, setModalState) {
+                return DraggableScrollableSheet(
+                  initialChildSize: 0.8,
+                  minChildSize: 0.5,
+                  maxChildSize: 0.95,
+                  expand: false,
+                  builder: (_, scrollCtrl) => Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: DropdownButtonFormField<String>(
+                          value: selectedSubKey,
+                          decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()),
+                          items: subjects.map((s) {
+                            final sub = s as Map<String, dynamic>;
+                            return DropdownMenuItem<String>(
+                              value: sub['key'] as String,
+                              child: Text(sub['name'] as String),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setModalState(() {
+                                selectedSubKey = val;
+                                initControllers(val);
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const Divider(),
+                      Expanded(
+                        child: ListView.builder(
+                          controller: scrollCtrl,
+                          itemCount: students.length,
+                          itemBuilder: (_, i) {
+                            final st = students[i] as Map<String, dynamic>;
+                            final sid = st['studentId'] as String;
+                            final isAb = absentMap[sid] == true;
+                            return ListTile(
+                              title: Text(st['name']?.toString() ?? 'Student', style: const TextStyle(fontWeight: FontWeight.w600)),
+                              subtitle: Text('Roll: ${st['rollNo'] ?? '-'}'),
+                              trailing: SizedBox(
+                                width: 140,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    SizedBox(
+                                      width: 72,
+                                      child: TextField(
+                                        controller: controllers[sid],
+                                        enabled: !isAb,
+                                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                        decoration: const InputDecoration(
+                                          hintText: 'Marks',
+                                          isDense: true,
+                                          border: OutlineInputBorder(),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    FilterChip(
+                                      label: const Text('AB', style: TextStyle(fontSize: 11)),
+                                      selected: isAb,
+                                      onSelected: (v) => setModalState(() => absentMap[sid] = v),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primaryAccent,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    setModalState(() => saving = true);
+                                    try {
+                                      final entries = students.map((st) {
+                                        final sid = (st as Map<String, dynamic>)['studentId'] as String;
+                                        final ab = absentMap[sid] == true;
+                                        final raw = controllers[sid]?.text.trim() ?? '';
+                                        final numVal = raw.isEmpty ? null : double.tryParse(raw);
+                                        return {
+                                          'studentId': sid,
+                                          'subjectKey': selectedSubKey,
+                                          'marks': ab ? null : numVal,
+                                          'absent': ab,
+                                        };
+                                      }).toList();
+                                      await client.post(
+                                        ApiEndpoints.marksSheet,
+                                        data: {
+                                          'sessionId': _sessionId,
+                                          'classId': classId,
+                                          'sectionId': sectionId,
+                                          'testKey': testKey,
+                                          'entries': entries,
+                                        },
+                                      );
+                                      if (sheetCtx.mounted) {
+                                        Navigator.of(sheetCtx).pop();
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Marks saved successfully')),
+                                        );
+                                      }
+                                    } catch (e) {
+                                      setModalState(() => saving = false);
+                                      if (sheetCtx.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Save failed: $e')),
+                                        );
+                                      }
+                                    }
+                                  },
+                            child: Text(saving ? 'Saving...' : 'Save Marks'),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               },
-              icon: const Icon(Icons.assessment_outlined, size: 14),
-              label: const Text('Report Cards', style: TextStyle(fontSize: 12)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.secondaryText,
-                side: const BorderSide(color: AppColors.border),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-        ],
-      );
-    }
-
-    // Coordinator Role
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        OutlinedButton.icon(
-          onPressed: () => _openDatesheet(context, exam),
-          icon: const Icon(Icons.calendar_today_outlined, size: 14),
-          label: const Text('Datesheet', style: TextStyle(fontSize: 12)),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.primaryAccent,
-            side: const BorderSide(color: AppColors.indigo200),
-            backgroundColor: AppColors.indigo50,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-        ),
-        ElevatedButton.icon(
-          onPressed: () => _openCoordinatorReview(exam),
-          icon: const Icon(Icons.verified_outlined, size: 14),
-          label: const Text('Review & Verify', style: TextStyle(fontSize: 12)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryAccent,
-            foregroundColor: AppColors.surface,
-            elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-        ),
-        if (widget.classId != null && widget.sectionId != null)
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => BlocProvider.value(
-                    value: context.read<ExamsBloc>(),
-                    child: ClassReportCardsView(
-                      examId: exam.id,
-                      examName: exam.name,
-                      classId: widget.classId!,
-                      sectionId: widget.sectionId!,
-                      isCoordinator: true,
-                    ),
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.approval_outlined, size: 14),
-            label: const Text('Approve Cards', style: TextStyle(fontSize: 12)),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.secondaryText,
-              side: const BorderSide(color: AppColors.border),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// Opens the datesheet screen and reloads exams on return.
-  void _openDatesheet(BuildContext context, ExamModel exam) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => BlocProvider.value(
-          value: context.read<ExamsBloc>(),
-          child: ExamDatesheetView(
-            examId: exam.id,
-            examName: exam.name,
-            classId: widget.classId,
-          ),
-        ),
-      ),
-    ).then((_) {
-      // After returning, reload exams so the list is shown again
-      // (navigating to datesheet changes Bloc state to ExamDatesheetsLoaded).
-      if (mounted) {
-        context.read<ExamsBloc>().add(const LoadExamsEvent());
-      }
-    });
-  }
-
-  void _openTeacherMarksEntry(ExamModel exam) async {
-    final bloc = context.read<ExamsBloc>();
-    final repo = context.read<ExamsRepository>();
-    final dsList = await repo.getDatesheets(exam.id, classId: widget.classId);
-    if (!mounted) return;
-    if (dsList.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No scheduled subjects found for this exam.')),
-      );
-      return;
-    }
-
-    if (dsList.length == 1) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => BlocProvider.value(
-            value: bloc,
-            child: TeacherMarksEntryView(
-              examId: exam.id,
-              datesheetId: dsList.first.id,
-              sectionId: widget.sectionId,
-            ),
-          ),
-        ),
-      ).then((_) {
-        if (mounted) context.read<ExamsBloc>().add(const LoadExamsEvent());
-      });
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (bottomSheetCtx) => ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: dsList.length,
-        separatorBuilder: (_, _) => const Divider(color: AppColors.border),
-        itemBuilder: (ctx, i) {
-          final ds = dsList[i];
-          return ListTile(
-            title: Text(ds.subjectName ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('${ds.examDate} • Max: ${ds.maxMarks.toStringAsFixed(0)}'),
-            trailing: const Icon(Icons.chevron_right, color: AppColors.primaryAccent),
-            onTap: () {
-              Navigator.pop(ctx);
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => BlocProvider.value(
-                    value: bloc,
-                    child: TeacherMarksEntryView(
-                      examId: exam.id,
-                      datesheetId: ds.id,
-                      sectionId: widget.sectionId,
-                    ),
-                  ),
-                ),
-              ).then((_) {
-                if (mounted) context.read<ExamsBloc>().add(const LoadExamsEvent());
-              });
-            },
-          );
-        },
-      ),
-    );
-  }
-
-  void _openCoordinatorReview(ExamModel exam) async {
-    final bloc = context.read<ExamsBloc>();
-    final repo = context.read<ExamsRepository>();
-    final dsList = await repo.getDatesheets(exam.id, classId: widget.classId);
-    if (!mounted) return;
-    if (dsList.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No scheduled subjects found for this exam.')),
-      );
-      return;
-    }
-
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (bottomSheetCtx) => ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: dsList.length,
-        separatorBuilder: (_, _) => const Divider(color: AppColors.border),
-        itemBuilder: (ctx, i) {
-          final ds = dsList[i];
-          return ListTile(
-            title: Text(ds.subjectName ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('${ds.examDate} • Max: ${ds.maxMarks.toStringAsFixed(0)}'),
-            trailing: const Icon(Icons.chevron_right, color: AppColors.primaryAccent),
-            onTap: () {
-              Navigator.pop(ctx);
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => BlocProvider.value(
-                    value: bloc,
-                    child: CoordinatorMarksReviewView(
-                      examId: exam.id,
-                      datesheetId: ds.id,
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
+            );
+          },
+        );
+      },
     );
   }
 }
