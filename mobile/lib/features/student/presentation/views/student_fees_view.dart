@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:dio/dio.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../bloc/student_features_bloc.dart';
 import '../../bloc/student_features_event.dart';
@@ -25,6 +29,7 @@ class StudentFeesView extends StatefulWidget {
 
 class _StudentFeesViewState extends State<StudentFeesView> {
   int _activeSubTab = 0; // 0: Fee Structure & Dues, 1: Fee Receipts
+  String? _openingReceiptId;
 
   @override
   void initState() {
@@ -960,26 +965,29 @@ class _StudentFeesViewState extends State<StudentFeesView> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  receipt.receiptNumber,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryText,
+            child: InkWell(
+              onTap: () => _showReceiptDetails(receipt),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    receipt.receiptNumber,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryText,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  receipt.paymentDate,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.secondaryText,
+                  const SizedBox(height: 4),
+                  Text(
+                    receipt.paymentDate,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.secondaryText,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           Column(
@@ -994,13 +1002,22 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                 ),
               ),
               const SizedBox(height: 4),
-              GestureDetector(
-                onTap: () => _showReceiptDetails(receipt),
-                child: Icon(
-                  Icons.download_outlined,
-                  size: 18,
-                  color: AppColors.primaryAccent,
-                ),
+              IconButton(
+                tooltip: 'Download or print receipt',
+                onPressed: _openingReceiptId == receipt.id
+                    ? null
+                    : () => _openReceiptPdf(receipt),
+                icon: _openingReceiptId == receipt.id
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.download_outlined,
+                        size: 18,
+                        color: AppColors.primaryAccent,
+                      ),
               ),
             ],
           ),
@@ -1061,7 +1078,10 @@ class _StudentFeesViewState extends State<StudentFeesView> {
               _receiptRow('Date', receipt.paymentDate),
               if ((receipt.feeTitle ?? '').isNotEmpty)
                 _receiptRow('Fee Head', receipt.feeTitle!),
-              _receiptRow('Amount Paid', '₹${_formatAmount(receipt.amountPaid)}'),
+              _receiptRow(
+                'Amount Paid',
+                '₹${_formatAmount(receipt.amountPaid)}',
+              ),
               _receiptRow('Mode', receipt.paymentMode),
               if (receipt.transactionReference != null &&
                   receipt.transactionReference!.isNotEmpty)
@@ -1074,15 +1094,16 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: summaryText));
-                        if (sheetContext.mounted) {
-                          Navigator.of(sheetContext).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Receipt details copied'),
-                            ),
-                          );
-                        }
+                        await Clipboard.setData(
+                          ClipboardData(text: summaryText),
+                        );
+                        if (!mounted || !sheetContext.mounted) return;
+                        Navigator.of(sheetContext).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Receipt details copied'),
+                          ),
+                        );
                       },
                       icon: const Icon(Icons.copy_outlined, size: 18),
                       label: const Text('Copy'),
@@ -1096,12 +1117,10 @@ class _StudentFeesViewState extends State<StudentFeesView> {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () async {
-                        final uri = Uri.parse(
-                          'https://samagra-admin.vercel.app/fee-receipt?id=${Uri.encodeComponent(receipt.id)}',
-                        );
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        Navigator.of(sheetContext).pop();
+                        await _openReceiptPdf(receipt);
                       },
-                      icon: const Icon(Icons.open_in_new, size: 18),
+                      icon: const Icon(Icons.print_outlined, size: 18),
                       label: const Text('View / Print'),
                     ),
                   ),
@@ -1112,6 +1131,155 @@ class _StudentFeesViewState extends State<StudentFeesView> {
         );
       },
     );
+  }
+
+  Future<void> _openReceiptPdf(FeeReceiptModel receipt) async {
+    if (_openingReceiptId != null) return;
+    setState(() => _openingReceiptId = receipt.id);
+
+    try {
+      final response = await context
+          .read<StudentFeaturesBloc>()
+          .repository
+          .dioClient
+          .dio
+          .get<Map<String, dynamic>>(
+            '${ApiEndpoints.baseUrl}/fees/my-receipts/${Uri.encodeComponent(receipt.id)}',
+          );
+      final data = response.data?['data'];
+      if (data is! Map<String, dynamic>) {
+        throw const FormatException('Unexpected receipt response');
+      }
+
+      final document = _createReceiptPdf(data, receipt);
+      await Printing.layoutPdf(
+        name: 'Fee-Receipt-${receipt.receiptNumber}.pdf',
+        onLayout: (_) => document.save(),
+      );
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      final message = body is Map ? body['error']?.toString() : null;
+      _showReceiptError(message ?? 'Unable to load this receipt.');
+    } on FormatException {
+      _showReceiptError('The receipt details could not be prepared.');
+    } on PlatformException catch (error) {
+      _showReceiptError(error.message ?? 'Unable to open the print dialog.');
+    } finally {
+      if (mounted) setState(() => _openingReceiptId = null);
+    }
+  }
+
+  pw.Document _createReceiptPdf(
+    Map<String, dynamic> data,
+    FeeReceiptModel receipt,
+  ) {
+    final rawItems = data['items'];
+    final items = rawItems is List
+        ? rawItems.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final rawPayments = data['payments'];
+    final payments = rawPayments is List
+        ? rawPayments.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final paymentModes = payments
+        .map((payment) => payment['mode']?.toString() ?? '')
+        .where((mode) => mode.isNotEmpty)
+        .join(' + ');
+    final paymentMode = paymentModes.isNotEmpty
+        ? paymentModes
+        : data['payment_mode']?.toString() ?? '-';
+    final className = data['class_name']?.toString() ?? '';
+    final section = data['section']?.toString() ?? '';
+    final classAndSection = [
+      if (className.isNotEmpty) className,
+      if (section.isNotEmpty) section,
+    ].join(' - ');
+    final document = pw.Document();
+
+    document.addPage(
+      pw.MultiPage(
+        build: (context) => [
+          pw.Text(
+            data['school_name']?.toString() ?? 'School',
+            style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
+          ),
+          if ((data['school_address']?.toString() ?? '').isNotEmpty)
+            pw.Text(data['school_address'].toString()),
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'FEE RECEIPT',
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'Receipt No: ${data['receipt_code'] ?? receipt.receiptNumber}',
+          ),
+          pw.Text('Date: ${data['receipt_date'] ?? receipt.paymentDate}'),
+          pw.SizedBox(height: 8),
+          pw.Text('Student: ${data['student_name'] ?? '-'}'),
+          if (classAndSection.isNotEmpty) pw.Text('Class: $classAndSection'),
+          pw.Text('Roll / Admission No: ${data['adm_no'] ?? '-'}'),
+          pw.SizedBox(height: 16),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey400),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(3),
+              1: pw.FlexColumnWidth(1),
+            },
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  _pdfCell('Fee item', bold: true),
+                  _pdfCell('Amount', bold: true),
+                ],
+              ),
+              for (final item in items)
+                pw.TableRow(
+                  children: [
+                    _pdfCell(
+                      [
+                        item['head_name']?.toString() ?? 'Fee',
+                        if ((item['period_name']?.toString() ?? '').isNotEmpty)
+                          item['period_name'].toString(),
+                      ].join(' - '),
+                    ),
+                    _pdfCell('INR ${_formatAmount(item['amount'])}'),
+                  ],
+                ),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text('Payment mode: $paymentMode'),
+          pw.Text('Status: ${data['status'] ?? '-'}'),
+          pw.SizedBox(height: 6),
+          pw.Text(
+            'Amount paid: INR ${_formatAmount(data['total_amount'])}',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+    return document;
+  }
+
+  pw.Widget _pdfCell(String value, {bool bold = false}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(6),
+      child: pw.Text(
+        value,
+        style: pw.TextStyle(
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  void _showReceiptError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _receiptRow(String label, String value) {
