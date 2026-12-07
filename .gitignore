@@ -46,3 +46,4 @@ yarn-error.log*
 # Coverage and testing
 coverage/
 */coverage/
+web-mobile/.last_build_id
