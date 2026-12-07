@@ -20,6 +20,8 @@ export interface TenantBranding {
   platformBrand: string;
   affiliation: string;
   logoUrl: string;
+  campusImageUrl: string;
+  heroImageUrl?: string;
   tagline: string;
   address: string;
   phone: string;
@@ -58,6 +60,7 @@ const defaultBranding: TenantBranding = {
   platformBrand: 'SAMAGRA',
   affiliation: 'Affiliated to CBSE / State Board',
   logoUrl: '/samagra-mark.png',
+  campusImageUrl: '',
   tagline: 'The Complete School Platform',
   address: 'School Campus',
   phone: '+91 00000 00000',
@@ -109,6 +112,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             platformBrand: 'SAMAGRA',
             affiliation: 'Central Platform Administration',
             logoUrl: '/samagra-mark.png',
+            campusImageUrl: '',
             tagline: 'Multi-Tenant Institutional SaaS',
             address: 'Command Center',
             phone: '',

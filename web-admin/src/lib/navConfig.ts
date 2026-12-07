@@ -136,19 +136,24 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'School Profile', href: '/settings', icon: Building2 },
       { name: 'Users & Roles', href: '/settings/users', icon: ShieldCheck },
-      { name: 'Change Password', icon: Lock },
+      { name: 'My Profile & Password', href: '/profile', icon: Lock },
     ],
   },
 ];
 
-/** Teachers on the web panel open only Marks Entry. */
+/** Teachers on the web panel can open Marks Entry and their own profile. */
 export const teacherNav: NavGroup[] = [
   { title: 'Marks Entry', icon: PenLine, items: [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine }] },
+  { title: 'Account', icon: UserCog, items: [{ name: 'My Profile', href: '/profile', icon: UserCog }] },
 ];
 export const TEACHER_HOME = '/academics/marks-entry';
 
 /** A teacher (not an admin) signed in to the web panel. */
 export const isTeacherOnly = (roles?: string[]) => !!roles?.includes('TEACHER') && !roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN');
+
+export function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
 
 export const superAdminNav: NavGroup[] = [
   {
@@ -159,15 +164,22 @@ export const superAdminNav: NavGroup[] = [
       { name: 'Document Templates', href: '/super-admin/document-templates', icon: FileCog },
     ],
   },
+  {
+    title: 'Account',
+    icon: UserCog,
+    items: [{ name: 'My Profile', href: '/profile', icon: UserCog }],
+  },
 ];
 
 /** The menu item for a path is the one with the longest matching href, so /fees/setup does not also light up /fees. */
 export function activeHref(pathname: string, groups: NavGroup[]): string | null {
+  const currentPath = normalizePathname(pathname);
   let best: string | null = null;
   for (const g of groups) for (const i of g.items) {
     if (!i.href) continue;
-    if (pathname === i.href || pathname.startsWith(i.href + '/')) {
-      if (!best || i.href.length > best.length) best = i.href;
+    const href = normalizePathname(i.href);
+    if (currentPath === href || currentPath.startsWith(href + '/')) {
+      if (!best || href.length > best.length) best = href;
     }
   }
   return best;

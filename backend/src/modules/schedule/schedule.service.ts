@@ -52,10 +52,14 @@ export class ScheduleService {
     }
 
     if (user.roles.includes('STUDENT')) {
-      if (!user.classId || !user.sectionId) {
+      const profile = await ScheduleRepository.getStudentProfileContext(user.userId);
+      const schoolId = profile?.school_id || user.schoolId;
+      const classId = profile?.current_class_id;
+      const sectionId = profile?.current_section_id;
+      if (!schoolId || !classId || !sectionId) {
         return [];
       }
-      return ScheduleRepository.getStudentOnlineClasses(user.schoolId, user.classId, user.sectionId);
+      return ScheduleRepository.getStudentOnlineClasses(schoolId, classId, sectionId);
     }
 
     return [];

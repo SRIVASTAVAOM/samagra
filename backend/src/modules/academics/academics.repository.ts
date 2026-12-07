@@ -427,14 +427,15 @@ export class AcademicsRepository {
             )
           )
         UNION
-        SELECT DISTINCT ON (sub.id, sp.id)
-          sp.id AS teacher_id,
-          CONCAT(sp.first_name, ' ', sp.last_name) AS teacher_name,
-          sp.employee_code,
-          sp.designation,
-          sp.qualification,
+        SELECT
+          sub.id::text AS subject_id,
           sub.name AS subject_name,
           sub.code AS subject_code,
+          COALESCE(sub.type, 'THEORY') AS subject_type,
+          TRIM(CONCAT(sp.first_name, ' ', COALESCE(sp.last_name, ''))) AS teacher_name,
+          sp.employee_code,
+          sp.qualification,
+          COALESCE(NULLIF(TRIM(sp.phone), ''), sp.emergency_phone) AS teacher_phone,
           COALESCE(NULLIF(TRIM(sp.phone), ''), sp.emergency_phone) AS emergency_phone,
           sp.photo_url,
           sp.photo_url AS avatar_url,
@@ -447,7 +448,7 @@ export class AcademicsRepository {
          AND stp.current_section_id = ts.section_id
          AND ts.school_id = u_stu.school_id
         JOIN subjects sub ON ts.subject_id = sub.id AND sub.school_id = u_stu.school_id
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
         WHERE stp.id = $1
           AND stp.is_active = TRUE
@@ -513,8 +514,7 @@ export class AcademicsRepository {
     }
 
     const query = `
-      SELECT DISTINCT ON (class_id, section_id, subject_id) *
-      FROM (
+      WITH allocation_candidates AS (
         SELECT 
           tsa.id::text AS id,
           c.id AS class_id,
@@ -525,6 +525,15 @@ export class AcademicsRepository {
           sub.id AS subject_id,
           sub.name AS subject_name,
           sub.code AS subject_code,
+          EXISTS (
+            SELECT 1
+              FROM staff_assignments sa
+             WHERE sa.staff_id = tsa.staff_id
+               AND sa.class_id = c.id
+               AND sa.section_id = s.id
+               AND sa.assignment_type = 'CLASS_TEACHER'
+          ) AS is_class_teacher,
+          0 AS source_priority,
           COALESCE(
             (
               SELECT COUNT(*)::int
@@ -543,18 +552,18 @@ export class AcademicsRepository {
         JOIN classes c ON tsa.class_id = c.id
         JOIN sections s ON tsa.section_id = s.id AND s.class_id = c.id
         JOIN subjects sub ON tsa.subject_id = sub.id
-        LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
+        LEFT JOIN LATERAL (
+          SELECT ay.id
+            FROM academic_years ay
+           WHERE ay.school_id = c.school_id
+             AND ay.is_active = TRUE
+           ORDER BY ay.is_current DESC, ay.start_date DESC NULLS LAST, ay.id
+           LIMIT 1
+        ) active_year ON TRUE
         WHERE tsa.staff_id = $1
           AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND (tsa.academic_year_id IS NULL OR tsa.academic_year_id = active_year.id)
           ${schoolFilterTsa}
-          AND (
-            ay.id IS NULL
-            OR ay.is_current = TRUE
-            OR NOT EXISTS (
-              SELECT 1 FROM academic_years ay2
-              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-            )
-          )
         UNION ALL
         SELECT
           ts.id::text AS id,
@@ -566,6 +575,15 @@ export class AcademicsRepository {
           sub.id AS subject_id,
           sub.name AS subject_name,
           sub.code AS subject_code,
+          EXISTS (
+            SELECT 1
+              FROM staff_assignments sa
+             WHERE sa.staff_id = ts.teacher_id
+               AND sa.class_id = c.id
+               AND sa.section_id = s.id
+               AND sa.assignment_type = 'CLASS_TEACHER'
+          ) AS is_class_teacher,
+          1 AS source_priority,
           COALESCE(
             (
               SELECT COUNT(*)::int
@@ -579,17 +597,43 @@ export class AcademicsRepository {
             0
           ) AS student_count
         FROM timetable_slots ts
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u ON sp.user_id = u.id
         JOIN classes c ON ts.class_id = c.id
         JOIN sections s ON ts.section_id = s.id AND s.class_id = c.id
         JOIN subjects sub ON ts.subject_id = sub.id
-        WHERE ts.staff_id = $1
+        LEFT JOIN LATERAL (
+          SELECT ay.id
+            FROM academic_years ay
+           WHERE ay.school_id = c.school_id
+             AND ay.is_active = TRUE
+           ORDER BY ay.is_current DESC, ay.start_date DESC NULLS LAST, ay.id
+           LIMIT 1
+        ) active_year ON TRUE
+        WHERE ts.teacher_id = $1
           AND ts.subject_id IS NOT NULL
           AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND (ts.academic_year_id IS NULL OR ts.academic_year_id = active_year.id)
+          AND ts.school_id = c.school_id
           ${schoolFilterTs}
-      ) combined
-      ORDER BY class_id, section_id, subject_id, sort_order NULLS LAST, NULLIF(regexp_replace(class_name, '\\D', '', 'g'), '')::int NULLS FIRST, class_name ASC, section_name ASC, subject_name ASC;
+      ),
+      ranked_allocations AS (
+        SELECT id, class_id, class_name, sort_order, section_id, section_name,
+               subject_id, subject_name, subject_code, student_count, is_class_teacher,
+               ROW_NUMBER() OVER (
+                 PARTITION BY class_id, section_id, subject_id
+                 ORDER BY source_priority, id
+               ) AS allocation_rank
+          FROM allocation_candidates
+      )
+      SELECT id, class_id, class_name, sort_order, section_id, section_name,
+             subject_id, subject_name, subject_code, student_count, is_class_teacher
+        FROM ranked_allocations
+       WHERE allocation_rank = 1
+       ORDER BY sort_order NULLS LAST,
+                NULLIF(regexp_replace(class_name, '\\D', '', 'g'), '')::int NULLS FIRST,
+                class_name ASC, section_name ASC, subject_name ASC,
+                class_id, section_id, subject_id;
     `;
     const { rows } = await pool.query(query, params);
     return rows;
@@ -669,13 +713,52 @@ export class AcademicsRepository {
         UNION
         SELECT ts.class_id, ts.section_id
         FROM timetable_slots ts
-        JOIN staff_profiles sp ON ts.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
         JOIN users u_stf ON sp.user_id = u_stf.id
         JOIN classes c ON ts.class_id = c.id
-        WHERE ts.staff_id = $1
+        WHERE ts.teacher_id = $1
           AND ts.class_id IS NOT NULL
           AND ts.section_id IS NOT NULL
           AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND ts.school_id = $2::uuid))
+      ),
+      teacher_subjects AS (
+        SELECT tsa.class_id, tsa.section_id, sub.id, sub.name, sub.code
+        FROM teacher_subject_allocations tsa
+        JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id
+        JOIN classes c ON tsa.class_id = c.id
+        JOIN subjects sub ON tsa.subject_id = sub.id
+        LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
+        WHERE tsa.staff_id = $1
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND sub.school_id = $2::uuid))
+          AND (
+            ay.id IS NULL
+            OR ay.is_current = TRUE
+            OR NOT EXISTS (
+              SELECT 1 FROM academic_years ay2
+              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
+            )
+          )
+        UNION
+        SELECT ts.class_id, ts.section_id, sub.id, sub.name, sub.code
+        FROM timetable_slots ts
+        JOIN staff_profiles sp ON ts.teacher_id = sp.id AND sp.is_active = TRUE
+        JOIN users u_stf ON sp.user_id = u_stf.id
+        JOIN classes c ON ts.class_id = c.id
+        JOIN subjects sub ON ts.subject_id = sub.id
+        JOIN academic_years ay ON ts.academic_year_id = ay.id
+        WHERE ts.teacher_id = $1
+          AND ts.subject_id IS NOT NULL
+          AND COALESCE(sub.is_active, TRUE) = TRUE
+          AND ($2::uuid IS NULL OR (u_stf.school_id = $2::uuid AND c.school_id = $2::uuid AND sub.school_id = $2::uuid AND ts.school_id = $2::uuid))
+          AND (
+            ay.is_current = TRUE
+            OR NOT EXISTS (
+              SELECT 1 FROM academic_years ay2
+              WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
+            )
+          )
       )
       SELECT DISTINCT ON (stp.id)
         stp.id,
@@ -699,49 +782,23 @@ export class AcademicsRepository {
           (
             SELECT json_agg(
               DISTINCT jsonb_build_object(
-                'id', sub.id,
-                'name', sub.name,
-                'code', sub.code
+                'id', assigned_subject.id,
+                'name', assigned_subject.name,
+                'code', assigned_subject.code
               )
             )
-            FROM teacher_subject_allocations tsa
-            JOIN subjects sub ON tsa.subject_id = sub.id
-            LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
-            WHERE tsa.staff_id = $1
-              AND tsa.class_id = stp.current_class_id
-              AND tsa.section_id = stp.current_section_id
-              AND COALESCE(sub.is_active, TRUE) = TRUE
-              AND ($2::uuid IS NULL OR sub.school_id = $2::uuid)
-              AND (
-                ay.id IS NULL
-                OR ay.is_current = TRUE
-                OR NOT EXISTS (
-                  SELECT 1 FROM academic_years ay2
-                  WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-                )
-              )
+            FROM teacher_subjects assigned_subject
+            WHERE assigned_subject.class_id = stp.current_class_id
+              AND assigned_subject.section_id = stp.current_section_id
           ),
           '[]'::json
         ) AS subjects,
         COALESCE(
           (
-            SELECT ARRAY_AGG(DISTINCT sub.id::text)
-            FROM teacher_subject_allocations tsa
-            JOIN subjects sub ON tsa.subject_id = sub.id
-            LEFT JOIN academic_years ay ON tsa.academic_year_id = ay.id
-            WHERE tsa.staff_id = $1
-              AND tsa.class_id = stp.current_class_id
-              AND tsa.section_id = stp.current_section_id
-              AND COALESCE(sub.is_active, TRUE) = TRUE
-              AND ($2::uuid IS NULL OR sub.school_id = $2::uuid)
-              AND (
-                ay.id IS NULL
-                OR ay.is_current = TRUE
-                OR NOT EXISTS (
-                  SELECT 1 FROM academic_years ay2
-                  WHERE ay2.school_id = c.school_id AND ay2.is_current = TRUE
-                )
-              )
+            SELECT ARRAY_AGG(DISTINCT assigned_subject.id::text)
+            FROM teacher_subjects assigned_subject
+            WHERE assigned_subject.class_id = stp.current_class_id
+              AND assigned_subject.section_id = stp.current_section_id
           ),
           '{}'::text[]
         ) AS subject_ids

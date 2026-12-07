@@ -381,4 +381,45 @@ export interface OnboardSchoolPayload {
   adminPhone?: string;
   adminPassword?: string;
   address?: string;
+  logoUrl?: string;
+  branding_config?: Partial<SchoolBrandingConfig>;
+}
+
+export interface SchoolBrandingConfig {
+  name?: string;
+  code?: string;
+  platformBrand?: string;
+  affiliation?: string;
+  logoUrl?: string;
+  campusImageUrl?: string;
+  heroImageUrl?: string;
+  tagline?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  officeHours?: string;
+}
+
+export interface PublicSchoolBranding {
+  name: string;
+  code: string;
+  logoUrl: string | null;
+}
+
+export interface CurrentUserProfile {
+  id: string;
+  schoolId: string | null;
+  identifier: string;
+  displayName?: string | null;
+  email: string | null;
+  phone: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  roles: UserRole[];
+  school?: {
+    id: string | null;
+    name: string;
+    code: string;
+  };
+  photoUrl?: string | null;
 }

@@ -1,3 +1,14 @@
+int? _parseInt(dynamic value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final trimmed = value.trim();
+    return int.tryParse(trimmed) ?? num.tryParse(trimmed)?.toInt();
+  }
+  return null;
+}
+
 class AcademicMaterialModel {
   final String id;
   final String schoolId;
@@ -70,7 +81,7 @@ class AcademicMaterialModel {
       description: json['description'] as String?,
       s3FileKey: json['s3_file_key'] as String? ?? '',
       fileName: json['file_name'] as String? ?? '',
-      fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt() ?? 0,
+      fileSizeBytes: _parseInt(json['file_size_bytes']) ?? 0,
       contentType: json['content_type'] as String? ?? 'application/pdf',
       isVerified: json['is_verified'] as bool? ?? false,
       createdAt: json['created_at'] as String? ?? '',
@@ -123,7 +134,7 @@ class PresignedUploadResponse {
       uploadUrl: json['uploadUrl'] as String,
       fileKey: json['fileKey'] as String,
       materialId: json['materialId'] as String,
-      expiresInSeconds: (json['expiresInSeconds'] as num?)?.toInt() ?? 300,
+      expiresInSeconds: _parseInt(json['expiresInSeconds']) ?? 300,
       isMock: json['isMock'] as bool? ?? false,
     );
   }
@@ -149,7 +160,7 @@ class PresignedDownloadResponse {
       downloadUrl: json['downloadUrl'] as String,
       fileName: json['fileName'] as String? ?? 'document',
       contentType: json['contentType'] as String? ?? 'application/pdf',
-      expiresInSeconds: (json['expiresInSeconds'] as num?)?.toInt() ?? 900,
+      expiresInSeconds: _parseInt(json['expiresInSeconds']) ?? 900,
       isMock: json['isMock'] as bool? ?? false,
     );
   }

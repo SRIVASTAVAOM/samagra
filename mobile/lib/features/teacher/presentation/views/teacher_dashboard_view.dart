@@ -259,7 +259,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         ? '${widget.allocations!.homeroom!.className} ${widget.allocations!.homeroom!.sectionName}'
         : null;
 
-    return Container(
+    final headerCard = Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: AppColors.headerGradient,
@@ -389,6 +389,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           ),
         ],
       ),
+    );
+    return InkWell(
+      onTap: () => widget.onNavigateToTab?.call(4),
+      borderRadius: BorderRadius.circular(16),
+      child: headerCard,
     );
   }
 
@@ -758,6 +763,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   // --- 3. NOTICES / CIRCULARS PREVIEW BOX ---
   Future<void> _openPostClassNoticeModal(BuildContext context) async {
     final client = context.read<DioClient>();
+    final noticesRepository = context.read<StudentFeaturesRepository>();
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
     String priority = 'NORMAL';
@@ -766,21 +772,40 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
 
     List<Map<String, String>> classOptions = [];
     try {
-      final res = await client.get(
-        '${ApiEndpoints.baseUrl}/academics/teacher/allocations',
-      );
-      final rows = (res.data['data'] as List<dynamic>?) ?? [];
+      final res = await client.get(ApiEndpoints.myAllocations);
+      final response = res.data;
+      if (response is! Map) {
+        throw const FormatException('Unexpected teacher allocations response.');
+      }
+      final rawData = response['data'];
+      final data = rawData is Map ? rawData : response;
       final seen = <String>{};
-      for (final r in rows) {
-        final m = r as Map<String, dynamic>;
-        final cid = m['class_id']?.toString() ?? '';
-        final cname = m['class_name']?.toString() ?? 'Class';
+      void addClass(dynamic value) {
+        if (value is! Map) return;
+        final cid = value['class_id']?.toString() ?? '';
+        final cname = value['class_name']?.toString() ?? 'Class';
         if (cid.isNotEmpty && seen.add(cid)) {
           classOptions.add({'id': cid, 'name': cname});
         }
       }
+
+      addClass(data['homeroom']);
+      final rawAllocations = data['allocations'];
+      if (rawAllocations is List) {
+        for (final allocation in rawAllocations) {
+          addClass(allocation);
+        }
+      } else {
+        throw const FormatException('Teacher allocations are missing.');
+      }
       if (classOptions.isNotEmpty) selectedClassId = classOptions.first['id'];
-    } catch (_) {}
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load taught classes: $error')),
+        );
+      }
+    }
 
     if (!context.mounted) return;
     await showModalBottomSheet<void>(
@@ -903,17 +928,32 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                     'priority': priority,
                                   },
                                 );
+                                String? refreshError;
+                                try {
+                                  final notices = await noticesRepository
+                                      .getTeacherNotices();
+                                  if (mounted) {
+                                    setState(() => _cachedNotices = notices);
+                                  }
+                                } catch (error) {
+                                  refreshError = error.toString();
+                                }
+                                if (!context.mounted) return;
                                 if (sheetCtx.mounted) {
                                   Navigator.of(sheetCtx).pop();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Class notice published!'),
-                                    ),
-                                  );
                                 }
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      refreshError == null
+                                          ? 'Class notice published!'
+                                          : 'Class notice published, but dashboard refresh failed: $refreshError',
+                                    ),
+                                  ),
+                                );
                               } catch (e) {
                                 setModalState(() => submitting = false);
-                                if (sheetCtx.mounted) {
+                                if (context.mounted && sheetCtx.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(content: Text('Failed: $e')),
                                   );

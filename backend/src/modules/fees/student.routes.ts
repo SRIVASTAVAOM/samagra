@@ -4,10 +4,12 @@
  * without changes; the data now comes from the fee engine.
  */
 import { Router } from 'express';
-import { feePool as pool, many, h, ok, AppError } from './fee.lib';
+import { z } from 'zod';
+import { feePool as pool, many, one, h, ok, AppError, notFound } from './fee.lib';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
+import { getReceipt } from './collection.engine';
 
 export const studentFeeRouter = Router();
 const asStudent = [authenticateToken, requireRole(['STUDENT'])];
@@ -64,4 +66,18 @@ studentFeeRouter.get('/my-receipts', ...asStudent, h(async (req, res) => {
       FROM receipts r JOIN fee_enrollments e ON e.id = r.enrollment_id
      WHERE e.student_id = $1 AND r.school_id = $2 AND r.status = 'ACTIVE'
      ORDER BY r.receipt_date DESC, r.receipt_no DESC`, [s.studentId, s.schoolId]));
+}));
+
+studentFeeRouter.get('/my-receipts/:id', ...asStudent, h(async (req, res) => {
+  const s = studentOf(req);
+  const receiptId = z.coerce.number().int().positive().parse(req.params.id);
+  const receipt = await one<{ id: number }>(pool, `
+    SELECT r.id
+      FROM receipts r
+      JOIN fee_enrollments e ON e.id = r.enrollment_id
+     WHERE r.id = $1 AND r.school_id = $2 AND e.student_id = $3`,
+    [receiptId, s.schoolId, s.studentId]);
+  if (!receipt) throw notFound('Receipt');
+
+  ok(res, await getReceipt(pool, s.schoolId, receipt.id));
 }));

@@ -74,6 +74,13 @@ beforeAll(async () => {
   const mt = await staff('mt'); T.mt = tok(mt.uid, ['TEACHER']);
   await pool.query(`INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id) VALUES ($1,$2,$3,$4,$5)`, [mt.staffId, ids.c5, ids.c5a, ids.maths, ids.session]);
   const other = await staff('other'); T.other = tok(other.uid, ['TEACHER']);
+  ids.c1 = (await q1(`INSERT INTO classes (school_id, wing_id, name) VALUES ($1,$2,'Class 1') RETURNING id`, [ids.school, wing.id])).id;
+  ids.c1a = (await q1(`INSERT INTO sections (class_id, name) VALUES ($1,'A') RETURNING id`, [ids.c1])).id;
+  const noSetup = await staff('no_setup'); T.noSetup = tok(noSetup.uid, ['TEACHER']);
+  await pool.query(
+    `INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id) VALUES ($1,$2,$3,$4,$5)`,
+    [noSetup.staffId, ids.c1, ids.c1a, ids.maths, ids.session],
+  );
 
   // students: 3 in 5-A (one left with TC), 1 in 5-B
   const admit = async (adm: string, name: string, sec: string) => (await st(call('admin', 'post', '/api/v1/admin/students', {
@@ -92,8 +99,10 @@ beforeAll(async () => {
 afterAll(async () => { await feePool.end(); await pool.end(); });
 
 const M = '/api/v1/marks';
-const sheetUrl = (sec: string, test = S.pt) => `${M}/sheet?sessionId=${ids.session}&classId=${ids.c5}&sectionId=${sec}&testKey=${test}`;
-const save = (who: string, entries: any[], sec = ids.c5a, test = S.pt) => call(who, 'put', `${M}/sheet`, { sessionId: ids.session, classId: ids.c5, sectionId: sec, testKey: test, entries });
+const sheetUrl = (sec: string, test = S.pt, subjectId?: string) =>
+  `${M}/sheet?sessionId=${ids.session}&classId=${ids.c5}&sectionId=${sec}&testKey=${test}${subjectId ? `&subjectId=${subjectId}` : ''}`;
+const save = (who: string, entries: any[], sec = ids.c5a, test = S.pt, subjectId?: string) =>
+  call(who, 'put', `${M}/sheet`, { sessionId: ids.session, classId: ids.c5, sectionId: sec, testKey: test, ...(subjectId ? { subjectId } : {}), entries });
 const setup = (s: any, classIds = [ids.c5]) => call('admin', 'put', `/api/v1/exam-setup/groups/${ids.group}`, { name: 'Primary', classIds, scholasticScaleId: ids.sch, coScholasticScaleId: ids.co, structure: s });
 
 describe('Marks Entry', () => {
@@ -103,20 +112,85 @@ describe('Marks Entry', () => {
     expect(a.classes[0].sections.map((s: any) => s.name)).toEqual(['A', 'B']);
     expect(a.classes[0].terms[0].tests.map((t: any) => [t.name, t.maxMarks])).toEqual([['PT-I', 20], ['Half Yearly', 80]]);
     const ct = await st(call('ct', 'get', `${M}/context`), 200);
-    expect(ct.classes[0].sections).toEqual([{ id: ids.c5a, name: 'A', role: 'CLASS_TEACHER' }]);
+    expect(ct.classes[0].sections).toEqual([expect.objectContaining({ id: ids.c5a, name: 'A', role: 'CLASS_TEACHER' })]);
     const mt = await st(call('mt', 'get', `${M}/context`), 200);
     expect(mt.classes[0].sections[0].role).toBe('SUBJECT_TEACHER');
+    expect(mt.classes[0].sections[0].subjectIdsByTest[S.pt]).toEqual([ids.maths]);
     expect((await st(call('other', 'get', `${M}/context`), 200)).classes).toEqual([]);
     await st(call('other', 'get', sheetUrl(ids.c5a)), 403);
   });
 
+  it('context includes allocated sections without Exam Setup and marks them unconfigured', async () => {
+    const context = await st(call('noSetup', 'get', `${M}/context`), 200);
+    expect(context.classes).toEqual([expect.objectContaining({
+      id: ids.c1,
+      configured: false,
+      groupId: null,
+      terms: [],
+      sections: [{ id: ids.c1a, name: 'A', role: 'SUBJECT_TEACHER', subjectIdsByTest: {} }],
+    })]);
+    const blocked = await st(call('noSetup', 'get', `${M}/sheet?sessionId=${ids.session}&classId=${ids.c1}&sectionId=${ids.c1a}&testKey=${S.pt}`), 400);
+    expect(blocked.code).toBe('NO_EXAM_SETUP');
+  });
+
   it('sheet: active students only; subject teacher sees only their subject; skipped tests hidden', async () => {
     const a = await st(call('admin', 'get', sheetUrl(ids.c5a)), 200);
+    expect(a.configured).toBe(true);
+    expect(a.canEdit).toBe(true);
+    expect(a.reason).toBeNull();
     expect(a.students.map((s: any) => s.name)).toEqual(['Aman K', 'Bela K']); // Chirag has a TC
     expect(a.subjects.map((s: any) => s.name)).toEqual(['Maths', 'English', 'Art Craft']); // Discipline is co-scholastic
     expect((await st(call('admin', 'get', sheetUrl(ids.c5a, S.hy)), 200)).subjects.map((s: any) => s.name)).toEqual(['Maths', 'English']);
     const m = await st(call('mt', 'get', sheetUrl(ids.c5a)), 200);
     expect(m.subjects).toEqual([{ key: S.maths, name: 'Maths', editable: true }]);
+    expect((await st(call('mt', 'get', sheetUrl(ids.c5a, S.pt, ids.maths)), 200)).subjects).toEqual(m.subjects);
+    const wrongSubject = await st(call('mt', 'get', sheetUrl(ids.c5a, S.pt, ids.eng)), 200);
+    expect(wrongSubject.subjects).toEqual([]);
+    expect(wrongSubject.canEdit).toBe(false);
+    expect(wrongSubject.status).toContainEqual(expect.objectContaining({ code: 'NO_SUBJECT_ALLOCATION' }));
+    const rejected = await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 10 }], ids.c5a, S.pt, ids.eng), 400);
+    expect(rejected.code).toBe('NO_SUBJECT_ALLOCATION');
+  });
+
+  it('subject teachers can match a custom exam subject to their allocation by normalized name', async () => {
+    const config = structure();
+    config.subjects = config.subjects.map((subject) => subject.key === S.maths
+      ? { ...subject, subjectId: null, name: '  mAtHs  ' }
+      : subject);
+    await st(setup(config), 200);
+    try {
+      const sheet = await st(call('mt', 'get', sheetUrl(ids.c5a)), 200);
+      expect(sheet.subjects).toContainEqual({ key: S.maths, name: 'mAtHs', editable: true });
+      const selectedSheet = await st(call('mt', 'get', sheetUrl(ids.c5a, S.pt, ids.maths)), 200);
+      expect(selectedSheet.subjects).toEqual([{ key: S.maths, name: 'mAtHs', editable: true }]);
+      await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 10 }], ids.c5a, S.pt, ids.maths), 200);
+    } finally {
+      await pool.query(
+        'DELETE FROM exam_marks WHERE session_id = $1 AND student_id = $2 AND test_key = $3',
+        [ids.session, ids.s1, S.pt]
+      );
+      await st(setup(structure()), 200);
+    }
+  });
+
+  it('sheet reports when the selected session has no active student enrollments', async () => {
+    const enrollments = await pool.query(
+      `SELECT id FROM fee_enrollments WHERE session_id = $1 AND class_id = $2 AND section_id = $3 AND exit_status IS NULL`,
+      [ids.session, ids.c5, ids.c5a]
+    );
+    const enrollmentIds = enrollments.rows.map((row: any) => row.id);
+    await pool.query(`UPDATE fee_enrollments SET exit_status = 'LEFT' WHERE id = ANY($1::bigint[])`, [enrollmentIds]);
+    try {
+      const sheet = await st(call('admin', 'get', sheetUrl(ids.c5a)), 200);
+      expect(sheet.students).toEqual([]);
+      expect(sheet.canEdit).toBe(false);
+      expect(sheet.reason).toContain('No active student enrollments');
+      expect(sheet.status).toContainEqual(expect.objectContaining({ code: 'NO_ACTIVE_STUDENTS' }));
+      const blocked = await st(save('admin', []), 400);
+      expect(blocked.code).toBe('NO_ACTIVE_STUDENTS');
+    } finally {
+      await pool.query(`UPDATE fee_enrollments SET exit_status = NULL WHERE id = ANY($1::bigint[])`, [enrollmentIds]);
+    }
   });
 
   it('values: whole, .5, max, AB; anything else rejects the whole save', async () => {
@@ -138,6 +212,7 @@ describe('Marks Entry', () => {
       { studentId: ids.s1, subjectKey: S.art, value: 0 },
     ]), 200);
     expect(r.changed).toBe(5);
+    expect(r).toMatchObject({ configured: true, locked: false, canEdit: true, reason: null });
     const s = await st(call('admin', 'get', sheetUrl(ids.c5a)), 200);
     expect(s.marks[ids.s1]).toEqual({ [S.maths]: 15, [S.eng]: 'AB', [S.art]: 0 });
     expect(s.marks[ids.s2]).toEqual({ [S.maths]: 17.5, [S.eng]: 20 });
@@ -158,7 +233,11 @@ describe('Marks Entry', () => {
     await st(call('admin', 'post', `${M}/lock`, { sessionId: ids.session, classId: ids.c5, testKey: S.pt, locked: true }), 200);
     expect((await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 423)).error).toContain('PT-I is locked');
     await st(save('admin', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 423);
-    expect((await st(call('mt', 'get', sheetUrl(ids.c5a)), 200)).locked).toBeTruthy();
+    const lockedSheet = await st(call('mt', 'get', sheetUrl(ids.c5a)), 200);
+    expect(lockedSheet.locked).toBeTruthy();
+    expect(lockedSheet.canEdit).toBe(false);
+    expect(lockedSheet.reason).toContain('is locked');
+    expect(lockedSheet.status).toContainEqual(expect.objectContaining({ code: 'LOCKED' }));
     await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }], ids.c5a, S.hy), 200); // other test open
     await st(call('admin', 'post', `${M}/lock`, { sessionId: ids.session, classId: ids.c5, testKey: S.pt, locked: false }), 200);
     await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 200);

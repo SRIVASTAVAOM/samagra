@@ -123,12 +123,14 @@ class StudyMaterialsFlowViewState extends State<StudyMaterialsFlowView> {
 
     for (final material in materials) {
       final materialType = material.materialType?.trim() ?? '';
-      final searchableText = _normalise([
-        material.title,
-        material.description ?? '',
-        material.fileName,
-        materialType,
-      ].join(' '));
+      final searchableText = _normalise(
+        [
+          material.title,
+          material.description ?? '',
+          material.fileName,
+          materialType,
+        ].join(' '),
+      );
       String? matchedTopic;
       for (final topic in topicNames) {
         final normalisedTopic = _normalise(topic);
@@ -153,26 +155,17 @@ class StudyMaterialsFlowViewState extends State<StudyMaterialsFlowView> {
 
     final topics = topicNames
         .map(
-          (name) => StudyMaterialsTopic(
-            name: name,
-            materials: grouped[name]!,
-          ),
+          (name) => StudyMaterialsTopic(name: name, materials: grouped[name]!),
         )
         .toList();
     topics.addAll(
       dynamicGroups.entries.map(
-        (entry) => StudyMaterialsTopic(
-          name: entry.key,
-          materials: entry.value,
-        ),
+        (entry) => StudyMaterialsTopic(name: entry.key, materials: entry.value),
       ),
     );
     if (otherMaterials.isNotEmpty) {
       topics.add(
-        StudyMaterialsTopic(
-          name: 'Other Materials',
-          materials: otherMaterials,
-        ),
+        StudyMaterialsTopic(name: 'Other Materials', materials: otherMaterials),
       );
     }
     return topics;
@@ -213,9 +206,8 @@ class StudyMaterialsFlowViewState extends State<StudyMaterialsFlowView> {
                 );
               }
             } else if (state is MaterialOperationSuccess) {
-              if (state.downloadUrl != null &&
-                  state.downloadUrl!.isNotEmpty) {
-                AcademicMaterialsView.showAttachmentViewer(
+              if (state.downloadUrl != null && state.downloadUrl!.isNotEmpty) {
+                AcademicMaterialsView.openAttachment(
                   context,
                   state.downloadUrl!,
                   state.fileName,
@@ -701,7 +693,11 @@ class StudyMaterialFileCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(11),
                   border: Border.all(color: fileColor.withValues(alpha: 0.16)),
                 ),
-                child: Icon(_fileTypeIcon(fileType), color: fileColor, size: 22),
+                child: Icon(
+                  _fileTypeIcon(fileType),
+                  color: fileColor,
+                  size: 22,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -792,10 +788,7 @@ class StudyMaterialsTopic {
   final String name;
   final List<AcademicMaterialModel> materials;
 
-  const StudyMaterialsTopic({
-    required this.name,
-    required this.materials,
-  });
+  const StudyMaterialsTopic({required this.name, required this.materials});
 }
 
 enum _StudyMaterialsStage { subjects, topics, documents }
@@ -905,10 +898,7 @@ class _FileMetadata extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: const TextStyle(
-            color: AppColors.secondaryText,
-            fontSize: 11,
-          ),
+          style: const TextStyle(color: AppColors.secondaryText, fontSize: 11),
         ),
       ],
     );
@@ -1057,7 +1047,9 @@ List<String> _topicsForSubject(String subjectName) {
       'Vocabulary',
     ];
   }
-  if (subject.contains('mathematics') || subject == 'math' || subject == 'maths') {
+  if (subject.contains('mathematics') ||
+      subject == 'math' ||
+      subject == 'maths') {
     return const [
       'Algebra',
       'Geometry',
@@ -1090,10 +1082,8 @@ List<String> _topicsForSubject(String subjectName) {
   return const [];
 }
 
-String _normalise(String value) => value
-    .toLowerCase()
-    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-    .trim();
+String _normalise(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 
 IconData _subjectIcon(String subjectName) {
   final subject = _normalise(subjectName);

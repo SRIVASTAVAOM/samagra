@@ -1082,7 +1082,7 @@ export default function StudentsDirectoryPage() {
 
     try {
       setEditSaving(true);
-      const updated = await api.admin.updateStudent(editingStudent.id, {
+      const payload = {
         first_name: editForm.first_name.trim(),
         last_name: editForm.last_name.trim(),
         admission_number: editForm.admission_number.trim() || undefined,
@@ -1114,32 +1114,26 @@ export default function StudentsDirectoryPage() {
         pan_mother: editForm.pan_mother.trim() || null,
         photo_url: editForm.photo_url.trim() || null,
         can_reupload_photo: Boolean(editForm.can_reupload_photo),
-      });
+      };
+      const updated = await api.admin.updateStudent(editingStudent.id, payload);
+      if (!updated || updated.id !== editingStudent.id) {
+        throw new Error('Student changes could not be confirmed by the server.');
+      }
 
-      // Update state locally
+      // Use the persisted response rather than echoing unsaved form values.
       setStudents((prev) =>
         prev.map((s) => {
           if (s.id === editingStudent.id) {
-            const classObj = allClasses.find((c) => c.id === editForm.current_class_id);
-            const secObj = classObj?.sections.find((sec) => sec.id === editForm.current_section_id);
+            const classId = isOldSession ? s.class_id : updated.current_class_id;
+            const sectionId = isOldSession ? s.section_id : updated.current_section_id;
             return {
               ...s,
               ...updated,
-              first_name: editForm.first_name,
-              last_name: editForm.last_name,
-              full_name: `${editForm.first_name} ${editForm.last_name}`.trim(),
-              roll_number: editForm.roll_number,
-              class_id: isOldSession ? s.class_id : editForm.current_class_id,
-              class_name: !isOldSession && classObj ? classObj.name : s.class_name,
-              section_id: isOldSession ? s.section_id : editForm.current_section_id,
-              section_name: !isOldSession && secObj ? secObj.name : s.section_name,
-              father_name: editForm.father_name,
-              mother_name: editForm.mother_name,
-              guardian_name: editForm.guardian_name,
-              phone: editForm.phone,
-              emergency_phone: editForm.emergency_phone,
-              blood_group: editForm.blood_group,
-              medical_notes: editForm.medical_notes,
+              full_name: `${updated.first_name || ''} ${updated.last_name || ''}`.trim(),
+              class_id: classId,
+              section_id: sectionId,
+              class_name: isOldSession ? s.class_name : updated.class_name,
+              section_name: isOldSession ? s.section_name : updated.section_name,
             };
           }
           return s;

@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { api, setSession } from '@/lib/api';
+import { TEACHER_HOME } from '@/lib/navConfig';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import './AdminLogin.css';
 
@@ -24,6 +25,7 @@ interface SchoolLoginBranding {
   abbr: string;
   heroTitle: string;
   heroSubtitle: string;
+  logoUrl: string;
 }
 
 const SUPER_ADMIN_BRANDING: SchoolLoginBranding = {
@@ -33,6 +35,7 @@ const SUPER_ADMIN_BRANDING: SchoolLoginBranding = {
   abbr: 'HQ',
   heroTitle: 'SAMAGRA Platform HQ',
   heroSubtitle: 'Centralized institutional management, multi-school tenant governance, and global licensing.',
+  logoUrl: '',
 };
 
 const DEFAULT_SCHOOL_BRANDING: SchoolLoginBranding = {
@@ -42,6 +45,7 @@ const DEFAULT_SCHOOL_BRANDING: SchoolLoginBranding = {
   abbr: 'SN',
   heroTitle: 'School Name',
   heroSubtitle: 'Integrated School ERP platform empowering management, faculty, and academic excellence.',
+  logoUrl: '',
 };
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -106,6 +110,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
   const [error,         setError]         = useState<string | null>(null);
   const [info,          setInfo]          = useState<string | null>(null);
   const [isForgotOpen,  setIsForgotOpen]  = useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = useState('');
   const [branding,      setBranding]      = useState<SchoolLoginBranding>(
     isSuperAdminOnly ? SUPER_ADMIN_BRANDING : DEFAULT_SCHOOL_BRANDING
   );
@@ -124,11 +129,12 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
   }, [isSuperAdminOnly]);
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
+    let isCurrent = true;
+    if (typeof window === 'undefined') return () => { isCurrent = false; };
 
     if (isSuperAdminOnly) {
       setBranding(SUPER_ADMIN_BRANDING);
-      return;
+      return () => { isCurrent = false; };
     }
 
     const hostname = window.location.hostname.toLowerCase();
@@ -161,10 +167,25 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
         abbr: targetKey.slice(0, 2).toUpperCase(),
         heroTitle: formattedName,
         heroSubtitle: 'Integrated School ERP platform powered by SAMAGRA SaaS Engine.',
+        logoUrl: '',
+      });
+      void api.auth.getSchoolBranding(targetKey).then((school) => {
+        if (!isCurrent || !school) return;
+        setBranding((current) => current.isSuperAdminPortal ? current : {
+          ...current,
+          name: school.name,
+          abbr: school.code.slice(0, 2).toUpperCase(),
+          heroTitle: school.name,
+          logoUrl: school.logoUrl?.trim() || '',
+        });
+      }).catch(() => {
+        // Keep the derived school label when public branding is unavailable.
       });
     } else {
       setBranding(DEFAULT_SCHOOL_BRANDING);
     }
+
+    return () => { isCurrent = false; };
   }, [isSuperAdminOnly]);
 
   const persistRememberMe = (id: string) => {
@@ -209,7 +230,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
           // Teachers use the web panel for Marks Entry only
           persistRememberMe(identifier.trim());
           setSession(data.token, data.user);
-          router.push('/academics/marks-entry');
+          router.push(TEACHER_HOME);
           return;
         }
         if (!isAdmin) {
@@ -273,11 +294,22 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
             <div className="aln-card-top" aria-hidden="true" />
 
             <div className="aln-avatar" aria-hidden="true">
-              {isHQ ? <ShieldCheck size={34} /> : <School size={34} />}
+              {isHQ
+                ? <ShieldCheck size={34} />
+                : branding.logoUrl && failedLogoUrl !== branding.logoUrl
+                  ? <img
+                    src={branding.logoUrl}
+                    alt=""
+                    className="aln-avatar-logo"
+                    onError={() => setFailedLogoUrl(branding.logoUrl)}
+                  />
+                  : <School size={34} />}
             </div>
-            <h1 className="aln-role">{isHQ ? 'Platform HQ Login' : 'School Admin Login'}</h1>
+            <h1 className="aln-role">
+              {isHQ ? 'Platform HQ Login' : showSchoolName ? `${branding.name} Admin` : 'School Admin Login'}
+            </h1>
             <p className="aln-role-sub">
-              {showSchoolName ? branding.name : isHQ ? 'SAMAGRA SaaS Management' : 'Sign in to your school dashboard'}
+              {showSchoolName ? branding.tagline : isHQ ? 'SAMAGRA SaaS Management' : 'Sign in to your school dashboard'}
             </p>
 
             {error && (

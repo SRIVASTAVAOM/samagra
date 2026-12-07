@@ -1,19 +1,24 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../bloc/exams_bloc.dart';
-import '../models/exam_model.dart';
 
 class TeacherMarksEntryView extends StatefulWidget {
-  final String examId;
-  final String datesheetId;
-  final String? sectionId;
+  final String sessionId;
+  final String classId;
+  final String sectionId;
+  final String? subjectId;
+  final String testKey;
 
   const TeacherMarksEntryView({
     super.key,
-    required this.examId,
-    required this.datesheetId,
-    this.sectionId,
+    required this.sessionId,
+    required this.classId,
+    required this.sectionId,
+    this.subjectId,
+    required this.testKey,
   });
 
   @override
@@ -21,412 +26,425 @@ class TeacherMarksEntryView extends StatefulWidget {
 }
 
 class _TeacherMarksEntryViewState extends State<TeacherMarksEntryView> {
-  final Map<String, TextEditingController> _marksControllers = {};
-  final Map<String, TextEditingController> _remarksControllers = {};
-  final Map<String, bool> _absentStatus = {};
+  final Map<String, TextEditingController> _controllers = {};
+  final Map<String, bool> _absent = {};
+  final Map<String, String> _savedValues = {};
+  Map<String, dynamic>? _sheet;
+  String? _selectedSubjectKey;
+  String? _error;
+  bool _loading = true;
+  bool _saving = false;
+
+  List<Map<String, dynamic>> get _students => _asMaps(_sheet?['students']);
+  List<Map<String, dynamic>> get _subjects => _asMaps(_sheet?['subjects']);
+  List<Map<String, dynamic>> get _statuses => _asMaps(_sheet?['status']);
+  Map<String, dynamic> get _test => _asMap(_sheet?['test']);
+  bool get _locked => _sheet?['locked'] != null;
+  double get _maxMarks => (_test['maxMarks'] as num?)?.toDouble() ?? 0;
 
   @override
   void initState() {
     super.initState();
-    context.read<ExamsBloc>().add(
-          LoadMarksRosterEvent(widget.examId, widget.datesheetId, sectionId: widget.sectionId),
-        );
+    _loadSheet();
   }
 
   @override
   void dispose() {
-    for (final c in _marksControllers.values) {
-      c.dispose();
-    }
-    for (final c in _remarksControllers.values) {
-      c.dispose();
+    for (final controller in _controllers.values) {
+      controller.dispose();
     }
     super.dispose();
   }
 
-  void _initStudentFields(List<StudentMarkRosterModel> roster) {
-    for (final s in roster) {
-      if (!_marksControllers.containsKey(s.studentId)) {
-        _marksControllers[s.studentId] = TextEditingController(
-          text: s.marksObtained != null ? s.marksObtained!.toStringAsFixed(1) : '',
-        );
+  List<Map<String, dynamic>> _asMaps(dynamic value) {
+    if (value is! List) return [];
+    return value
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
+  Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return {};
+  }
+
+  String _cellKey(String studentId, String subjectKey) =>
+      '$studentId|$subjectKey';
+
+  String _errorText(Object error) {
+    if (error is DioException) {
+      final response = error.response?.data;
+      if (response is Map && response['error'] != null) {
+        return response['error'].toString();
       }
-      if (!_remarksControllers.containsKey(s.studentId)) {
-        _remarksControllers[s.studentId] = TextEditingController(text: s.remarks ?? '');
+      if (error.message?.isNotEmpty == true) return error.message!;
+    }
+    return error.toString().replaceFirst('Exception: ', '');
+  }
+
+  Future<void> _loadSheet({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final response = await context.read<DioClient>().get(
+        ApiEndpoints.marksSheet,
+        queryParameters: {
+          'sessionId': widget.sessionId,
+          'classId': widget.classId,
+          'sectionId': widget.sectionId,
+          'testKey': widget.testKey,
+          if (widget.subjectId != null) 'subjectId': widget.subjectId,
+        },
+      );
+      final payload = response.data;
+      if (payload is! Map || payload['data'] is! Map) {
+        throw const FormatException('Unexpected Marks Entry sheet response.');
       }
-      if (!_absentStatus.containsKey(s.studentId)) {
-        _absentStatus[s.studentId] = s.isAbsent;
+      final sheet = Map<String, dynamic>.from(payload['data'] as Map);
+      for (final controller in _controllers.values) {
+        controller.dispose();
       }
+      _controllers.clear();
+      _absent.clear();
+      _savedValues.clear();
+      final marks = _asMap(sheet['marks']);
+      final students = _asMaps(sheet['students']);
+      final subjects = _asMaps(sheet['subjects']);
+      for (final student in students) {
+        final studentId = student['id'].toString();
+        final studentMarks = _asMap(marks[studentId]);
+        for (final subject in subjects) {
+          final subjectKey = subject['key'].toString();
+          final key = _cellKey(studentId, subjectKey);
+          final saved = studentMarks[subjectKey];
+          final absent = saved?.toString().toUpperCase() == 'AB';
+          final value = absent || saved == null ? '' : saved.toString();
+          _savedValues[key] = absent ? 'AB' : value;
+          _absent[key] = absent;
+          _controllers[key] = TextEditingController(text: value);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _sheet = sheet;
+        _selectedSubjectKey ??= subjects.isEmpty
+            ? null
+            : subjects.first['key'].toString();
+        if (!subjects.any(
+          (subject) => subject['key'].toString() == _selectedSubjectKey,
+        )) {
+          _selectedSubjectKey = subjects.isEmpty
+              ? null
+              : subjects.first['key'].toString();
+        }
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = _errorText(error);
+      });
     }
   }
 
-  void _submitMarks(ExamDatesheetModel datesheet, List<StudentMarkRosterModel> roster, bool submitForVerification) {
-    if (datesheet.isLocked || datesheet.isPublished || roster.any((s) => s.status == 'VERIFIED')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Marks are locked after verification or publication.')),
-      );
-      return;
+  bool _hasChanges() {
+    for (final entry in _controllers.entries) {
+      final current = _absent[entry.key] == true
+          ? 'AB'
+          : entry.value.text.trim();
+      if (current.toUpperCase() !=
+          (_savedValues[entry.key] ?? '').toUpperCase()) {
+        return true;
+      }
     }
+    return false;
+  }
+
+  Map<String, dynamic>? _subject(String? key) {
+    for (final subject in _subjects) {
+      if (subject['key'].toString() == key) return subject;
+    }
+    return null;
+  }
+
+  Future<void> _save() async {
+    if (_sheet == null || _locked || _saving) return;
     final entries = <Map<String, dynamic>>[];
+    for (final student in _students) {
+      final studentId = student['id'].toString();
+      for (final subject in _subjects) {
+        if (subject['editable'] != true) continue;
+        final subjectKey = subject['key'].toString();
+        final key = _cellKey(studentId, subjectKey);
+        final absent = _absent[key] == true;
+        final raw = _controllers[key]?.text.trim() ?? '';
+        final current = absent ? 'AB' : raw;
+        if (current.toUpperCase() == (_savedValues[key] ?? '').toUpperCase()) {
+          continue;
+        }
 
-    for (final s in roster) {
-      final isAbsent = _absentStatus[s.studentId] ?? false;
-      final marksText = _marksControllers[s.studentId]?.text.trim() ?? '';
-      final remarksText = _remarksControllers[s.studentId]?.text.trim();
-
-      double? marks;
-      if (!isAbsent) {
-        if (marksText.isNotEmpty) {
-          final parsed = double.tryParse(marksText);
-          if (parsed == null || parsed < 0 || parsed > datesheet.maxMarks) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Invalid marks for ${s.fullName}. Must be between 0 and ${datesheet.maxMarks.toStringAsFixed(0)}.',
-                ),
-                backgroundColor: AppColors.error,
-              ),
+        dynamic value;
+        if (absent) {
+          value = 'AB';
+        } else if (raw.isNotEmpty) {
+          final marks = double.tryParse(raw);
+          final doubled = marks == null ? double.nan : marks * 2;
+          if (marks == null ||
+              !marks.isFinite ||
+              marks < 0 ||
+              marks > _maxMarks ||
+              doubled != doubled.roundToDouble()) {
+            _showMessage(
+              '${student['name'] ?? 'Student'} · ${subject['name']}: enter 0–${_maxMarks.toStringAsFixed(0)} in .5 steps, or mark AB.',
+              isError: true,
             );
             return;
           }
-          marks = parsed;
+          value = marks;
         }
+        entries.add({
+          'studentId': studentId,
+          'subjectKey': subjectKey,
+          'value': value,
+        });
       }
-
-      entries.add({
-        'student_id': s.studentId,
-        'marks_obtained': marks,
-        'is_absent': isAbsent,
-        'remarks': remarksText?.isNotEmpty == true ? remarksText : null,
-      });
     }
+    if (entries.isEmpty) return;
 
-    context.read<ExamsBloc>().add(
-          SaveMarksEvent(
-            widget.examId,
-            widget.datesheetId,
-            entries,
-            submitForVerification: submitForVerification,
-          ),
-        );
+    setState(() => _saving = true);
+    try {
+      final response = await context.read<DioClient>().put(
+        ApiEndpoints.marksSheet,
+        data: {
+          'sessionId': widget.sessionId,
+          'classId': widget.classId,
+          'sectionId': widget.sectionId,
+          'testKey': widget.testKey,
+          if (widget.subjectId != null) 'subjectId': widget.subjectId,
+          'entries': entries,
+        },
+      );
+      if (!mounted) return;
+      final payload = response.data;
+      final result = payload is Map
+          ? _asMap(payload['data'])
+          : <String, dynamic>{};
+      _showMessage('${result['changed'] ?? entries.length} mark(s) saved.');
+      await _loadSheet(showLoading: false);
+    } catch (error) {
+      if (mounted) _showMessage(_errorText(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _showMessage(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? AppColors.error : AppColors.primaryText,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final selectedSubject = _subject(_selectedSubjectKey);
+    final canEdit =
+        _sheet?['canEdit'] == true &&
+        !_locked &&
+        _students.isNotEmpty &&
+        selectedSubject?['editable'] == true;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Marks Entry'),
-        elevation: 0,
         backgroundColor: AppColors.surface,
         foregroundColor: AppColors.primaryText,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1.0),
-          child: Container(color: AppColors.border, height: 1.0),
-        ),
       ),
       backgroundColor: AppColors.scaffoldBackground,
-      body: BlocConsumer<ExamsBloc, ExamsState>(
-        listener: (context, state) {
-          if (state is ExamOperationSuccess) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message), backgroundColor: AppColors.primaryText),
-            );
-          } else if (state is ExamsError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
-            );
-          }
-        },
-        builder: (context, state) {
-          if (state is ExamsLoading && _marksControllers.isEmpty) {
-            return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-          }
-
-          if (state is MarksRosterLoaded) {
-            final datesheet = state.datesheet;
-            final roster = state.roster;
-            _initStudentFields(roster);
-            final isLocked = datesheet.isLocked ||
-                datesheet.isPublished ||
-                roster.any((s) => s.status == 'VERIFIED');
-
-            return Column(
-              children: [
-                _buildHeader(datesheet, roster),
-                if (isLocked) _buildLockedBanner(),
-                Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: roster.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final student = roster[index];
-                      return _buildStudentMarkTile(student, datesheet, isLocked);
-                    },
-                  ),
-                ),
-                _buildBottomBar(datesheet, roster, isLocked),
-              ],
-            );
-          }
-
-          return const SizedBox.shrink();
-        },
-      ),
-    );
-  }
-
-  Widget _buildHeader(ExamDatesheetModel datesheet, List<StudentMarkRosterModel> roster) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                datesheet.subjectName ?? 'Subject',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryText),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.indigo50,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppColors.indigo100),
-                ),
-                child: Text(
-                  'Max: ${datesheet.maxMarks.toStringAsFixed(0)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.primaryAccent, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${datesheet.className ?? "Class"} • Date: ${datesheet.examDate} • ${roster.length} Students',
-            style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLockedBanner() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.warningLight,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.warningBorder),
-      ),
-      child: Row(
-        children: const [
-          Icon(Icons.lock_outline, size: 18, color: AppColors.warning),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Locked (Verified/Published): Marks cannot be edited after coordinator verification or result publication.',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.warning,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStudentMarkTile(
-    StudentMarkRosterModel student,
-    ExamDatesheetModel datesheet,
-    bool isLocked,
-  ) {
-    final isAbsent = _absentStatus[student.studentId] ?? false;
-    final marksCtrl = _marksControllers[student.studentId];
-    final remarksCtrl = _remarksControllers[student.studentId];
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: AppColors.indigo50,
-                child: Text(
-                  student.rollNumber,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primaryAccent),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      student.fullName,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primaryText),
-                    ),
-                    Text(
-                      'Adm: ${student.admissionNumber}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.secondaryText),
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: _loadSheet,
+                      child: const Text('Retry'),
                     ),
                   ],
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Checkbox(
-                    value: isAbsent,
-                    activeColor: AppColors.primaryAccent,
-                    onChanged: isLocked
-                        ? null
-                        : (val) {
-                            setState(() {
-                              _absentStatus[student.studentId] = val ?? false;
-                              if (val == true) {
-                                marksCtrl?.clear();
-                              }
-                            });
-                          },
-                  ),
-                  Text('Absent', style: TextStyle(fontSize: 12, color: isLocked ? AppColors.tertiaryText : AppColors.secondaryText)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: TextFormField(
-                  controller: marksCtrl,
-                  enabled: !isLocked && !isAbsent,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'Marks (out of ${datesheet.maxMarks.toStringAsFixed(0)})',
-                    labelStyle: const TextStyle(fontSize: 12),
-                    border: const OutlineInputBorder(),
-                    focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    filled: isAbsent || isLocked,
-                    fillColor: (isAbsent || isLocked) ? AppColors.scaffoldBackground : AppColors.surface,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 3,
-                child: TextFormField(
-                  controller: remarksCtrl,
-                  enabled: !isLocked,
-                  decoration: InputDecoration(
-                    labelText: 'Remarks (optional)',
-                    labelStyle: const TextStyle(fontSize: 12),
-                    border: const OutlineInputBorder(),
-                    focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: AppColors.primaryAccent)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+            )
+          : _buildSheet(canEdit),
     );
   }
 
-  Widget _buildBottomBar(ExamDatesheetModel datesheet, List<StudentMarkRosterModel> roster, bool isLocked) {
-    if (isLocked) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: const BoxDecoration(
+  Widget _buildSheet(bool canEdit) {
+    final subjects = _subjects;
+    final testName = _test['name']?.toString() ?? 'Test';
+    final classLabel = [
+      _sheet?['className']?.toString(),
+      _sheet?['sectionName']?.toString(),
+    ].where((part) => part != null && part.isNotEmpty).join(' ');
+    final locked = _locked;
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
           color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.border)),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$classLabel · $testName',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Text('Maximum: ${_maxMarks.toStringAsFixed(0)}'),
+            ],
+          ),
         ),
-        child: SafeArea(
-          child: Container(
+        for (final status in _statuses)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             padding: const EdgeInsets.all(12),
-            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppColors.scaffoldBackground,
+              color: AppColors.warningLight,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppColors.warningBorder),
             ),
-            child: const Text(
-              'Marks Verification Completed',
-              style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.secondaryText),
+            child: Text(
+              status['message']?.toString() ??
+                  'Marks cannot be edited in this state.',
+            ),
+          ),
+        if (locked && _statuses.every((status) => status['code'] != 'LOCKED'))
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text(
+              'This test is locked. Ask the admin to unlock it before editing marks.',
+            ),
+          ),
+        if (subjects.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: DropdownButtonFormField<String>(
+              initialValue: _selectedSubjectKey,
+              decoration: const InputDecoration(
+                labelText: 'Subject',
+                border: OutlineInputBorder(),
+              ),
+              items: subjects.map((subject) {
+                return DropdownMenuItem<String>(
+                  value: subject['key'].toString(),
+                  child: Text(subject['name']?.toString() ?? 'Subject'),
+                );
+              }).toList(),
+              onChanged: _locked
+                  ? null
+                  : (value) => setState(() => _selectedSubjectKey = value),
+            ),
+          ),
+        if (_students.isEmpty)
+          const Expanded(
+            child: Center(
+              child: Text('No active student enrollments in this session.'),
+            ),
+          )
+        else if (subjects.isEmpty)
+          const Expanded(
+            child: Center(
+              child: Text('No subject allocation is available for this test.'),
+            ),
+          )
+        else
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: _students.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final student = _students[index];
+                final studentId = student['id'].toString();
+                final subjectKey = _selectedSubjectKey ?? '';
+                final key = _cellKey(studentId, subjectKey);
+                final controller = _controllers[key];
+                final absent = _absent[key] == true;
+                return Card(
+                  child: ListTile(
+                    title: Text(student['name']?.toString() ?? 'Student'),
+                    subtitle: Text(
+                      'Roll: ${student['roll_no']?.toString() ?? '-'}  ·  Adm: ${student['adm_no']?.toString() ?? '-'}',
+                    ),
+                    trailing: SizedBox(
+                      width: 180,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: controller,
+                              enabled: canEdit && !absent,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                labelText: 'Marks',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            label: const Text('AB'),
+                            selected: absent,
+                            onSelected: canEdit
+                                ? (value) => setState(() {
+                                    _absent[key] = value;
+                                    if (value) controller?.clear();
+                                  })
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: canEdit && !_saving && _hasChanges() ? _save : null,
+                child: Text(_saving ? 'Saving…' : 'Save Marks'),
+              ),
             ),
           ),
         ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => _submitMarks(datesheet, roster, false),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primaryAccent,
-                  side: const BorderSide(color: AppColors.indigo200),
-                  backgroundColor: AppColors.indigo50,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: const Text('Save Draft'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ElevatedButton(
-                onPressed: () => _submitMarks(datesheet, roster, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryAccent,
-                  foregroundColor: AppColors.surface,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: const Text('Submit & Verify'),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

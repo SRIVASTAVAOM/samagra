@@ -48,6 +48,7 @@ class TeacherAllocationItem extends Equatable {
   final String subjectName;
   final String subjectCode;
   final int? studentCount;
+  final bool isClassTeacher;
 
   const TeacherAllocationItem({
     required this.id,
@@ -59,7 +60,10 @@ class TeacherAllocationItem extends Equatable {
     required this.subjectName,
     required this.subjectCode,
     this.studentCount,
+    this.isClassTeacher = false,
   });
+
+  String get compositeKey => '$classId-$sectionId-$subjectId';
 
   factory TeacherAllocationItem.fromJson(Map<String, dynamic> json) {
     return TeacherAllocationItem(
@@ -72,6 +76,7 @@ class TeacherAllocationItem extends Equatable {
       subjectName: json['subject_name'] as String? ?? '',
       subjectCode: json['subject_code'] as String? ?? '',
       studentCount: _toInt(json['student_count']),
+      isClassTeacher: json['is_class_teacher'] == true,
     );
   }
 
@@ -86,6 +91,7 @@ class TeacherAllocationItem extends Equatable {
         subjectName,
         subjectCode,
         studentCount,
+        isClassTeacher,
       ];
 }
 

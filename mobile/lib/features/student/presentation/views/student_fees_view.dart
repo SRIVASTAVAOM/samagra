@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/pdf_downloader.dart';
 import '../../bloc/student_features_bloc.dart';
 import '../../bloc/student_features_event.dart';
 import '../../bloc/student_features_state.dart';
@@ -25,6 +28,7 @@ class StudentFeesView extends StatefulWidget {
 
 class _StudentFeesViewState extends State<StudentFeesView> {
   int _activeSubTab = 0; // 0: Fee Structure & Dues, 1: Fee Receipts
+  String? _loadingReceiptId;
 
   @override
   void initState() {
@@ -928,103 +932,154 @@ class _StudentFeesViewState extends State<StudentFeesView> {
   }
 
   Widget _buildReceiptCard(FeeReceiptModel receipt) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE3ECF8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE0F2FE),
-              borderRadius: BorderRadius.circular(10),
+    return InkWell(
+      onTap: _loadingReceiptId == null
+          ? () => _showReceiptDetails(receipt)
+          : null,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE3ECF8)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
-            child: const Icon(
-              Icons.receipt_long_outlined,
-              size: 24,
-              color: Color(0xFF0284C7),
+          ],
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE0F2FE),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: _loadingReceiptId == receipt.id
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(
+                      Icons.receipt_long_outlined,
+                      size: 24,
+                      color: Color(0xFF0284C7),
+                    ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    receipt.receiptNumber,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    receipt.paymentDate,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  receipt.receiptNumber,
+                  '₹${_formatAmount(receipt.amountPaid)}',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primaryText,
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  receipt.paymentDate,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.secondaryText,
-                  ),
+                IconButton(
+                  tooltip: 'Download or print receipt',
+                  onPressed: _loadingReceiptId != null
+                      ? null
+                      : () => _downloadReceiptPdf(receipt),
+                  icon: _loadingReceiptId == receipt.id
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(
+                          Icons.download_outlined,
+                          size: 18,
+                          color: AppColors.primaryAccent,
+                        ),
                 ),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '₹${_formatAmount(receipt.amountPaid)}',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primaryText,
-                ),
-              ),
-              const SizedBox(height: 4),
-              GestureDetector(
-                onTap: () => _showReceiptDetails(receipt),
-                child: Icon(
-                  Icons.download_outlined,
-                  size: 18,
-                  color: AppColors.primaryAccent,
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  void _showReceiptDetails(FeeReceiptModel receipt) {
+  Future<void> _showReceiptDetails(FeeReceiptModel receipt) async {
+    if (_loadingReceiptId != null) return;
+    setState(() => _loadingReceiptId = receipt.id);
+
+    late final Map<String, dynamic> data;
+    try {
+      data = await _fetchReceiptDetails(receipt);
+    } catch (e) {
+      _showReceiptError('Unable to load this receipt: $e');
+      return;
+    } finally {
+      if (mounted) setState(() => _loadingReceiptId = null);
+    }
+
+    if (!mounted) return;
+    final items = _receiptItems(data['items']);
+    final receiptNumber = _pdfText(
+      data['receipt_code'],
+      fallback: _pdfText(receipt.receiptNumber),
+    );
+    final receiptDate = _pdfText(
+      data['receipt_date'],
+      fallback: _pdfText(receipt.paymentDate),
+    );
+    final className = _pdfText(data['class_name'], fallback: '');
+    final section = _pdfText(data['section'], fallback: '');
+    final classAndSection = [
+      if (className.isNotEmpty) className,
+      if (section.isNotEmpty) section,
+    ].join(' - ');
+    final paymentMode = _receiptPaymentMode(data, receipt);
+    final totalAmount = _formatAmount(
+      data['total_amount'] ?? receipt.amountPaid,
+    );
     final summaryText = [
       'SAMAGRA Fee Receipt',
-      'Receipt No: ${receipt.receiptNumber}',
-      'Date: ${receipt.paymentDate}',
-      if ((receipt.feeTitle ?? '').isNotEmpty) 'Fee: ${receipt.feeTitle}',
-      'Amount Paid: ₹${_formatAmount(receipt.amountPaid)}',
-      'Payment Mode: ${receipt.paymentMode}',
-      if (receipt.transactionReference != null &&
-          receipt.transactionReference!.isNotEmpty)
-        'Reference: ${receipt.transactionReference}',
-      if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
-        'Remarks: ${receipt.remarks}',
+      'Receipt No: $receiptNumber',
+      'Date: $receiptDate',
+      'Student: ${_pdfText(data['student_name'])}',
+      if (classAndSection.isNotEmpty) 'Class: $classAndSection',
+      'Roll / Admission No: ${_pdfText(data['adm_no'])}',
+      'Fee items: ${items.isEmpty ? 'No details available' : items.map(_receiptItemLabel).join(', ')}',
+      'Payment Mode: $paymentMode',
+      'Amount Paid: ₹$totalAmount',
     ].join('\n');
 
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
@@ -1032,86 +1087,374 @@ class _StudentFeesViewState extends State<StudentFeesView> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Fee Receipt',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryText,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              const SizedBox(height: 8),
-              _receiptRow('Receipt No', receipt.receiptNumber),
-              _receiptRow('Date', receipt.paymentDate),
-              if ((receipt.feeTitle ?? '').isNotEmpty)
-                _receiptRow('Fee Head', receipt.feeTitle!),
-              _receiptRow('Amount Paid', '₹${_formatAmount(receipt.amountPaid)}'),
-              _receiptRow('Mode', receipt.paymentMode),
-              if (receipt.transactionReference != null &&
-                  receipt.transactionReference!.isNotEmpty)
-                _receiptRow('Reference', receipt.transactionReference!),
-              if (receipt.remarks != null && receipt.remarks!.isNotEmpty)
-                _receiptRow('Remarks', receipt.remarks!),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: summaryText));
-                        if (sheetContext.mounted) {
-                          Navigator.of(sheetContext).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Receipt details copied'),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.copy_outlined, size: 18),
-                      label: const Text('Copy'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryAccent,
-                        foregroundColor: Colors.white,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Fee Receipt',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryText,
+                        ),
                       ),
-                      onPressed: () async {
-                        final uri = Uri.parse(
-                          'https://samagra-admin.vercel.app/fee-receipt?id=${Uri.encodeComponent(receipt.id)}',
-                        );
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
-                      },
-                      icon: const Icon(Icons.open_in_new, size: 18),
-                      label: const Text('View / Print'),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _receiptRow('Receipt No', receiptNumber),
+                          _receiptRow('Date', receiptDate),
+                          _receiptRow(
+                            'Student',
+                            _pdfText(data['student_name']),
+                          ),
+                          _receiptRow(
+                            'Class',
+                            classAndSection.isEmpty ? '-' : classAndSection,
+                          ),
+                          _receiptRow(
+                            'Roll / Admission No',
+                            _pdfText(data['adm_no']),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Fee items',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primaryText,
+                            ),
+                          ),
+                          if (items.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text('No fee item details available'),
+                            )
+                          else
+                            ...items.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  children: [
+                      Expanded(
+                        child: Text(_receiptItemLabel(item)),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '₹${_formatAmount(item['amount'])}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          const Divider(),
+                          _receiptRow('Payment Mode', paymentMode),
+                          _receiptRow(
+                            'Status',
+                            _pdfText(data['status']),
+                          ),
+                          _receiptRow(
+                            'Total Amount',
+                            '₹$totalAmount',
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: summaryText),
+                            );
+                            if (!mounted || !sheetContext.mounted) return;
+                            Navigator.of(sheetContext).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Receipt details copied'),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_outlined, size: 18),
+                          label: const Text('Copy'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryAccent,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () async {
+                            Navigator.of(sheetContext).pop();
+                            await _downloadReceiptPdf(
+                              receipt,
+                              receiptDetails: data,
+                            );
+                          },
+                          icon: const Icon(Icons.download_outlined, size: 18),
+                          label: const Text('Download PDF'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },
     );
+  }
+
+  Future<Map<String, dynamic>> _fetchReceiptDetails(
+    FeeReceiptModel receipt,
+  ) async {
+    final response = await context
+        .read<StudentFeaturesBloc>()
+        .repository
+        .dioClient
+        .dio
+        .get<Map<String, dynamic>>(
+          '${ApiEndpoints.baseUrl}/fees/my-receipts/${Uri.encodeComponent(receipt.id)}',
+        );
+    final responseData = _receiptMap(response.data);
+    if (responseData == null) {
+      throw const FormatException('Receipt response is not an object');
+    }
+
+    final data = responseData.containsKey('data')
+        ? _receiptMap(responseData['data'])
+        : responseData;
+    if (data == null ||
+        !(data.containsKey('id') ||
+            data.containsKey('receipt_code') ||
+            data.containsKey('receipt_number'))) {
+      throw const FormatException('Receipt details are missing');
+    }
+    return data;
+  }
+
+  Future<void> _downloadReceiptPdf(
+    FeeReceiptModel receipt, {
+    Map<String, dynamic>? receiptDetails,
+  }) async {
+    if (_loadingReceiptId != null) return;
+    setState(() => _loadingReceiptId = receipt.id);
+
+    try {
+      final data = receiptDetails ?? await _fetchReceiptDetails(receipt);
+      final bytes = await _createReceiptPdf(data, receipt).save();
+      final receiptNumber = _pdfText(
+        data['receipt_code'],
+        fallback: _pdfText(receipt.receiptNumber),
+      ).replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      await downloadPdfBytes(bytes, 'receipt_$receiptNumber.pdf');
+    } catch (e) {
+      _showReceiptError('Unable to download this receipt: $e');
+    } finally {
+      if (mounted) setState(() => _loadingReceiptId = null);
+    }
+  }
+
+  pw.Document _createReceiptPdf(
+    Map<String, dynamic> data,
+    FeeReceiptModel receipt,
+  ) {
+    final items = _receiptItems(data['items']);
+    final paymentMode = _receiptPaymentMode(data, receipt);
+    final className = _pdfText(data['class_name'], fallback: '');
+    final section = _pdfText(data['section'], fallback: '');
+    final classAndSection = [
+      if (className.isNotEmpty) className,
+      if (section.isNotEmpty) section,
+    ].join(' - ');
+    final amountPaid = _formatAmount(
+      data['total_amount'] ?? receipt.amountPaid,
+    );
+    final document = pw.Document();
+
+    document.addPage(
+      pw.MultiPage(
+        build: (context) => [
+          pw.Text(
+            _pdfText(data['school_name'], fallback: 'School'),
+            style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
+          ),
+          if (_pdfText(data['school_address'], fallback: '').isNotEmpty)
+            pw.Text(_pdfText(data['school_address'], fallback: '')),
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'FEE RECEIPT',
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'Receipt No: ${_pdfText(data['receipt_code'], fallback: _pdfText(receipt.receiptNumber))}',
+          ),
+          pw.Text(
+            'Date: ${_pdfText(data['receipt_date'], fallback: _pdfText(receipt.paymentDate))}',
+          ),
+          pw.SizedBox(height: 8),
+          pw.Text('Student: ${_pdfText(data['student_name'])}'),
+          if (classAndSection.isNotEmpty) pw.Text('Class: $classAndSection'),
+          pw.Text('Roll / Admission No: ${_pdfText(data['adm_no'])}'),
+          pw.SizedBox(height: 16),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey400),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(3),
+              1: pw.FlexColumnWidth(1),
+            },
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  _pdfCell('Fee item', bold: true),
+                  _pdfCell('Amount', bold: true),
+                ],
+              ),
+              if (items.isEmpty)
+                pw.TableRow(
+                  children: [
+                    _pdfCell('No fee item details available'),
+                    _pdfCell('-'),
+                  ],
+                )
+              else
+                for (final item in items)
+                  pw.TableRow(
+                    children: [
+                      _pdfCell(_receiptItemLabel(item)),
+                      _pdfCell('Rs. ${_formatAmount(item['amount'])}'),
+                    ],
+                  ),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text('Payment mode: $paymentMode'),
+          pw.Text('Status: ${_pdfText(data['status'])}'),
+          pw.SizedBox(height: 6),
+          pw.Text(
+            'Amount paid: Rs. $amountPaid',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+    return document;
+  }
+
+  List<Map<String, dynamic>> _receiptItems(Object? value) {
+    if (value is! List) return [];
+    return value
+        .map(_receiptMap)
+        .whereType<Map<String, dynamic>>()
+        .where(
+          (item) =>
+              _pdfText(item['head_name'], fallback: '').isNotEmpty ||
+              _pdfText(item['period_name'], fallback: '').isNotEmpty ||
+              _formatAmount(item['amount']) != '0',
+        )
+        .toList();
+  }
+
+  String _receiptItemLabel(Map<String, dynamic> item) {
+    return [
+      _pdfText(item['head_name'], fallback: 'Fee'),
+      if (_pdfText(item['period_name'], fallback: '').isNotEmpty)
+        _pdfText(item['period_name'], fallback: ''),
+    ].join(' - ');
+  }
+
+  String _receiptPaymentMode(
+    Map<String, dynamic> data,
+    FeeReceiptModel receipt,
+  ) {
+    final rawPayments = data['payments'];
+    final payments = rawPayments is List
+        ? rawPayments.map(_receiptMap).whereType<Map<String, dynamic>>()
+        : <Map<String, dynamic>>[];
+    final modes = payments
+        .map((payment) => _pdfText(payment['mode'], fallback: ''))
+        .where((mode) => mode.isNotEmpty)
+        .toSet()
+        .join(' + ');
+    return _pdfText(
+      modes.isNotEmpty ? modes : data['payment_mode'],
+      fallback: _pdfText(receipt.paymentMode),
+    );
+  }
+
+  Map<String, dynamic>? _receiptMap(Object? value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is! Map) return null;
+
+    final result = <String, dynamic>{};
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key is! String) return null;
+      result[key] = entry.value;
+    }
+    return result;
+  }
+
+  String _pdfText(Object? value, {String fallback = '-'}) {
+    if (value == null) return fallback;
+    final text = value
+        .toString()
+        .replaceAll('₹', 'Rs. ')
+        .replaceAll(RegExp('[–—]'), '-')
+        .replaceAll(RegExp(r'[^\x20-\x7E\n]'), '')
+        .trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  pw.Widget _pdfCell(String value, {bool bold = false}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(6),
+      child: pw.Text(
+        value,
+        style: pw.TextStyle(
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  void _showReceiptError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _receiptRow(String label, String value) {
@@ -1145,18 +1488,16 @@ class _StudentFeesViewState extends State<StudentFeesView> {
     );
   }
 
-  String _formatAmount(dynamic amount) {
-    if (amount == null) return '0';
+  String _formatAmount(Object? amount) {
     if (amount is String) {
-      return amount;
+      final value = amount.trim();
+      final parsed = num.tryParse(value);
+      return value.isNotEmpty && parsed != null && parsed.isFinite ? value : '0';
     }
-    if (amount is int) {
-      return amount.toString();
-    }
-    if (amount is double) {
+    if (amount is num && amount.isFinite) {
       return amount.toStringAsFixed(0);
     }
-    return amount.toString();
+    return '0';
   }
 }
 

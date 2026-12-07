@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Topbar } from '@/components/Topbar';
 import { HeaderNav } from '@/components/HeaderNav';
-import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
+import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, normalizePathname, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
 import { canOpenPath, loadMenuAccess } from '@/lib/menuAccess';
 import { getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
@@ -18,7 +18,7 @@ import { TenantProvider } from '@/context/TenantContext';
  */
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname() ?? '/');
   const [authorized, setAuthorized] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   // Menu position can be switched at run time (header <-> sidebar) without a reload; the choice is remembered.
@@ -34,8 +34,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
     const user = getCurrentUser();
-
-    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
 
     if (!token || !user) {
       if (pathname.startsWith('/super-admin')) {
@@ -60,8 +58,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
     const isSuperAdmin = user.roles?.includes('SUPER_ADMIN');
 
-    // Super-Admin route lock: Super-Admin must stay within Platform HQ (/super-admin)
-    if (isSuperAdmin && pathname !== '/super-admin' && !pathname.startsWith('/super-admin/')) {
+    // Super-Admin may access Platform HQ routes and their own profile.
+    if (isSuperAdmin && pathname !== '/profile' && pathname !== '/super-admin' && !pathname.startsWith('/super-admin/')) {
       router.replace('/super-admin');
       return;
     }
@@ -72,9 +70,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Teachers on the web panel use only Marks Entry
+    // Teachers on the web panel use Marks Entry and their own profile.
     if (isTeacherOnly(user.roles)) {
-      if (pathname !== TEACHER_HOME) router.replace(TEACHER_HOME);
+      if (pathname !== TEACHER_HOME && pathname !== '/profile') router.replace(TEACHER_HOME);
       let live = true;
       Promise.resolve().then(() => { if (live) setAuthorized(true); });
       return () => { live = false; };
@@ -84,11 +82,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     let live = true;
     (isSuperAdmin ? Promise.resolve() : loadMenuAccess()).finally(() => { if (live) setAuthorized(true); });
     return () => { live = false; };
-  }, [router]);
+  }, [pathname, router]);
 
   // A page outside the user's menus shows a notice instead of the page (the server refuses its data too)
   const teacher = isTeacherOnly(getCurrentUser()?.roles);
-  const blocked = authorized && (teacher ? pathname !== TEACHER_HOME : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
+  const blocked = authorized && (teacher
+    ? pathname !== TEACHER_HOME && pathname !== '/profile'
+    : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
   // A teacher on another page is being sent to Marks Entry: show nothing meanwhile
   const page = blocked ? (teacher ? null : <NoAccess />) : children;
 

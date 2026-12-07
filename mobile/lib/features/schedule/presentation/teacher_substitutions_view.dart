@@ -20,6 +20,15 @@ class _TeacherSubstitutionsViewState extends State<TeacherSubstitutionsView> {
     context.read<ScheduleBloc>().add(const LoadTeacherSubstitutionsEvent());
   }
 
+  Future<void> _refreshSubstitutions() {
+    final bloc = context.read<ScheduleBloc>();
+    final refreshCompleted = bloc.stream.firstWhere(
+      (state) => state is ScheduleLoadedState || state is ScheduleErrorState,
+    );
+    bloc.add(const LoadTeacherSubstitutionsEvent());
+    return refreshCompleted.then((_) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -154,9 +163,7 @@ class _TeacherSubstitutionsViewState extends State<TeacherSubstitutionsView> {
 
                 if (activeList.isEmpty) {
                   return RefreshIndicator(
-                    onRefresh: () async {
-                      context.read<ScheduleBloc>().add(const LoadTeacherSubstitutionsEvent());
-                    },
+                    onRefresh: _refreshSubstitutions,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
@@ -194,9 +201,7 @@ class _TeacherSubstitutionsViewState extends State<TeacherSubstitutionsView> {
                 }
 
                 return RefreshIndicator(
-                  onRefresh: () async {
-                    context.read<ScheduleBloc>().add(const LoadTeacherSubstitutionsEvent());
-                  },
+                  onRefresh: _refreshSubstitutions,
                   child: ListView.builder(
                     padding: const EdgeInsets.all(16),
                     itemCount: activeList.length,

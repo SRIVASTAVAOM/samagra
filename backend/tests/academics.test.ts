@@ -150,7 +150,18 @@ describe('Academics Master & Rosters API Tests', () => {
         expect(typeof res.body.data.homeroom.student_count).toBe('number');
       }
       if (res.body.data.allocations.length > 0) {
-        expect(typeof res.body.data.allocations[0].student_count).toBe('number');
+        for (const allocation of res.body.data.allocations) {
+          expect(allocation).toEqual(expect.objectContaining({
+            class_id: expect.any(String),
+            class_name: expect.any(String),
+            section_id: expect.any(String),
+            section_name: expect.any(String),
+            subject_id: expect.any(String),
+            subject_name: expect.any(String),
+            is_class_teacher: expect.any(Boolean),
+            student_count: expect.any(Number),
+          }));
+        }
       }
     });
 

@@ -473,7 +473,7 @@ export class NoticeService {
         WHERE staff_id = $1 AND class_id = $2
        UNION
        SELECT 1 FROM timetable_slots
-        WHERE staff_id = $1 AND class_id = $2 AND school_id = $3
+        WHERE teacher_id = $1 AND class_id = $2 AND school_id = $3
        LIMIT 1;`,
       [user.profileId, data.target_class_id, user.schoolId]
     );

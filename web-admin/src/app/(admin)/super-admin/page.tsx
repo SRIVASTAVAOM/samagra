@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import {
   Building2,
   Users,
@@ -25,6 +25,108 @@ import {
 } from 'lucide-react';
 import { api, getCurrentUser } from '@/lib/api';
 import { SuperAdminMetrics, SchoolRecord, OnboardSchoolPayload } from '@/lib/types';
+import { compressSchoolImage, type SchoolImageKind } from '@/lib/imageUpload';
+
+type OnboardSchoolFormData = OnboardSchoolPayload & { campusImageUrl: string };
+
+function BrandingImageField({
+  label,
+  kind,
+  value,
+  onChange,
+}: {
+  label: string;
+  kind: SchoolImageKind;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const fileInputId = useId();
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [failedPreviewUrl, setFailedPreviewUrl] = useState('');
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+
+    setError(null);
+    setUploading(true);
+    try {
+      const dataUrl = await compressSchoolImage(file, kind);
+      setFailedPreviewUrl('');
+      onChange(dataUrl);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : 'Image upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <label className="text-xs font-semibold text-slate-700" htmlFor={`${fileInputId}-url`}>
+        {label} URL
+      </label>
+      <input
+        id={`${fileInputId}-url`}
+        type="text"
+        inputMode="url"
+        value={value}
+        onChange={(event) => {
+          setError(null);
+          onChange(event.target.value);
+        }}
+        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 outline-none focus:border-teal-500"
+        placeholder="https://example.com/image.jpg or upload a file"
+      />
+      <div className="flex items-center gap-3">
+        <label
+          htmlFor={fileInputId}
+          className={`inline-flex cursor-pointer items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ${uploading ? 'pointer-events-none opacity-60' : ''}`}
+        >
+          {uploading ? 'Preparing image…' : kind === 'logo' ? 'Upload Logo' : 'Upload Campus Photo'}
+        </label>
+        <input
+          id={fileInputId}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={handleFileChange}
+          disabled={uploading}
+          className="sr-only"
+        />
+        <span className="text-[11px] text-slate-400">PNG, JPEG or WebP · max 5 MB</span>
+      </div>
+      {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+      <div className="flex items-center gap-3">
+        <div className="flex h-16 w-20 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+          {value && failedPreviewUrl !== value
+            ? <img
+              src={value}
+              alt={`${label} preview`}
+              onError={() => setFailedPreviewUrl(value)}
+              className="h-full w-full object-contain"
+            />
+            : <span className="px-2 text-center text-[10px] text-slate-400">
+              {value ? 'Preview unavailable' : 'No image selected'}
+            </span>}
+        </div>
+        {value && (
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              onChange('');
+            }}
+            className="text-xs font-semibold text-rose-600 hover:text-rose-700"
+          >
+            Remove
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function SuperAdminPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -67,6 +169,8 @@ export default function SuperAdminPage() {
   const [configBranding, setConfigBranding] = useState({
     name: '',
     affiliation: 'Affiliated to CBSE, New Delhi',
+    logoUrl: '',
+    campusImageUrl: '',
     address: '',
     phone: '',
     email: '',
@@ -88,6 +192,10 @@ export default function SuperAdminPage() {
     setConfigBranding({
       name: school.name || '',
       affiliation: existingBranding.affiliation || 'Affiliated to CBSE, New Delhi',
+      logoUrl: typeof existingBranding.logoUrl === 'string' ? existingBranding.logoUrl : '',
+      campusImageUrl: typeof existingBranding.campusImageUrl === 'string' && existingBranding.campusImageUrl
+        ? existingBranding.campusImageUrl
+        : typeof existingBranding.heroImageUrl === 'string' ? existingBranding.heroImageUrl : '',
       address: school.address || existingBranding.address || '',
       phone: school.contact_phone || existingBranding.phone || school.admin_phone || '',
       email: school.contact_email || existingBranding.email || school.admin_email || '',
@@ -99,12 +207,17 @@ export default function SuperAdminPage() {
     if (!configModalSchool) return;
     setSavingConfig(true);
     try {
+      const campusImageUrl = configBranding.campusImageUrl.trim();
       await api.superAdmin.updateSchoolConfig(configModalSchool.id, {
         name: configBranding.name,
         contactEmail: configBranding.email,
         contactPhone: configBranding.phone,
         address: configBranding.address,
-        branding: configBranding,
+        branding: {
+          ...configBranding,
+          logoUrl: configBranding.logoUrl.trim(),
+          campusImageUrl,
+        },
         features: configFeatures,
       });
       alert(`Configuration updated for "${configBranding.name}"!`);
@@ -136,7 +249,7 @@ export default function SuperAdminPage() {
   // Onboard Form State
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formData, setFormData] = useState<OnboardSchoolPayload>({
+  const [formData, setFormData] = useState<OnboardSchoolFormData>({
     name: '',
     code: '',
     plan: 'PRO',
@@ -146,6 +259,8 @@ export default function SuperAdminPage() {
     adminPhone: '',
     adminPassword: 'Password@123',
     address: '',
+    logoUrl: '',
+    campusImageUrl: '',
   });
 
   // Copy helper
@@ -203,10 +318,32 @@ export default function SuperAdminPage() {
     setSubmitting(true);
 
     try {
+      const schoolCode = formData.code.trim().toUpperCase();
+      const logoUrl = formData.logoUrl?.trim() || '';
+      const campusImageUrl = formData.campusImageUrl?.trim() || '';
       const res = await api.superAdmin.onboardSchool({
-        ...formData,
-        code: formData.code.trim().toUpperCase(),
+        name: formData.name,
+        code: schoolCode,
+        plan: formData.plan,
         maxStudents: Number(formData.maxStudents) || 1000,
+        adminName: formData.adminName,
+        adminEmail: formData.adminEmail,
+        adminPhone: formData.adminPhone,
+        adminPassword: formData.adminPassword,
+        address: formData.address,
+        logoUrl,
+        branding_config: {
+          name: formData.name.trim(),
+          code: schoolCode,
+          platformBrand: 'SAMAGRA',
+          affiliation: 'Affiliated to CBSE, New Delhi',
+          campusImageUrl,
+          tagline: 'The Complete School Platform',
+          address: formData.address?.trim() || '',
+          phone: formData.adminPhone?.trim() || '',
+          email: formData.adminEmail.trim(),
+          officeHours: '',
+        },
       });
 
       setOnboardModalOpen(false);
@@ -228,6 +365,8 @@ export default function SuperAdminPage() {
         adminPhone: '',
         adminPassword: 'Password@123',
         address: '',
+        logoUrl: '',
+        campusImageUrl: '',
       });
 
       await loadData();
@@ -808,6 +947,21 @@ export default function SuperAdminPage() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <BrandingImageField
+                  label="School Logo"
+                  kind="logo"
+                  value={formData.logoUrl || ''}
+                  onChange={(logoUrl) => setFormData((current) => ({ ...current, logoUrl }))}
+                />
+                <BrandingImageField
+                  label="Campus / Hero Image"
+                  kind="campus"
+                  value={formData.campusImageUrl}
+                  onChange={(campusImageUrl) => setFormData((current) => ({ ...current, campusImageUrl }))}
+                />
+              </div>
+
               <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
                   type="button"
@@ -1114,6 +1268,18 @@ export default function SuperAdminPage() {
                     placeholder="e.g. Affiliated to CBSE, New Delhi | Affiliation No. 213000"
                   />
                 </div>
+                <BrandingImageField
+                  label="School Logo"
+                  kind="logo"
+                  value={configBranding.logoUrl}
+                  onChange={(logoUrl) => setConfigBranding((current) => ({ ...current, logoUrl }))}
+                />
+                <BrandingImageField
+                  label="Campus / Hero Image"
+                  kind="campus"
+                  value={configBranding.campusImageUrl}
+                  onChange={(campusImageUrl) => setConfigBranding((current) => ({ ...current, campusImageUrl }))}
+                />
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-700">Address / City</label>
                   <input

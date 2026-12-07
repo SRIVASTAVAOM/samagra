@@ -16,9 +16,6 @@ import '../../attendance/repository/attendance_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/models/user_model.dart';
-import '../../curriculum/bloc/curriculum_bloc.dart';
-import '../../curriculum/presentation/curriculum_view.dart';
-import '../../curriculum/repository/curriculum_repository.dart';
 import '../../homework/bloc/homework_bloc.dart';
 import '../../homework/presentation/teacher_homework_manage_view.dart';
 import '../../homework/repository/homework_repository.dart';
@@ -79,7 +76,7 @@ class _TeacherShellState extends State<TeacherShell> {
   int _selectedIndex = 0;
   int _attendanceSubTab = 0; // 0: Mark Class, 1: My Own Attendance
   int _classesSubTab =
-      0; // 0: Roster, 1: Homework, 2: Materials, 3: Syllabus, 4: Exams, 5: Update Student Details
+      0; // 0: Roster, 1: Homework, 2: Materials, 3: Exams, 4: Update Student Details
   int _leavesInitialTab = 0; // 0: My Leaves, 1: Student Leave Requests
   int _rosterSegment =
       0; // 0: Homeroom, 1: All Taught Students, 2: Classes & Sections
@@ -176,10 +173,19 @@ class _TeacherShellState extends State<TeacherShell> {
       final res = await repo.getTeacherAllocations();
       if (mounted) {
         setState(() {
-          _allocations = res;
-          if (res.allocations.isNotEmpty) {
-            _selectedAllocation ??= res.allocations.first;
+          final selectedKey = _selectedAllocation?.compositeKey;
+          TeacherAllocationItem? nextSelection;
+          for (final allocation in res.allocations) {
+            if (allocation.compositeKey == selectedKey) {
+              nextSelection = allocation;
+              break;
+            }
           }
+          if (selectedKey == null && res.allocations.isNotEmpty) {
+            nextSelection = res.allocations.first;
+          }
+          _allocations = res;
+          _selectedAllocation = nextSelection;
           if (_rosterSegment == 0 &&
               (res.homeroom == null || res.homeroom!.classId.isEmpty)) {
             _rosterSegment = 1;
@@ -369,60 +375,46 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   String? get _attendanceClassId {
+    if (_selectedAllocation != null) return _selectedAllocation!.classId;
+    if (_allocations?.allocations.isNotEmpty == true) return null;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.classId.isNotEmpty) {
       return _allocations!.homeroom!.classId;
-    }
-    if (widget.user.classId != null && widget.user.classId!.isNotEmpty) {
-      return widget.user.classId;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.classId;
     }
     return null;
   }
 
   String? get _attendanceSectionId {
+    if (_selectedAllocation != null) return _selectedAllocation!.sectionId;
+    if (_allocations?.allocations.isNotEmpty == true) return null;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.sectionId.isNotEmpty) {
       return _allocations!.homeroom!.sectionId;
-    }
-    if (widget.user.sectionId != null && widget.user.sectionId!.isNotEmpty) {
-      return widget.user.sectionId;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.sectionId;
     }
     return null;
   }
 
   String get _attendanceClassName {
+    if (_selectedAllocation != null) return _selectedAllocation!.className;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.className.isNotEmpty) {
       return _allocations!.homeroom!.className;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.className;
     }
     return 'Assigned Class';
   }
 
   String get _attendanceSectionName {
+    if (_selectedAllocation != null) return _selectedAllocation!.sectionName;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.sectionName.isNotEmpty) {
       return _allocations!.homeroom!.sectionName;
     }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.sectionName;
-    }
     return 'Section';
   }
 
-  String? get _activeClassId =>
-      _selectedAllocation?.classId ?? widget.user.classId;
+  String? get _activeClassId => _selectedAllocation?.classId;
 
-  String? get _activeSectionId =>
-      _selectedAllocation?.sectionId ?? widget.user.sectionId;
+  String? get _activeSectionId => _selectedAllocation?.sectionId;
 
   String? get _activeSubjectId => _selectedAllocation?.subjectId;
 
@@ -450,9 +442,6 @@ class _TeacherShellState extends State<TeacherShell> {
           create: (ctx) =>
               HomeworkBloc(ctx.read<HomeworkRepository>())
                 ..add(const LoadTeacherHomeworkEvent()),
-        ),
-        BlocProvider(
-          create: (ctx) => CurriculumBloc(ctx.read<CurriculumRepository>()),
         ),
         BlocProvider(
           create: (ctx) => MaterialsBloc(ctx.read<MaterialsRepository>()),
@@ -773,8 +762,10 @@ class _TeacherShellState extends State<TeacherShell> {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: list.map((item) {
-            final isSelected = _selectedAllocation?.id == item.id;
+            final isSelected =
+                _selectedAllocation?.compositeKey == item.compositeKey;
             return Padding(
+              key: ValueKey(item.compositeKey),
               padding: const EdgeInsets.only(right: 8),
               child: _buildClassesFilterChip(
                 title:
@@ -787,10 +778,6 @@ class _TeacherShellState extends State<TeacherShell> {
                     if (_classesSubTab == 2) {
                       context.read<MaterialsBloc>().add(
                         LoadClassMaterialsEvent(item.classId, item.subjectId),
-                      );
-                    } else if (_classesSubTab == 3) {
-                      context.read<CurriculumBloc>().add(
-                        LoadCurriculumUnitsEvent(item.classId, item.subjectId),
                       );
                     }
                   }
@@ -922,8 +909,8 @@ class _TeacherShellState extends State<TeacherShell> {
                 flex: 4,
                 child: _buildClassesPrimaryButton(
                   title: 'Update Student Details',
-                  isSelected: _classesSubTab == 5,
-                  onTap: () => _selectClassesSubTab(context, 5),
+                  isSelected: _classesSubTab == 4,
+                  onTap: () => _selectClassesSubTab(context, 4),
                 ),
               ),
               const SizedBox(width: 6),
@@ -954,12 +941,12 @@ class _TeacherShellState extends State<TeacherShell> {
                     icon: Icons.menu_book_outlined,
                   ),
                   _buildClassesMenuItem(
-                    tab: 3,
+                    tab: 5,
                     title: 'Syllabus & Topics',
-                    icon: Icons.schema_outlined,
+                    icon: Icons.topic_outlined,
                   ),
                   _buildClassesMenuItem(
-                    tab: 4,
+                    tab: 3,
                     title: 'Examinations',
                     icon: Icons.assignment_outlined,
                   ),
@@ -1068,7 +1055,7 @@ class _TeacherShellState extends State<TeacherShell> {
                         ],
                       );
                     }
-                    if (_classesSubTab == 3) {
+                    if (_classesSubTab == 5) {
                       if (_activeClassId == null || _activeSubjectId == null) {
                         return _buildNoAssignmentCard(
                           'No subject allocated to load syllabus & topics.',
@@ -1089,25 +1076,32 @@ class _TeacherShellState extends State<TeacherShell> {
                         ],
                       );
                     }
-                    if (_classesSubTab == 4) {
+                    if (_classesSubTab == 3) {
                       return Column(
                         children: [
                           _buildAllocationSelectorChips(context),
                           Expanded(
-                            child: ExamsListView(
-                              key: ValueKey(
-                                'exam-$_activeClassId-$_activeSectionId',
-                              ),
-                              userRole: 'TEACHER',
-                              classId: _activeClassId,
-                              sectionId: _activeSectionId,
-                            ),
+                            child:
+                                _selectedAllocation == null &&
+                                    _allocations?.allocations.isNotEmpty == true
+                                ? _buildNoAssignmentCard(
+                                    'Select an available teacher allocation to view its exams and enter marks.',
+                                  )
+                                : ExamsListView(
+                                    key: ValueKey(
+                                      'exam-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                                    ),
+                                    userRole: 'TEACHER',
+                                    classId: _activeClassId,
+                                    sectionId: _activeSectionId,
+                                    subjectId: _activeSubjectId,
+                                  ),
                           ),
                         ],
                       );
                     }
 
-                    // ClassesSubTab 0 (Student Roster) and 5 (Update Student Details)
+                    // ClassesSubTab 0 (Student Roster) and 4 (Update Student Details)
                     return _buildRosterSection(context);
                   },
                 ),
@@ -1122,8 +1116,8 @@ class _TeacherShellState extends State<TeacherShell> {
   String? get _classesModuleHeading {
     return switch (_classesSubTab) {
       2 => 'Study Materials',
-      3 => 'Syllabus & Topics',
-      4 => 'Examinations',
+      3 => 'Examinations',
+      5 => 'Syllabus & Topics',
       6 => 'My Timetable',
       7 => 'Substitutions',
       8 => 'Online Classes',
@@ -1134,8 +1128,8 @@ class _TeacherShellState extends State<TeacherShell> {
 
   bool get _shouldShowClassesModuleHeading {
     return switch (_classesSubTab) {
-      2 || 3 => _activeClassId == null || _activeSubjectId == null,
-      4 || 6 || 7 || 8 => true,
+      2 || 5 => _activeClassId == null || _activeSubjectId == null,
+      3 || 6 || 7 || 8 => true,
       9 => _allocations?.homeroom == null,
       _ => false,
     };
@@ -1205,7 +1199,7 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   Widget _buildClassesMenuButton() {
-    final isSelected = !const {0, 1, 5}.contains(_classesSubTab);
+    final isSelected = !const {0, 1, 4}.contains(_classesSubTab);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       width: 42,
@@ -1304,18 +1298,9 @@ class _TeacherShellState extends State<TeacherShell> {
         }
         break;
       case 3:
-        final classId = _activeClassId ?? '';
-        final subjectId = _activeSubjectId ?? '';
-        if (classId.isNotEmpty && subjectId.isNotEmpty) {
-          context.read<CurriculumBloc>().add(
-            LoadCurriculumUnitsEvent(classId, subjectId),
-          );
-        }
-        break;
-      case 4:
         context.read<ExamsBloc>().add(const LoadExamsEvent());
         break;
-      case 5:
+      case 4:
         _loadHomeroomRoster();
         break;
       case 6:
@@ -1331,7 +1316,7 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   Widget _buildRosterSection(BuildContext context) {
-    final isDetailsTab = _classesSubTab == 5;
+    final isDetailsTab = _classesSubTab == 4;
     final effectiveSegment = isDetailsTab ? 0 : _rosterSegment;
 
     return Column(

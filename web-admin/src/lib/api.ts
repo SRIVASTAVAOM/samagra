@@ -10,6 +10,8 @@ import {
   SuperAdminMetrics,
   SchoolRecord,
   OnboardSchoolPayload,
+  PublicSchoolBranding,
+  CurrentUserProfile,
 } from './types';
 
 export const API_BASE_URL =
@@ -102,12 +104,32 @@ async function request<T>(
 export const api = {
   // Auth
   auth: {
+    me: async (): Promise<CurrentUserProfile> => {
+      return request<CurrentUserProfile>('/auth/me');
+    },
+
+    getSchoolBranding: async (code: string): Promise<PublicSchoolBranding | null> => {
+      return request<PublicSchoolBranding | null>(
+        `/auth/school-branding?code=${encodeURIComponent(code)}`
+      );
+    },
+
     login: async (identifier: string, password: string): Promise<LoginResponse['data']> => {
       const res = await request<LoginResponse['data']>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier, password }),
       });
       return res;
+    },
+
+    changePassword: async (
+      currentPassword: string,
+      newPassword: string
+    ): Promise<{ success: boolean; message: string }> => {
+      return request<{ success: boolean; message: string }>('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
     },
 
     getForgotRequirements: async (

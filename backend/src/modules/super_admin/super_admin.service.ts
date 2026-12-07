@@ -201,12 +201,21 @@ export class SuperAdminService {
       const cleanEmail = data.adminEmail.trim();
       const cleanPhone = data.adminPhone ? data.adminPhone.trim() : null;
       const cleanAddress = data.address ? data.address.trim() : null;
-      const cleanLogoUrl = (data.logoUrl || data.branding_config?.logoUrl || '').toString().trim() || null;
+      const brandingConfig = data.branding_config || {};
+      const cleanLogoUrl = data.logoUrl?.trim() || String(brandingConfig.logoUrl || '').trim();
       const initialBranding = {
-        ...(cleanAddress ? { address: cleanAddress } : {}),
-        ...(cleanPhone ? { phone: cleanPhone } : {}),
-        ...(cleanEmail ? { email: cleanEmail } : {}),
-        ...(cleanLogoUrl ? { logoUrl: cleanLogoUrl } : {}),
+        ...brandingConfig,
+        name: data.name.trim(),
+        code: cleanCode,
+        platformBrand: String(brandingConfig.platformBrand || 'SAMAGRA').trim(),
+        affiliation: String(brandingConfig.affiliation || 'Affiliated to CBSE, New Delhi').trim(),
+        logoUrl: cleanLogoUrl,
+        campusImageUrl: String(brandingConfig.campusImageUrl || '').trim(),
+        tagline: String(brandingConfig.tagline || 'The Complete School Platform').trim(),
+        address: cleanAddress || String(brandingConfig.address || '').trim(),
+        phone: cleanPhone || String(brandingConfig.phone || '').trim(),
+        email: cleanEmail || String(brandingConfig.email || '').trim(),
+        officeHours: String(brandingConfig.officeHours || '').trim(),
       };
 
       const schoolRes = await client.query(`
@@ -402,6 +411,18 @@ export class SuperAdminService {
     const existing = current.rows[0];
     const currentBranding = existing.branding_config || {};
     const currentMenu = existing.menu_config || {};
+    const brandingUpdates = { ...(data.branding || {}) };
+    for (const key of ['logoUrl', 'campusImageUrl', 'heroImageUrl']) {
+      const value = brandingUpdates[key];
+      if (typeof value === 'string') {
+        brandingUpdates[key] = value.trim();
+      } else {
+        delete brandingUpdates[key];
+      }
+    }
+    if (typeof brandingUpdates.campusImageUrl === 'string' && typeof brandingUpdates.heroImageUrl !== 'string') {
+      brandingUpdates.heroImageUrl = brandingUpdates.campusImageUrl;
+    }
 
     const resolvedName = nextName ?? existing.name;
     const resolvedEmail = nextEmail ?? existing.contact_email;
@@ -410,7 +431,7 @@ export class SuperAdminService {
 
     const mergedBranding = {
       ...currentBranding,
-      ...(data.branding || {}),
+      ...brandingUpdates,
       ...(resolvedName ? { name: resolvedName } : {}),
       ...(resolvedAddress ? { address: resolvedAddress } : {}),
       ...(resolvedPhone ? { phone: resolvedPhone } : {}),
@@ -472,7 +493,7 @@ export class SuperAdminService {
   }
 
   /**
-   * Restores and guarantees default demo login accounts (admin, management1, teacher1, student1, superadmin)
+   * Restores demo school accounts without changing platform Super Admin accounts.
    */
   static async restoreDefaultCredentials() {
     const rawPassword = 'Password@123';
@@ -482,15 +503,32 @@ export class SuperAdminService {
     try {
       await client.query('BEGIN');
 
-      // 1. Reactivate all users and profiles
-      await client.query('UPDATE users SET is_active = TRUE;');
+      // 1. Reactivate demo school users only; preserve intentional Super Admin deactivations.
+      await client.query(
+        `UPDATE users u SET is_active = TRUE
+         WHERE LOWER(u.identifier) <> 'superadmin'
+           AND NOT EXISTS (
+             SELECT 1
+             FROM user_roles ur
+             JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = u.id AND r.name = 'SUPER_ADMIN'
+           );`
+      );
       await client.query('UPDATE staff_profiles SET is_active = TRUE;');
       await client.query('UPDATE student_profiles SET is_active = TRUE;');
+      await client.query(
+        `UPDATE users SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+         WHERE LOWER(identifier) = 'superadmin';`
+      );
+      await client.query(
+        `DELETE FROM user_roles
+         WHERE user_id IN (SELECT id FROM users WHERE LOWER(identifier) = 'superadmin');`
+      );
 
       // 2. Reset password hashes for default users
       await client.query(
         `UPDATE users SET password_hash = $1, is_active = TRUE
-         WHERE identifier IN ('admin', 'management1', 'teacher1', 'student1', 'student2', 'superadmin');`,
+         WHERE identifier IN ('admin', 'management1', 'teacher1', 'student1', 'student2');`,
         [passwordHash]
       );
 
@@ -622,9 +660,8 @@ export class SuperAdminService {
 
       return {
         success: true,
-        message: 'All default accounts successfully restored and reactivated.',
+        message: 'Default demo accounts restored. Platform Super Admin accounts were not modified.',
         accounts: [
-          { role: 'SUPER_ADMIN', identifier: 'superadmin', password: 'Password@123', email: 'superadmin@saas.com' },
           { role: 'ADMIN', identifier: 'admin', password: 'Password@123', email: 'admin@apex.edu' },
           { role: 'ADMIN', identifier: 'management1', password: 'Password@123', email: 'management1@apex.edu' },
           { role: 'TEACHER', identifier: 'teacher1', password: 'Password@123', email: 'teacher1@apex.edu' },

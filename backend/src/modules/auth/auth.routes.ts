@@ -4,6 +4,7 @@ import { authenticateToken } from '../../middlewares/auth.middleware';
 
 const router = Router();
 
+router.get('/school-branding', AuthController.schoolBranding);
 router.post('/login', AuthController.login);
 router.get('/me', authenticateToken, AuthController.me);
 

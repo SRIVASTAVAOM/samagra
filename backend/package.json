@@ -11,6 +11,8 @@
     "migrate:prod": "node dist/src/db/migrate.js",
     "seed": "ts-node src/db/seed.ts",
     "seed:prod": "node dist/src/db/seed.js",
+    "db:setup-super-admins": "ts-node src/db/setup-super-admins.ts",
+    "db:setup-super-admins:prod": "node dist/src/db/setup-super-admins.js",
     "test": "jest --runInBand --detectOpenHandles"
   },
   "dependencies": {
