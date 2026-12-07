@@ -1043,8 +1043,11 @@ class _TeacherShellState extends State<TeacherShell> {
                     _buildAllocationSelectorChips(context),
                     Expanded(
                       child: AcademicMaterialsView(
-                        key: ValueKey('mat-$_activeClassId-$_activeSubjectId'),
+                        key: ValueKey(
+                          'mat-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                        ),
                         classId: _activeClassId!,
+                        sectionId: _activeSectionId,
                         subjectId: _activeSubjectId!,
                       ),
                     ),

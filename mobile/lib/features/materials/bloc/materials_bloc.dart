@@ -67,12 +67,7 @@ class MaterialsLoaded extends MaterialsState {
   final String? classId;
   final String? subjectId;
   final String? sectionId;
-  const MaterialsLoaded(
-    this.materials, {
-    this.classId,
-    this.subjectId,
-    this.sectionId,
-  });
+  const MaterialsLoaded(this.materials, {this.classId, this.subjectId, this.sectionId});
 }
 
 class MaterialOperationSuccess extends MaterialsState {
@@ -86,7 +81,8 @@ class MaterialsError extends MaterialsState {
   final String message;
   final String? classId;
   final String? subjectId;
-  const MaterialsError(this.message, {this.classId, this.subjectId});
+  final String? sectionId;
+  const MaterialsError(this.message, {this.classId, this.subjectId, this.sectionId});
 }
 
 // --- BLoC ---
@@ -94,8 +90,7 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
   final MaterialsRepository _repository;
   List<AcademicMaterialModel> _cachedMaterials = [];
 
-  List<AcademicMaterialModel> get cachedMaterials =>
-      List.unmodifiable(_cachedMaterials);
+  List<AcademicMaterialModel> get cachedMaterials => List.unmodifiable(_cachedMaterials);
 
   MaterialsBloc(this._repository) : super(const MaterialsInitial()) {
     on<LoadClassMaterialsEvent>(_onLoadMaterials);
@@ -103,28 +98,25 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
     on<DownloadMaterialEvent>(_onDownloadMaterial);
   }
 
-  Future<void> _onLoadMaterials(
-    LoadClassMaterialsEvent event,
-    Emitter<MaterialsState> emit,
-  ) async {
+  Future<void> _onLoadMaterials(LoadClassMaterialsEvent event, Emitter<MaterialsState> emit) async {
     emit(const MaterialsLoading());
     try {
-      final list = await _repository.getClassMaterials(
-        event.classId,
-        event.subjectId,
-        sectionId: event.sectionId,
-      );
+      final list = await _repository.getClassMaterials(event.classId, event.subjectId, sectionId: event.sectionId);
       _cachedMaterials = list;
-      emit(MaterialsLoaded(list));
+      emit(MaterialsLoaded(list, classId: event.classId, subjectId: event.subjectId, sectionId: event.sectionId));
     } catch (e) {
-      emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
+      emit(
+        MaterialsError(
+          e.toString().replaceAll('Exception: ', ''),
+          classId: event.classId,
+          subjectId: event.subjectId,
+          sectionId: event.sectionId,
+        ),
+      );
     }
   }
 
-  Future<void> _onUploadMaterial(
-    UploadMaterialEvent event,
-    Emitter<MaterialsState> emit,
-  ) async {
+  Future<void> _onUploadMaterial(UploadMaterialEvent event, Emitter<MaterialsState> emit) async {
     emit(const MaterialUploading(0.1, 'Requesting upload URL...'));
     try {
       // Step 1: Request pre-signed upload URL
@@ -142,11 +134,7 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
 
       // Step 2: Direct upload to S3 / Mock S3
       emit(const MaterialUploading(0.5, 'Uploading document directly...'));
-      await _repository.uploadFileDirectlyToS3(
-        presigned.uploadUrl,
-        event.fileBytes,
-        event.contentType,
-      );
+      await _repository.uploadFileDirectlyToS3(presigned.uploadUrl, event.fileBytes, event.contentType);
 
       // Step 3: Verify upload with backend
       emit(const MaterialUploading(0.9, 'Verifying file metadata...'));
@@ -155,29 +143,27 @@ class MaterialsBloc extends Bloc<MaterialsEvent, MaterialsState> {
       emit(const MaterialOperationSuccess('Material uploaded and verified successfully!'));
 
       // Reload materials list
-      final list = await _repository.getClassMaterials(
-        event.classId,
-        event.subjectId,
-        sectionId: event.sectionId,
-      );
+      final list = await _repository.getClassMaterials(event.classId, event.subjectId, sectionId: event.sectionId);
       _cachedMaterials = list;
-      emit(MaterialsLoaded(list));
+      emit(MaterialsLoaded(list, classId: event.classId, subjectId: event.subjectId, sectionId: event.sectionId));
     } catch (e) {
-      emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
+      emit(
+        MaterialsError(
+          e.toString().replaceAll('Exception: ', ''),
+          classId: event.classId,
+          subjectId: event.subjectId,
+          sectionId: event.sectionId,
+        ),
+      );
     }
   }
 
-  Future<void> _onDownloadMaterial(
-    DownloadMaterialEvent event,
-    Emitter<MaterialsState> emit,
-  ) async {
+  Future<void> _onDownloadMaterial(DownloadMaterialEvent event, Emitter<MaterialsState> emit) async {
     try {
       final res = await _repository.getDownloadUrl(event.materialId);
-      emit(MaterialOperationSuccess(
-        'Document ready for download',
-        downloadUrl: res.downloadUrl,
-        fileName: res.fileName,
-      ));
+      emit(
+        MaterialOperationSuccess('Document ready for download', downloadUrl: res.downloadUrl, fileName: res.fileName),
+      );
     } catch (e) {
       emit(MaterialsError(e.toString().replaceAll('Exception: ', '')));
     }

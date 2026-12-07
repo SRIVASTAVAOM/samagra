@@ -28,11 +28,7 @@ class MockMaterialsRepository implements MaterialsRepository {
   );
 
   @override
-  Future<List<AcademicMaterialModel>> getClassMaterials(
-    String classId,
-    String subjectId, {
-    String? sectionId,
-  }) async {
+  Future<List<AcademicMaterialModel>> getClassMaterials(String classId, String subjectId, {String? sectionId}) async {
     if (shouldThrow) throw Exception('Materials fetch error');
     return [sampleMaterial];
   }
@@ -119,11 +115,7 @@ void main() {
     test('emits [MaterialsLoading, MaterialsLoaded] on LoadClassMaterialsEvent', () async {
       final expected = [
         isA<MaterialsLoading>(),
-        isA<MaterialsLoaded>().having(
-          (s) => s.materials.first.title,
-          'title',
-          'Formula Sheet - Trigonometry',
-        ),
+        isA<MaterialsLoaded>().having((s) => s.materials.first.title, 'title', 'Formula Sheet - Trigonometry'),
       ];
 
       expectLater(bloc.stream, emitsInOrder(expected));
@@ -135,11 +127,7 @@ void main() {
         isA<MaterialUploading>(),
         isA<MaterialUploading>(),
         isA<MaterialUploading>(),
-        isA<MaterialOperationSuccess>().having(
-          (s) => s.message,
-          'message',
-          contains('uploaded and verified'),
-        ),
+        isA<MaterialOperationSuccess>().having((s) => s.message, 'message', contains('uploaded and verified')),
         isA<MaterialsLoaded>(),
       ];
 
@@ -175,13 +163,31 @@ void main() {
       expect(model.formattedSize, '2.3 MB');
     });
 
+    test('presigned expiry fields parse string and numeric values', () {
+      final upload = PresignedUploadResponse.fromJson({
+        'uploadUrl': 'https://storage.example/upload',
+        'fileKey': 'materials/file.pdf',
+        'materialId': 'mat-1',
+        'expiresInSeconds': '45',
+      });
+      final download = PresignedDownloadResponse.fromJson({
+        'downloadUrl': 'https://storage.example/download',
+        'fileName': 'file.pdf',
+        'contentType': 'application/pdf',
+        'expiresInSeconds': 12.8,
+      });
+
+      expect(upload.expiresInSeconds, 45);
+      expect(download.expiresInSeconds, 12);
+      expect(
+        PresignedDownloadResponse.fromJson({'downloadUrl': 'https://storage.example/download'}).expiresInSeconds,
+        900,
+      );
+    });
+
     test('emits MaterialOperationSuccess on DownloadMaterialEvent', () async {
       final expected = [
-        isA<MaterialOperationSuccess>().having(
-          (s) => s.downloadUrl,
-          'downloadUrl',
-          contains('s3.amazonaws.com'),
-        ),
+        isA<MaterialOperationSuccess>().having((s) => s.downloadUrl, 'downloadUrl', contains('s3.amazonaws.com')),
       ];
 
       expectLater(bloc.stream, emitsInOrder(expected));
@@ -192,11 +198,7 @@ void main() {
       mockRepository.shouldThrow = true;
       final expected = [
         isA<MaterialsLoading>(),
-        isA<MaterialsError>().having(
-          (s) => s.message,
-          'error message',
-          contains('Materials fetch error'),
-        ),
+        isA<MaterialsError>().having((s) => s.message, 'error message', contains('Materials fetch error')),
       ];
 
       expectLater(bloc.stream, emitsInOrder(expected));

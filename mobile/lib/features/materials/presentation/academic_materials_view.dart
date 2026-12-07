@@ -5,14 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
-import '../../profiles/bloc/profile_bloc.dart';
-import '../../profiles/bloc/profile_state.dart';
 import '../bloc/materials_bloc.dart';
 import '../models/academic_material_model.dart';
 import '../../../core/widgets/document_picker_bottom_sheet.dart';
 
 class AcademicMaterialsView extends StatefulWidget {
   final String classId;
+  final String? sectionId;
   final String subjectId;
   final String? className;
   final String? subjectName;
@@ -23,6 +22,7 @@ class AcademicMaterialsView extends StatefulWidget {
   const AcademicMaterialsView({
     super.key,
     required this.classId,
+    this.sectionId,
     required this.subjectId,
     this.className,
     this.subjectName,
@@ -37,9 +37,7 @@ class AcademicMaterialsView extends StatefulWidget {
       builder: (ctx) => AlertDialog(
         title: Text(name ?? 'Study Material'),
         content: SelectableText(url),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-        ],
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close'))],
       ),
     );
   }
@@ -51,21 +49,20 @@ class AcademicMaterialsView extends StatefulWidget {
 class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
   List<AcademicMaterialModel> _cachedMaterials = [];
 
-  String _getEffectiveClassId(BuildContext context) {
-    try {
-      final profileState = context.read<ProfileBloc>().state;
-      if (profileState is StudentProfileLoaded &&
-          profileState.profile.currentClassId != null &&
-          profileState.profile.currentClassId!.isNotEmpty) {
-        return profileState.profile.currentClassId!;
-      }
-    } catch (_) {}
-    if (widget.classId.isNotEmpty) return widget.classId;
-    final authState = context.read<AuthBloc>().state;
-    if (authState is Authenticated) {
-      return authState.user.classId ?? '';
-    }
-    return '';
+  String get _effectiveClassId => widget.classId;
+
+  bool _matchesScope({required String? classId, required String? sectionId, required String? subjectId}) =>
+      classId == widget.classId && sectionId == widget.sectionId && subjectId == widget.subjectId;
+
+  bool _matchesErrorScope(MaterialsError state) =>
+      (state.classId == null && state.sectionId == null && state.subjectId == null) ||
+      _matchesScope(classId: state.classId, sectionId: state.sectionId, subjectId: state.subjectId);
+
+  void _loadClassMaterials() {
+    if (_effectiveClassId.isEmpty || widget.subjectId.isEmpty) return;
+    context.read<MaterialsBloc>().add(
+      LoadClassMaterialsEvent(_effectiveClassId, widget.subjectId, sectionId: widget.sectionId),
+    );
   }
 
   void _openMaterial(BuildContext context, AcademicMaterialModel item) {
@@ -81,32 +78,25 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
   void initState() {
     super.initState();
     final bloc = context.read<MaterialsBloc>();
-    if (bloc.state is MaterialsLoaded) {
-      _cachedMaterials = (bloc.state as MaterialsLoaded).materials;
-    } else if (bloc.cachedMaterials.isNotEmpty) {
-      _cachedMaterials = bloc.cachedMaterials;
+    final state = bloc.state;
+    if (state is MaterialsLoaded &&
+        _matchesScope(classId: state.classId, sectionId: state.sectionId, subjectId: state.subjectId)) {
+      _cachedMaterials = state.materials;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final effectiveClassId = _getEffectiveClassId(context);
-      if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-        context.read<MaterialsBloc>().add(
-              LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-            );
-      }
+      _loadClassMaterials();
     });
   }
 
   @override
   void didUpdateWidget(AcademicMaterialsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final effectiveClassId = _getEffectiveClassId(context);
-    if ((oldWidget.classId != widget.classId || oldWidget.subjectId != widget.subjectId) &&
-        effectiveClassId.isNotEmpty &&
-        widget.subjectId.isNotEmpty) {
-      context.read<MaterialsBloc>().add(
-            LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-          );
+    if (oldWidget.classId != widget.classId ||
+        oldWidget.sectionId != widget.sectionId ||
+        oldWidget.subjectId != widget.subjectId) {
+      _cachedMaterials = [];
+      _loadClassMaterials();
     }
   }
 
@@ -114,7 +104,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
     final isTeacher = authState is Authenticated && authState.activeRole == 'TEACHER';
-    final effectiveClassId = _getEffectiveClassId(context);
+    final effectiveClassId = _effectiveClassId;
 
     return Scaffold(
       appBar: widget.showAppBar
@@ -127,11 +117,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                 IconButton(
                   icon: const Icon(Icons.refresh, color: AppColors.primaryAccent),
                   onPressed: () {
-                    if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-                      context.read<MaterialsBloc>().add(
-                            LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-                          );
-                    }
+                    _loadClassMaterials();
                   },
                 ),
               ],
@@ -175,161 +161,152 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
               ),
             )
           : widget.subjectId.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.menu_book_outlined, size: 52, color: AppColors.secondaryText),
-                        SizedBox(height: 16),
-                        Text(
-                          'Select a Subject',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryText),
-                        ),
-                        SizedBox(height: 8),
-                        Text(
-                          'Please select a subject from the options above to view study materials and guides.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : BlocConsumer<MaterialsBloc, MaterialsState>(
-        listener: (context, state) {
-          if (state is MaterialsLoaded) {
-            setState(() {
-              _cachedMaterials = state.materials;
-            });
-          } else if (state is MaterialOperationSuccess) {
-            if (state.downloadUrl != null && state.downloadUrl!.isNotEmpty) {
-              _showAttachmentViewer(context, state.downloadUrl!, state.fileName);
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.primaryText,
-                ),
-              );
-            }
-          } else if (state is MaterialsError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
-            );
-          }
-        },
-        builder: (context, state) {
-          if (state is MaterialsLoading && _cachedMaterials.isEmpty) {
-            return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-          }
-
-          if (state is MaterialUploading) {
-            return Center(
+          ? const Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const LinearProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),
-                      backgroundColor: AppColors.indigo100,
-                      minHeight: 6,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      state.statusText,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.primaryText),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          if (state is MaterialsLoaded) {
-            _cachedMaterials = state.materials;
-            return _buildMaterialsListView(context, state.materials);
-          }
-
-          // Preserve visible list when MaterialOperationSuccess or transient MaterialsError occurs
-          if (_cachedMaterials.isNotEmpty) {
-            return _buildMaterialsListView(context, _cachedMaterials);
-          }
-
-          if (state is MaterialsError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(24.0),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.error_outline, size: 48, color: AppColors.error),
-                    const SizedBox(height: 12),
+                    Icon(Icons.menu_book_outlined, size: 52, color: AppColors.secondaryText),
+                    SizedBox(height: 16),
                     Text(
-                      state.message.contains('own class')
-                          ? 'Study materials are only accessible for your enrolled class.'
-                          : state.message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 14, color: AppColors.secondaryText),
+                      'Select a Subject',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryText),
                     ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        final effectiveClassId = _getEffectiveClassId(context);
-                        if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-                          context.read<MaterialsBloc>().add(
-                                LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-                              );
-                        }
-                      },
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Try Again'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryAccent,
-                        foregroundColor: AppColors.surface,
-                      ),
+                    SizedBox(height: 8),
+                    Text(
+                      'Please select a subject from the options above to view study materials and guides.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
                     ),
                   ],
                 ),
               ),
-            );
-          }
-
-          return Center(
-            child: ElevatedButton(
-              onPressed: () {
-                final effectiveClassId = _getEffectiveClassId(context);
-                if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-                  context.read<MaterialsBloc>().add(
-                        LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-                      );
+            )
+          : BlocConsumer<MaterialsBloc, MaterialsState>(
+              listener: (context, state) {
+                if (state is MaterialsLoaded) {
+                  if (_matchesScope(classId: state.classId, sectionId: state.sectionId, subjectId: state.subjectId)) {
+                    setState(() => _cachedMaterials = state.materials);
+                  }
+                } else if (state is MaterialOperationSuccess) {
+                  if (state.downloadUrl != null && state.downloadUrl!.isNotEmpty) {
+                    _showAttachmentViewer(context, state.downloadUrl!, state.fileName);
+                  } else {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(state.message), backgroundColor: AppColors.primaryText));
+                  }
+                } else if (state is MaterialsError) {
+                  if (_matchesErrorScope(state)) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(state.message), backgroundColor: AppColors.error));
+                  }
                 }
               },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryAccent,
-                foregroundColor: AppColors.surface,
-              ),
-              child: const Text('Load Materials'),
+              builder: (context, state) {
+                if (state is MaterialsLoading && _cachedMaterials.isEmpty) {
+                  return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+                }
+
+                if (state is MaterialUploading) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LinearProgressIndicator(
+                            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),
+                            backgroundColor: AppColors.indigo100,
+                            minHeight: 6,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            state.statusText,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.primaryText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                if (state is MaterialsLoaded) {
+                  if (_matchesScope(classId: state.classId, sectionId: state.sectionId, subjectId: state.subjectId)) {
+                    _cachedMaterials = state.materials;
+                    return _buildMaterialsListView(context, state.materials);
+                  }
+                  return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+                }
+
+                // Preserve visible list when MaterialOperationSuccess or transient MaterialsError occurs
+                if (_cachedMaterials.isNotEmpty) {
+                  return _buildMaterialsListView(context, _cachedMaterials);
+                }
+
+                if (state is MaterialsError &&
+                    _matchesErrorScope(state)) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                          const SizedBox(height: 12),
+                          Text(
+                            state.message.contains('own class')
+                                ? 'Study materials are only accessible for your enrolled class.'
+                                : state.message,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 14, color: AppColors.secondaryText),
+                          ),
+                          const SizedBox(height: 16),
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              _loadClassMaterials();
+                            },
+                            icon: const Icon(Icons.refresh, size: 18),
+                            label: const Text('Try Again'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primaryAccent,
+                              foregroundColor: AppColors.surface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                return Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      _loadClassMaterials();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryAccent,
+                      foregroundColor: AppColors.surface,
+                    ),
+                    child: const Text('Load Materials'),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 
-  Widget _buildMaterialsListView(
-      BuildContext context, List<AcademicMaterialModel> materials) {
+  Widget _buildMaterialsListView(BuildContext context, List<AcademicMaterialModel> materials) {
     if (materials.isEmpty) {
       return RefreshIndicator(
         onRefresh: () async {
-          final effectiveClassId = _getEffectiveClassId(context);
-          if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-            context.read<MaterialsBloc>().add(
-                  LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-                );
-          }
+          _loadClassMaterials();
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -339,15 +316,11 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.folder_open_outlined,
-                      size: 56, color: AppColors.tertiaryText),
+                  Icon(Icons.folder_open_outlined, size: 56, color: AppColors.tertiaryText),
                   const SizedBox(height: 16),
                   const Text(
                     'No study materials available yet',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryText),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.primaryText),
                   ),
                   const SizedBox(height: 6),
                   const Text(
@@ -365,12 +338,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        final effectiveClassId = _getEffectiveClassId(context);
-        if (effectiveClassId.isNotEmpty && widget.subjectId.isNotEmpty) {
-          context.read<MaterialsBloc>().add(
-                LoadClassMaterialsEvent(effectiveClassId, widget.subjectId),
-              );
-        }
+        _loadClassMaterials();
       },
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -390,13 +358,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
+        boxShadow: const [BoxShadow(color: Color(0x080F172A), blurRadius: 8, offset: Offset(0, 2))],
       ),
       child: Material(
         color: Colors.transparent,
@@ -431,7 +393,11 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                         children: [
                           Text(
                             item.title,
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primaryText),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primaryText,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -451,17 +417,18 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
                       ),
                       child: Text(
                         item.formattedSize,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.secondaryText),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.secondaryText,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 if (item.description != null && item.description!.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Text(
-                    item.description!,
-                    style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
-                  ),
+                  Text(item.description!, style: const TextStyle(fontSize: 13, color: AppColors.secondaryText)),
                 ],
                 const SizedBox(height: 12),
                 Row(
@@ -499,10 +466,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
     if (trimmed.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Document URL is invalid or empty'),
-            backgroundColor: AppColors.error,
-          ),
+          const SnackBar(content: Text('Document URL is invalid or empty'), backgroundColor: AppColors.error),
         );
       }
       return;
@@ -511,10 +475,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final uri = Uri.parse(trimmed);
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched) {
         final fallback = await launchUrl(uri);
         if (!fallback) {
@@ -538,7 +499,8 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
   void _showAttachmentViewer(BuildContext context, String url, String? name) {
     final lowerName = (name ?? url).toLowerCase();
     final isPdf = lowerName.endsWith('.pdf');
-    final isImage = lowerName.endsWith('.png') ||
+    final isImage =
+        lowerName.endsWith('.png') ||
         lowerName.endsWith('.jpg') ||
         lowerName.endsWith('.jpeg') ||
         lowerName.endsWith('.webp');
@@ -725,6 +687,7 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
       builder: (dialogContext) {
         return _UploadMaterialDialog(
           classId: widget.classId,
+          sectionId: widget.sectionId,
           subjectId: widget.subjectId,
           onSubmitted: (event) {
             context.read<MaterialsBloc>().add(event);
@@ -738,11 +701,13 @@ class _AcademicMaterialsViewState extends State<AcademicMaterialsView> {
 
 class _UploadMaterialDialog extends StatefulWidget {
   final String classId;
+  final String? sectionId;
   final String subjectId;
   final void Function(UploadMaterialEvent) onSubmitted;
 
   const _UploadMaterialDialog({
     required this.classId,
+    this.sectionId,
     required this.subjectId,
     required this.onSubmitted,
   });
@@ -853,8 +818,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                         final doc = await DocumentPickerBottomSheet.show(
                           context,
                           title: 'Upload Syllabus / Study Material',
-                          subtitle:
-                              'Choose from device storage or take a photo with camera',
+                          subtitle: 'Choose from device storage or take a photo with camera',
                           categoryPrefix: 'study_material',
                         );
                         if (doc != null) {
@@ -875,10 +839,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                         }
                       },
                       icon: const Icon(Icons.add_a_photo_outlined, size: 14),
-                      label: const Text(
-                        'Device / Camera se File Chunein',
-                        style: TextStyle(fontSize: 11),
-                      ),
+                      label: const Text('Device / Camera se File Chunein', style: TextStyle(fontSize: 11)),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primaryAccent,
                         side: const BorderSide(color: AppColors.indigo200),
@@ -944,6 +905,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
               widget.onSubmitted(
                 UploadMaterialEvent(
                   classId: widget.classId,
+                  sectionId: widget.sectionId,
                   subjectId: widget.subjectId,
                   title: _titleController.text.trim(),
                   description: _descController.text.trim(),
