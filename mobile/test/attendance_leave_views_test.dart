@@ -64,6 +64,8 @@ class StubAttendanceRepository implements AttendanceRepository {
 }
 
 class StubLeavesRepository implements LeavesRepository {
+  String? lastManagementTimeframe;
+
   @override
   DioClient get dioClient => DioClient(storageService: SecureStorageService());
 
@@ -99,7 +101,10 @@ class StubLeavesRepository implements LeavesRepository {
     String? startDate,
     String? endDate,
     String? search,
-  }) async => [];
+  }) async {
+    lastManagementTimeframe = timeframe;
+    return [];
+  }
   @override
   Future<void> decideStaffLeave(
     String l, {
@@ -161,8 +166,8 @@ class FakeAttendanceBloc extends AttendanceBloc {
 }
 
 class FakeLeavesBloc extends LeavesBloc {
-  FakeLeavesBloc(LeavesState initialState)
-    : super(repository: StubLeavesRepository()) {
+  FakeLeavesBloc(LeavesState initialState, {StubLeavesRepository? repository})
+    : super(repository: repository ?? StubLeavesRepository()) {
     emit(initialState);
   }
 }
@@ -397,6 +402,53 @@ void main() {
         );
         expect(find.text('Approve'), findsOneWidget);
         expect(find.text('Reject'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ManagementLeaveApprovalView keeps time options in one dropdown',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final repository = StubLeavesRepository();
+        final fakeBloc = FakeLeavesBloc(
+          const ManagementLeaveQueueLoaded([]),
+          repository: repository,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BlocProvider<LeavesBloc>.value(
+                value: fakeBloc,
+                child: const ManagementLeaveApprovalView(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Time'), findsOneWidget);
+        expect(find.text('All Time'), findsNothing);
+        expect(find.text('This Week'), findsNothing);
+        expect(find.text('This Month'), findsNothing);
+
+        await tester.tap(find.text('Time'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('All Time'), findsOneWidget);
+        expect(find.text('This Week'), findsOneWidget);
+        expect(find.text('This Month'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('This Week'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('This Week'), findsNothing);
+        expect(repository.lastManagementTimeframe, 'this_week');
       },
     );
 

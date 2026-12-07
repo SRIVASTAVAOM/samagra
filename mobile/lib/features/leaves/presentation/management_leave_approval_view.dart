@@ -54,23 +54,101 @@ class _ManagementLeaveApprovalViewState
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryText : AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
+          gradient: isSelected ? AppColors.indigoGradient : null,
+          color: isSelected ? null : Colors.white,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? AppColors.primaryText : AppColors.border,
+            color: isSelected ? AppColors.indigo600 : AppColors.border,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-            color: isSelected ? AppColors.surface : AppColors.secondaryText,
+            color: isSelected ? Colors.white : AppColors.secondaryText,
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTimeFilter() {
+    const options = <String, String>{
+      'all': 'All Time',
+      'this_week': 'This Week',
+      'this_month': 'This Month',
+    };
+
+    return PopupMenuButton<String>(
+      tooltip: 'Filter by time',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      onSelected: (value) {
+        setState(() => _timeframeFilter = value);
+        _applyFilters();
+      },
+      itemBuilder: (context) => options.entries
+          .map(
+            (option) => PopupMenuItem<String>(
+              value: option.key,
+              height: 40,
+              padding: EdgeInsets.zero,
+              child: Container(
+                width: 150,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                color: _timeframeFilter == option.key
+                    ? AppColors.indigo50
+                    : Colors.white,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        option.value,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.primaryText,
+                        ),
+                      ),
+                    ),
+                    if (_timeframeFilter == option.key)
+                      const Icon(
+                        Icons.check_rounded,
+                        size: 16,
+                        color: AppColors.indigo600,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          )
+          .toList(),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          gradient: AppColors.indigoGradient,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.calendar_month_outlined, size: 13, color: Colors.white),
+            SizedBox(width: 5),
+            Text(
+              'Time',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            SizedBox(width: 4),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: Colors.white),
+          ],
         ),
       ),
     );
@@ -352,160 +430,191 @@ class _ManagementLeaveApprovalViewState
       },
       child: Column(
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(bottom: BorderSide(color: AppColors.border)),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 12, 14, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Teacher Leaves',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryText,
+                ),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Executive Leave Approval Queue',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primaryText,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Review & sanction teacher leave applications.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.refresh, size: 18),
-                      onPressed: _applyFilters,
-                      tooltip: 'Refresh queue',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 36,
-                  child: TextField(
-                    controller: _searchController,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: InputDecoration(
-                      hintText: 'Search teacher name, code, or reason...',
-                      hintStyle: const TextStyle(
-                          fontSize: 12, color: AppColors.secondaryText),
-                      prefixIcon: const Icon(Icons.search, size: 17),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              onPressed: () {
-                                _searchController.clear();
-                                _applyFilters();
-                              },
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(
-                          vertical: 0, horizontal: 12),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: AppColors.border),
-                      ),
-                    ),
-                    onSubmitted: (_) => _applyFilters(),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE7EDF5)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x080D2445),
+                    blurRadius: 9,
+                    offset: Offset(0, 3),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      _buildFilterChip(
-                        label: 'All',
-                        isSelected: _statusFilter == 'ALL',
-                        onTap: () {
-                          setState(() => _statusFilter = 'ALL');
-                          _applyFilters();
-                        },
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Executive Leave Approval Queue',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Review & sanction teacher leave applications.',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'Pending',
-                        isSelected: _statusFilter == 'PENDING',
-                        onTap: () {
-                          setState(() => _statusFilter = 'PENDING');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'Recommended',
-                        isSelected: _statusFilter == 'RECOMMENDED',
-                        onTap: () {
-                          setState(() => _statusFilter = 'RECOMMENDED');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'Approved',
-                        isSelected: _statusFilter == 'APPROVED',
-                        onTap: () {
-                          setState(() => _statusFilter = 'APPROVED');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'Rejected',
-                        isSelected: _statusFilter == 'REJECTED',
-                        onTap: () {
-                          setState(() => _statusFilter = 'REJECTED');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 10),
-                      Container(height: 16, width: 1, color: AppColors.border),
-                      const SizedBox(width: 10),
-                      _buildFilterChip(
-                        label: 'All Time',
-                        isSelected: _timeframeFilter == 'all',
-                        onTap: () {
-                          setState(() => _timeframeFilter = 'all');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'This Week',
-                        isSelected: _timeframeFilter == 'this_week',
-                        onTap: () {
-                          setState(() => _timeframeFilter = 'this_week');
-                          _applyFilters();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        label: 'This Month',
-                        isSelected: _timeframeFilter == 'this_month',
-                        onTap: () {
-                          setState(() => _timeframeFilter = 'this_month');
-                          _applyFilters();
-                        },
+                      IconButton(
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: AppColors.primaryText,
+                        ),
+                        onPressed: _applyFilters,
+                        tooltip: 'Refresh queue',
+                        visualDensity: VisualDensity.compact,
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 36,
+                    child: TextField(
+                      controller: _searchController,
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: 'Search teacher name, code, or reason...',
+                        hintStyle: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.secondaryText,
+                        ),
+                        prefixIcon: const Icon(Icons.search, size: 17),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _applyFilters();
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 0,
+                          horizontal: 12,
+                        ),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(9),
+                          borderSide: const BorderSide(
+                            color: AppColors.border,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(9),
+                          borderSide: const BorderSide(
+                            color: AppColors.border,
+                          ),
+                        ),
+                      ),
+                      onSubmitted: (_) => _applyFilters(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _buildFilterChip(
+                                label: 'All',
+                                isSelected: _statusFilter == 'ALL',
+                                onTap: () {
+                                  setState(() => _statusFilter = 'ALL');
+                                  _applyFilters();
+                                },
+                              ),
+                              const SizedBox(width: 5),
+                              _buildFilterChip(
+                                label: 'Pending',
+                                isSelected: _statusFilter == 'PENDING',
+                                onTap: () {
+                                  setState(() => _statusFilter = 'PENDING');
+                                  _applyFilters();
+                                },
+                              ),
+                              const SizedBox(width: 5),
+                              _buildFilterChip(
+                                label: 'Recommended',
+                                isSelected: _statusFilter == 'RECOMMENDED',
+                                onTap: () {
+                                  setState(
+                                    () => _statusFilter = 'RECOMMENDED',
+                                  );
+                                  _applyFilters();
+                                },
+                              ),
+                              const SizedBox(width: 5),
+                              _buildFilterChip(
+                                label: 'Approved',
+                                isSelected: _statusFilter == 'APPROVED',
+                                onTap: () {
+                                  setState(() => _statusFilter = 'APPROVED');
+                                  _applyFilters();
+                                },
+                              ),
+                              const SizedBox(width: 5),
+                              _buildFilterChip(
+                                label: 'Rejected',
+                                isSelected: _statusFilter == 'REJECTED',
+                                onTap: () {
+                                  setState(() => _statusFilter = 'REJECTED');
+                                  _applyFilters();
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        height: 18,
+                        width: 1,
+                        color: AppColors.border,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildTimeFilter(),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -580,7 +689,7 @@ class _ManagementLeaveApprovalViewState
                     onRefresh: () async => _applyFilters(),
                     child: ListView.builder(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
                       itemCount: leaves.length,
                       itemBuilder: (context, index) {
                         return _buildApprovalCard(leaves[index]);
@@ -631,31 +740,63 @@ class _ManagementLeaveApprovalViewState
 
     final isActionable =
         leave.status == 'PENDING' || leave.status == 'RECOMMENDED';
+    final profileIconColor = leave.status == 'APPROVED'
+        ? const Color(0xFF0E9F6E)
+        : leave.status == 'REJECTED'
+        ? const Color(0xFF805AD5)
+        : AppColors.indigo600;
+    final profileIconBackground = leave.status == 'APPROVED'
+        ? const Color(0xFFEBFAF2)
+        : leave.status == 'REJECTED'
+        ? const Color(0xFFF3EEFF)
+        : const Color(0xFFEDF5FF);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.border),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 9,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: profileIconBackground,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.person_outline_rounded,
+                  size: 19,
+                  color: profileIconColor,
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       leave.staffName ?? 'Teacher',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.primaryText,
                       ),
                     ),
@@ -664,57 +805,69 @@ class _ManagementLeaveApprovalViewState
                       Text(
                         'Code: ${leave.employeeCode!.trim()}',
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 10,
                           color: AppColors.secondaryText,
                         ),
                       ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                 decoration: BoxDecoration(
                   color: badgeBg,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: badgeBorder),
                 ),
                 child: Text(
                   leave.status,
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
                     color: badgeColor,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 9),
           Row(
             children: [
-              const Icon(Icons.date_range_outlined,
-                  size: 14, color: AppColors.secondaryText),
-              const SizedBox(width: 5),
+              Container(
+                width: 27,
+                height: 27,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F9FF),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.calendar_month_outlined,
+                  size: 15,
+                  color: AppColors.indigo600,
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '${leave.leaveType} Leave • ${formatLeaveDateRange(leave.startDate, leave.endDate)}',
                   style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.primaryText,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
           Text(
             leave.reason,
             style: const TextStyle(
-              fontSize: 13.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
-              height: 1.35,
+              height: 1.4,
               color: AppColors.primaryText,
             ),
           ),
@@ -830,9 +983,17 @@ class _ManagementLeaveApprovalViewState
                     side: const BorderSide(color: Color(0xFFB91C1C)),
                     foregroundColor: const Color(0xFFB91C1C),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                      horizontal: 13,
+                      vertical: 7,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
-                  child: const Text('Reject'),
+                  child: const Text(
+                    'Reject',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
@@ -842,9 +1003,17 @@ class _ManagementLeaveApprovalViewState
                     foregroundColor: AppColors.surface,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                      horizontal: 13,
+                      vertical: 7,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
-                  child: const Text('Approve'),
+                  child: const Text(
+                    'Approve',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),

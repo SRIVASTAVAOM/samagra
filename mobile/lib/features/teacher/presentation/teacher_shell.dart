@@ -16,6 +16,7 @@ import '../../attendance/repository/attendance_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/models/user_model.dart';
+import '../../curriculum/presentation/curriculum_view.dart';
 import '../../homework/bloc/homework_bloc.dart';
 import '../../homework/presentation/teacher_homework_manage_view.dart';
 import '../../homework/repository/homework_repository.dart';

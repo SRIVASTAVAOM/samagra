@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/bloc/auth_bloc.dart';
+import '../../../auth/bloc/auth_event.dart';
 import '../../../auth/models/user_model.dart';
 import '../../../leaves/models/student_leave_model.dart';
 import '../../models/admin_dashboard_model.dart';
@@ -10,11 +13,13 @@ import '../../repository/admin_repository.dart';
 class AdminDashboardView extends StatefulWidget {
   final UserModel user;
   final VoidCallback? onOpenLeavesTab;
+  final VoidCallback? onOpenNoticesTab;
 
   const AdminDashboardView({
     super.key,
     required this.user,
     this.onOpenLeavesTab,
+    this.onOpenNoticesTab,
   });
 
   @override
@@ -40,35 +45,46 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.scaffoldBackground,
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Principal / Admin Portal',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: AppColors.surface,
-              ),
-            ),
-            Text(
-              'SAMAGRA School Management',
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.white70,
-              ),
-            ),
-          ],
+        toolbarHeight: 54,
+        leadingWidth: 42,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12, top: 11, bottom: 11),
+          child: Image.asset(
+            'assets/images/logo_icon.png',
+            fit: BoxFit.contain,
+          ),
         ),
-        backgroundColor: AppColors.primaryAccent,
+        title: const Text(
+          'Samagra',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primaryText,
+          ),
+        ),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: AppColors.primaryText,
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: AppColors.surface),
+            icon: const Icon(Icons.refresh, size: 20),
             tooltip: 'Refresh Pulse',
             onPressed: _loadStats,
+          ),
+          IconButton(
+            icon: const Icon(Icons.notifications_none_rounded, size: 21),
+            tooltip: 'Notices',
+            onPressed: widget.onOpenNoticesTab,
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded, size: 20),
+            tooltip: 'Sign Out',
+            onPressed: () {
+              context.read<AuthBloc>().add(LogoutRequestedEvent());
+            },
           ),
         ],
       ),
@@ -81,7 +97,8 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
               return const Center(child: CircularProgressIndicator());
             }
 
-            final stats = snapshot.data ??
+            final stats =
+                snapshot.data ??
                 const AdminDashboardStats(
                   totalStudents: 0,
                   presentStudents: 0,
@@ -97,70 +114,70 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
                 );
 
             return ListView(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
               children: [
-                // Welcome Banner
                 _buildHeaderCard(),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
-                // Section 1: Executive Pulse
                 const Text(
                   "Today's Executive Pulse",
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primaryText,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 9),
 
-                // Attendance Cards Row
                 Row(
                   children: [
                     Expanded(
                       child: _buildMetricCard(
                         title: 'Student Attendance',
-                        mainValue: '${stats.studentAttendanceRate.toStringAsFixed(1)}%',
-                        subtitle: '${stats.presentStudents} / ${stats.totalStudents} Present',
+                        mainValue:
+                            '${stats.studentAttendanceRate.toStringAsFixed(1)}%',
+                        subtitle:
+                            '${stats.presentStudents} / ${stats.totalStudents} Present',
                         icon: Icons.school_outlined,
-                        color: Colors.blue.shade700,
-                        accentColor: Colors.blue.shade50,
+                        color: const Color(0xFF0875E8),
+                        accentColor: const Color(0xFFEDF5FF),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: _buildMetricCard(
                         title: 'Staff On Duty',
-                        mainValue: '${stats.staffAttendanceRate.toStringAsFixed(1)}%',
-                        subtitle: '${stats.presentStaff} / ${stats.totalStaff} Present',
+                        mainValue:
+                            '${stats.staffAttendanceRate.toStringAsFixed(1)}%',
+                        subtitle:
+                            '${stats.presentStaff} / ${stats.totalStaff} Present',
                         icon: Icons.badge_outlined,
-                        color: Colors.teal.shade700,
-                        accentColor: Colors.teal.shade50,
+                        color: const Color(0xFF0E9F6E),
+                        accentColor: const Color(0xFFEBFAF2),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // Fee Collection Card
                 _buildFeePulseCard(stats),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                // Section 2: Action Center
                 const Text(
                   'Quick Management Actions',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primaryText,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 9),
 
                 _buildActionItem(
                   icon: Icons.campaign_rounded,
                   title: 'Broadcast Urgent Notice',
-                  description: 'Send instant notification to all classes or teachers',
+                  description:
+                      'Send instant notification to all classes or teachers.',
                   color: Colors.indigo,
                   onTap: () => _showBroadcastDialog(context),
                 ),
@@ -169,17 +186,19 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
                 _buildActionItem(
                   icon: Icons.pending_actions_rounded,
                   title: 'Staff Leave Approvals',
-                  description: '${stats.pendingLeaveRequests} leave requests waiting for review',
+                  description:
+                      '${stats.pendingLeaveRequests} leave requests waiting for review',
                   badgeCount: stats.pendingLeaveRequests,
-                  color: Colors.orange.shade800,
+                  color: const Color(0xFFE89B21),
                   onTap: () => _openLeaveApprovalsBottomSheet(context),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
                 _buildActionItem(
                   icon: Icons.language_rounded,
                   title: 'Full School Web Admin HQ',
-                  description: 'For bulk uploads & financial ledger, access via PC browser',
+                  description:
+                      'For bulk uploads & financial ledger, access via PC browser',
                   color: Colors.purple.shade700,
                   onTap: () => _showWebAdminHqModal(context),
                 ),
@@ -192,49 +211,122 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
   }
 
   Widget _buildHeaderCard() {
+    final schoolName = widget.user.schoolName?.trim();
+    final schoolLogoUrl = widget.user.schoolLogoUrl?.trim();
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primaryAccent, Colors.teal.shade800],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        gradient: AppColors.headerGradient,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xFF0B4B91)),
         boxShadow: [
-          BoxStyle.cardShadow,
+          const BoxShadow(
+            color: Color(0x1807193A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
         ],
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 26,
-            backgroundColor: Colors.white24,
-            child: const Icon(Icons.admin_panel_settings_rounded, size: 30, color: Colors.white),
-          ),
-          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.account_balance_outlined,
+                      size: 14,
+                      color: AppColors.indigo300,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        schoolName != null && schoolName.isNotEmpty
+                            ? schoolName.toUpperCase()
+                            : 'SCHOOL',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                          color: AppColors.indigo200,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: const Text(
+                        '2026-2027',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
                 Text(
-                  'Welcome, ${widget.user.firstName ?? "Principal"}',
+                  'Welcome, School',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 const Text(
                   'Real-time overview of school operations today',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Color(0xFFDBEAFE), fontSize: 10),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: schoolLogoUrl != null && schoolLogoUrl.isNotEmpty
+                ? Image.network(
+                    schoolLogoUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => const Icon(
+                      Icons.school_outlined,
+                      color: Colors.white,
+                      size: 25,
+                    ),
+                  )
+                : const Icon(
+                    Icons.school_outlined,
+                    color: Colors.white,
+                    size: 25,
+                  ),
           ),
         ],
       ),
@@ -250,49 +342,58 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
     required Color accentColor,
   }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [BoxStyle.cardShadow],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 9,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 30,
+            height: 30,
             decoration: BoxDecoration(
               color: accentColor,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(icon, color: color, size: 20),
+            alignment: Alignment.center,
+            child: Icon(icon, color: color, size: 17),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Text(
             mainValue,
             style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+              fontSize: 23,
+              fontWeight: FontWeight.w700,
               color: color,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primaryText,
             ),
           ),
           const SizedBox(height: 2),
           Text(
-            title,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryText,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
             subtitle,
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.secondaryText,
-            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 9, color: AppColors.secondaryText),
           ),
         ],
       ),
@@ -301,24 +402,36 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
 
   Widget _buildFeePulseCard(AdminDashboardStats stats) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [BoxStyle.cardShadow],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 9,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: Colors.green.shade50,
-              borderRadius: BorderRadius.circular(10),
+              color: const Color(0xFFEBFAF2),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(Icons.currency_rupee_rounded, color: Colors.green.shade700, size: 26),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.currency_rupee_rounded,
+              color: Color(0xFF0E9F6E),
+              size: 20,
+            ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,33 +439,33 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
                 const Text(
                   "Today's Fee Counter Collection",
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 10,
                     color: AppColors.secondaryText,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
                   '₹${stats.todayCollection.toStringAsFixed(0)}',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green.shade800,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0E9F6E),
                   ),
                 ),
               ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
             decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: const Color(0xFFE7EDF5)),
             ),
             child: Text(
               '${stats.totalTransactionsToday} Receipts',
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 9,
                 fontWeight: FontWeight.w600,
                 color: AppColors.secondaryText,
               ),
@@ -373,39 +486,56 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(11),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: const Color(0xFFE7EDF5)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x060D2445),
+              blurRadius: 7,
+              offset: Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: color.withValues(alpha: 0.12),
-              child: Icon(icon, color: color, size: 20),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, color: color, size: 17),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primaryText,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 9,
+                      height: 1.2,
                       color: AppColors.secondaryText,
                     ),
                   ),
@@ -414,22 +544,28 @@ class _AdminDashboardViewState extends State<AdminDashboardView> {
             ),
             if (badgeCount != null && badgeCount > 0)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade600,
-                  borderRadius: BorderRadius.circular(12),
+                  color: const Color(0xFFE11D48),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   '$badgeCount',
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 9,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right_rounded, color: AppColors.secondaryText, size: 20),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.secondaryText,
+              size: 20,
+            ),
           ],
         ),
       ),

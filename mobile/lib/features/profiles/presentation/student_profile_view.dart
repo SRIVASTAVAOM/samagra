@@ -10,6 +10,22 @@ import '../models/student_profile_model.dart';
 import '../../auth/presentation/change_password_dialog.dart';
 import '../../auth/repositories/auth_repository.dart';
 
+class _StudentProfileRow {
+  const _StudentProfileRow({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBackground,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBackground;
+  final String label;
+  final String value;
+}
+
 class StudentProfileView extends StatelessWidget {
   const StudentProfileView({super.key});
 
@@ -62,13 +78,13 @@ class StudentProfileView extends StatelessWidget {
       categoryPrefix: 'student_photo',
     );
 
-    if (doc != null && doc.bytes != null && doc.bytes!.isNotEmpty && context.mounted) {
+    if (doc != null &&
+        doc.bytes != null &&
+        doc.bytes!.isNotEmpty &&
+        context.mounted) {
       context.read<ProfileBloc>().add(
-            UploadStudentPhotoEvent(
-              bytes: doc.bytes!,
-              fileName: doc.name,
-            ),
-          );
+        UploadStudentPhotoEvent(bytes: doc.bytes!, fileName: doc.name),
+      );
     }
   }
 
@@ -111,17 +127,26 @@ class StudentProfileView extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.error_outline, size: 36, color: AppColors.error),
+                  const Icon(
+                    Icons.error_outline,
+                    size: 36,
+                    color: AppColors.error,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     state.message,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondaryText,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   OutlinedButton(
                     onPressed: () {
-                      context.read<ProfileBloc>().add(LoadStudentProfileEvent());
+                      context.read<ProfileBloc>().add(
+                        LoadStudentProfileEvent(),
+                      );
                     },
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: AppColors.border),
@@ -144,7 +169,7 @@ class StudentProfileView extends StatelessWidget {
   }
 
   Widget _buildProfileContent(BuildContext context, StudentProfileModel p) {
-    final extraRows = <Widget>[];
+    final extraRows = <_StudentProfileRow>[];
     final extra = p.extraData ?? {};
     const extraLabels = <String, String>{
       'house': 'House',
@@ -157,26 +182,68 @@ class StudentProfileView extends StatelessWidget {
       'mot_mobile': "Mother's Mobile",
       'guard_relation': 'Guardian Relation',
     };
+    const extraIcons = <String, IconData>{
+      'house': Icons.home_outlined,
+      'stream': Icons.menu_book_outlined,
+      'session': Icons.calendar_month_outlined,
+      'fee_cat': Icons.payments_outlined,
+      'adm_category': Icons.how_to_reg_outlined,
+      'lang': Icons.language_outlined,
+      'fat_mobile': Icons.call_outlined,
+      'mot_mobile': Icons.call_outlined,
+      'guard_relation': Icons.people_outline,
+    };
     for (final entry in extraLabels.entries) {
       final raw = extra[entry.key]?.toString().trim() ?? '';
       if (raw.isNotEmpty) {
-        extraRows.add(_buildRow(entry.value, raw));
+        final index = extraRows.length;
+        extraRows.add(
+          _StudentProfileRow(
+            icon: extraIcons[entry.key]!,
+            iconColor: _profileIconColors[index % _profileIconColors.length],
+            iconBackground:
+                _profileIconBackgrounds[index % _profileIconBackgrounds.length],
+            label: entry.value,
+            value: raw,
+          ),
+        );
       }
     }
 
-    final schoolRows = <Widget>[
-      _buildRow(
-        'School Name',
-        (p.schoolName != null && p.schoolName!.trim().isNotEmpty)
+    final schoolRows = <_StudentProfileRow>[
+      _profileRow(
+        icon: Icons.school_outlined,
+        color: const Color(0xFF0E9F6E),
+        background: const Color(0xFFEBFAF2),
+        label: 'School Name',
+        value: (p.schoolName != null && p.schoolName!.trim().isNotEmpty)
             ? p.schoolName!.trim()
             : 'Not Provided',
       ),
       if (p.schoolPhone != null && p.schoolPhone!.trim().isNotEmpty)
-        _buildRow('Helpline / Phone', p.schoolPhone!.trim()),
+        _profileRow(
+          icon: Icons.call_outlined,
+          color: const Color(0xFF0875E8),
+          background: const Color(0xFFEDF5FF),
+          label: 'Helpline / Phone',
+          value: p.schoolPhone!.trim(),
+        ),
       if (p.schoolEmail != null && p.schoolEmail!.trim().isNotEmpty)
-        _buildRow('Contact Email', p.schoolEmail!.trim()),
+        _profileRow(
+          icon: Icons.mail_outline,
+          color: const Color(0xFF805AD5),
+          background: const Color(0xFFF3EEFF),
+          label: 'Contact Email',
+          value: p.schoolEmail!.trim(),
+        ),
       if (p.schoolAddress != null && p.schoolAddress!.trim().isNotEmpty)
-        _buildRow('Campus Address', p.schoolAddress!.trim()),
+        _profileRow(
+          icon: Icons.location_on_outlined,
+          color: const Color(0xFF0E9F6E),
+          background: const Color(0xFFEBFAF2),
+          label: 'Campus Address',
+          value: p.schoolAddress!.trim(),
+        ),
     ];
 
     return RefreshIndicator(
@@ -185,15 +252,25 @@ class StudentProfileView extends StatelessWidget {
         await Future.delayed(const Duration(milliseconds: 250));
       },
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
         children: [
-          // Header Identity Card + One-time Photo Upload Control
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF071A3D), Color(0xFF06458D)],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF0B4B91)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x1807193A),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,10 +282,12 @@ class StudentProfileView extends StatelessWidget {
                       child: Stack(
                         children: [
                           UserAvatar(
-                            name: p.fullName.isNotEmpty ? p.fullName : p.admissionNumber,
+                            name: p.fullName.isNotEmpty
+                                ? p.fullName
+                                : p.admissionNumber,
                             avatarUrl: p.avatarUrl,
-                            radius: 28,
-                            fontSize: 20,
+                            radius: 26,
+                            fontSize: 21,
                           ),
                           Positioned(
                             right: 0,
@@ -217,13 +296,18 @@ class StudentProfileView extends StatelessWidget {
                               padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
                                 color: p.canUploadPhoto
-                                    ? AppColors.primaryAccent
-                                    : AppColors.secondaryText,
+                                    ? const Color(0xFF0875E8)
+                                    : const Color(0xFF64748B),
                                 shape: BoxShape.circle,
-                                border: Border.all(color: AppColors.surface, width: 1.5),
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 1.5,
+                                ),
                               ),
                               child: Icon(
-                                p.canUploadPhoto ? Icons.camera_alt : Icons.lock,
+                                p.canUploadPhoto
+                                    ? Icons.camera_alt
+                                    : Icons.lock,
                                 size: 11,
                                 color: Colors.white,
                               ),
@@ -238,31 +322,65 @@ class StudentProfileView extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            p.fullName.isNotEmpty ? p.fullName : p.admissionNumber,
+                            p.fullName.isNotEmpty
+                                ? p.fullName
+                                : p.admissionNumber,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primaryText,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            'Adm: ${p.admissionNumber} • Roll: ${(p.rollNumber != null && p.rollNumber!.trim().isNotEmpty) ? p.rollNumber : "N/A"}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                          if (p.className != null && p.className!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              p.sectionName != null && p.sectionName!.trim().isNotEmpty
-                                  ? 'Class: ${p.className} - ${p.sectionName}'
-                                  : 'Class: ${p.className}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.secondaryText,
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.badge_outlined,
+                                size: 14,
+                                color: Color(0xFFBFDBFE),
                               ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  'Adm: ${p.admissionNumber} • Roll: ${(p.rollNumber != null && p.rollNumber!.trim().isNotEmpty) ? p.rollNumber : "N/A"}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFFDBEAFE),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (p.className != null &&
+                              p.className!.trim().isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.school_outlined,
+                                  size: 14,
+                                  color: Color(0xFFBFDBFE),
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    p.sectionName != null &&
+                                            p.sectionName!.trim().isNotEmpty
+                                        ? 'Class: ${p.className} - ${p.sectionName}'
+                                        : 'Class: ${p.className}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFFDBEAFE),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ],
@@ -272,7 +390,10 @@ class StudentProfileView extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.scaffoldBackground,
                     borderRadius: BorderRadius.circular(6),
@@ -281,9 +402,13 @@ class StudentProfileView extends StatelessWidget {
                   child: Row(
                     children: [
                       Icon(
-                        p.canUploadPhoto ? Icons.add_a_photo_outlined : Icons.verified_user_outlined,
+                        p.canUploadPhoto
+                            ? Icons.add_a_photo_outlined
+                            : Icons.verified_user_outlined,
                         size: 16,
-                        color: p.canUploadPhoto ? AppColors.primaryAccent : AppColors.secondaryText,
+                        color: p.canUploadPhoto
+                            ? AppColors.primaryAccent
+                            : AppColors.secondaryText,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -291,12 +416,14 @@ class StudentProfileView extends StatelessWidget {
                           p.canReuploadPhoto
                               ? 'Admin approved photo re-upload'
                               : (p.canUploadPhoto
-                                  ? 'One-time student profile photo upload available'
-                                  : 'One-time photo uploaded • Contact Admin to re-allow'),
+                                    ? 'One-time student profile photo upload available'
+                                    : 'One-time photo uploaded • Contact Admin to re-allow'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
-                            color: p.canUploadPhoto ? AppColors.primaryText : AppColors.secondaryText,
+                            color: p.canUploadPhoto
+                                ? AppColors.primaryText
+                                : AppColors.secondaryText,
                           ),
                         ),
                       ),
@@ -304,7 +431,10 @@ class StudentProfileView extends StatelessWidget {
                         TextButton(
                           onPressed: () => _handlePhotoPick(context, p),
                           style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
@@ -312,7 +442,10 @@ class StudentProfileView extends StatelessWidget {
                             (p.avatarUrl != null && p.avatarUrl!.isNotEmpty)
                                 ? 'Change Photo'
                                 : 'Upload Photo',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                     ],
@@ -321,143 +454,223 @@ class StudentProfileView extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Personal & Admission Records (Dynamic DB records)
           _buildSectionCard(
             title: 'Institutional & Admission Records',
+            icon: Icons.badge_outlined,
+            iconColor: const Color(0xFF0875E8),
+            iconBackground: const Color(0xFFEDF5FF),
             rows: [
-              _buildRow('Date of Birth', _formatDate(p.dateOfBirth)),
-              _buildRow('Gender', p.gender.isNotEmpty ? p.gender : 'Not Provided'),
-              _buildRow('Admission Date', _formatDate(p.admissionDate)),
+              _profileRow(
+                icon: Icons.calendar_month_outlined,
+                color: const Color(0xFF0875E8),
+                background: const Color(0xFFEDF5FF),
+                label: 'Date of Birth',
+                value: _formatDate(p.dateOfBirth),
+              ),
+              _profileRow(
+                icon: Icons.wc_outlined,
+                color: const Color(0xFF805AD5),
+                background: const Color(0xFFF3EEFF),
+                label: 'Gender',
+                value: p.gender.isNotEmpty ? p.gender : 'Not Provided',
+              ),
+              _profileRow(
+                icon: Icons.event_outlined,
+                color: const Color(0xFF0E9F6E),
+                background: const Color(0xFFEBFAF2),
+                label: 'Admission Date',
+                value: _formatDate(p.admissionDate),
+              ),
               if (p.phone != null && p.phone!.trim().isNotEmpty)
-                _buildRow('Primary Phone', p.phone!.trim()),
+                _profileRow(
+                  icon: Icons.call_outlined,
+                  color: const Color(0xFF0875E8),
+                  background: const Color(0xFFEDF5FF),
+                  label: 'Primary Phone',
+                  value: p.phone!.trim(),
+                ),
               if (p.email != null && p.email!.trim().isNotEmpty)
-                _buildRow('Email', p.email!.trim()),
+                _profileRow(
+                  icon: Icons.mail_outline,
+                  color: const Color(0xFF805AD5),
+                  background: const Color(0xFFF3EEFF),
+                  label: 'Email',
+                  value: p.email!.trim(),
+                ),
               if (p.fatherName != null && p.fatherName!.trim().isNotEmpty)
-                _buildRow("Father's Name", p.fatherName!.trim()),
+                _profileRow(
+                  icon: Icons.person_outline,
+                  color: const Color(0xFF0875E8),
+                  background: const Color(0xFFEDF5FF),
+                  label: "Father's Name",
+                  value: p.fatherName!.trim(),
+                ),
               if (p.motherName != null && p.motherName!.trim().isNotEmpty)
-                _buildRow("Mother's Name", p.motherName!.trim()),
+                _profileRow(
+                  icon: Icons.person_outline,
+                  color: const Color(0xFFE84767),
+                  background: const Color(0xFFFFEFF2),
+                  label: "Mother's Name",
+                  value: p.motherName!.trim(),
+                ),
               if (p.guardianName != null && p.guardianName!.trim().isNotEmpty)
-                _buildRow("Guardian's Name", p.guardianName!.trim()),
+                _profileRow(
+                  icon: Icons.people_outline,
+                  color: const Color(0xFF805AD5),
+                  background: const Color(0xFFF3EEFF),
+                  label: "Guardian's Name",
+                  value: p.guardianName!.trim(),
+                ),
               if (p.address != null && p.address!.trim().isNotEmpty)
-                _buildRow('Address', p.address!.trim()),
+                _profileRow(
+                  icon: Icons.location_on_outlined,
+                  color: const Color(0xFF0E9F6E),
+                  background: const Color(0xFFEBFAF2),
+                  label: 'Address',
+                  value: p.address!.trim(),
+                ),
               if (p.caste != null && p.caste!.trim().isNotEmpty)
-                _buildRow('Category / Caste', p.caste!.trim()),
+                _profileRow(
+                  icon: Icons.category_outlined,
+                  color: const Color(0xFFE89B21),
+                  background: const Color(0xFFFFF6E5),
+                  label: 'Category / Caste',
+                  value: p.caste!.trim(),
+                ),
               if (p.religion != null && p.religion!.trim().isNotEmpty)
-                _buildRow('Religion', p.religion!.trim()),
+                _profileRow(
+                  icon: Icons.auto_awesome_outlined,
+                  color: const Color(0xFFE84767),
+                  background: const Color(0xFFFFEFF2),
+                  label: 'Religion',
+                  value: p.religion!.trim(),
+                ),
               if (p.nationality != null && p.nationality!.trim().isNotEmpty)
-                _buildRow('Nationality', p.nationality!.trim()),
+                _profileRow(
+                  icon: Icons.public_outlined,
+                  color: const Color(0xFF0E9F6E),
+                  background: const Color(0xFFEBFAF2),
+                  label: 'Nationality',
+                  value: p.nationality!.trim(),
+                ),
               if (p.studentAadhar != null && p.studentAadhar!.trim().isNotEmpty)
-                _buildRow('Student Aadhar', p.studentAadhar!.trim()),
+                _profileRow(
+                  icon: Icons.fingerprint_outlined,
+                  color: const Color(0xFF805AD5),
+                  background: const Color(0xFFF3EEFF),
+                  label: 'Student Aadhar',
+                  value: p.studentAadhar!.trim(),
+                ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           if (extraRows.isNotEmpty) ...[
             _buildSectionCard(
               title: 'Additional Enrollment Details',
+              icon: Icons.school_outlined,
+              iconColor: const Color(0xFF0E9F6E),
+              iconBackground: const Color(0xFFEBFAF2),
               rows: extraRows,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ],
 
-          // Editable Emergency & Health Information
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+          _buildSectionCard(
+            title: 'Emergency & Health Details',
+            icon: Icons.health_and_safety_outlined,
+            iconColor: const Color(0xFFE84767),
+            iconBackground: const Color(0xFFFFEFF2),
+            trailing: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF0875E8),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.edit_outlined, size: 15),
+              label: const Text(
+                'Edit',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              onPressed: () => _showEditDialog(context, p),
             ),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Emergency & Health Details',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryText,
-                      ),
-                    ),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: const Icon(Icons.edit_outlined, size: 14),
-                      label: const Text('Edit', style: TextStyle(fontSize: 13)),
-                      onPressed: () => _showEditDialog(context, p),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _buildRow(
-                  'Emergency Phone',
-                  (p.emergencyPhone != null && p.emergencyPhone!.trim().isNotEmpty)
-                      ? p.emergencyPhone!.trim()
-                      : 'Not Provided',
-                ),
-                _buildRow(
-                  'Blood Group',
-                  (p.bloodGroup != null && p.bloodGroup!.trim().isNotEmpty)
-                      ? p.bloodGroup!.trim()
-                      : 'Not Provided',
-                ),
-                _buildRow(
-                  'Medical Notes',
-                  (p.medicalNotes != null && p.medicalNotes!.trim().isNotEmpty)
-                      ? p.medicalNotes!.trim()
-                      : 'None recorded',
-                ),
-                _buildRow(
-                  'Medical / ID Document',
-                  (p.documentUrl != null && p.documentUrl!.isNotEmpty)
-                      ? 'Document Uploaded'
-                      : 'None Attached',
-                ),
-              ],
-            ),
+            rows: [
+              _profileRow(
+                icon: Icons.call_outlined,
+                color: const Color(0xFF0875E8),
+                background: const Color(0xFFEDF5FF),
+                label: 'Emergency Phone',
+                value:
+                    (p.emergencyPhone != null &&
+                        p.emergencyPhone!.trim().isNotEmpty)
+                    ? p.emergencyPhone!.trim()
+                    : 'Not Provided',
+              ),
+              _profileRow(
+                icon: Icons.bloodtype_outlined,
+                color: const Color(0xFFE84767),
+                background: const Color(0xFFFFEFF2),
+                label: 'Blood Group',
+                value: (p.bloodGroup != null && p.bloodGroup!.trim().isNotEmpty)
+                    ? p.bloodGroup!.trim()
+                    : 'Not Provided',
+              ),
+              _profileRow(
+                icon: Icons.monitor_heart_outlined,
+                color: const Color(0xFF0E9F6E),
+                background: const Color(0xFFEBFAF2),
+                label: 'Medical Notes',
+                value:
+                    (p.medicalNotes != null &&
+                        p.medicalNotes!.trim().isNotEmpty)
+                    ? p.medicalNotes!.trim()
+                    : 'None recorded',
+              ),
+              _profileRow(
+                icon: Icons.description_outlined,
+                color: const Color(0xFF805AD5),
+                background: const Color(0xFFF3EEFF),
+                label: 'Medical / ID Document',
+                value: (p.documentUrl != null && p.documentUrl!.isNotEmpty)
+                    ? 'Document Uploaded'
+                    : 'None Attached',
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // School Contact Details (Real DB records only — no hardcoded strings)
           _buildSectionCard(
             title: 'School Contact & Institutional Details',
+            icon: Icons.account_balance_outlined,
+            iconColor: const Color(0xFF805AD5),
+            iconBackground: const Color(0xFFF3EEFF),
             rows: schoolRows,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Account Security & Change Password
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
-            ),
-            padding: const EdgeInsets.all(16),
+          _buildCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Account Security',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primaryText,
-                  ),
+                _buildCardHeading(
+                  title: 'Account Security',
+                  icon: Icons.shield_outlined,
+                  iconColor: const Color(0xFF805AD5),
+                  iconBackground: const Color(0xFFF3EEFF),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 const Text(
                   'Change your password anytime to protect your personal account.',
-                  style: TextStyle(fontSize: 12, color: AppColors.secondaryText),
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: AppColors.secondaryText,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -468,7 +681,10 @@ class StudentProfileView extends StatelessWidget {
                     icon: const Icon(Icons.key, size: 16),
                     label: const Text(
                       'Change Password',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -480,66 +696,186 @@ class StudentProfileView extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionCard({required String title, required List<Widget> rows}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      padding: const EdgeInsets.all(16),
+  static const _profileIconColors = [
+    Color(0xFF0875E8),
+    Color(0xFF805AD5),
+    Color(0xFF0E9F6E),
+    Color(0xFFE84767),
+  ];
+
+  static const _profileIconBackgrounds = [
+    Color(0xFFEDF5FF),
+    Color(0xFFF3EEFF),
+    Color(0xFFEBFAF2),
+    Color(0xFFFFEFF2),
+  ];
+
+  _StudentProfileRow _profileRow({
+    required IconData icon,
+    required Color color,
+    required Color background,
+    required String label,
+    required String value,
+  }) {
+    return _StudentProfileRow(
+      icon: icon,
+      iconColor: color,
+      iconBackground: background,
+      label: label,
+      value: value,
+    );
+  }
+
+  Widget _buildSectionCard({
+    required String title,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBackground,
+    required List<_StudentProfileRow> rows,
+    Widget? trailing,
+  }) {
+    return _buildCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryText,
-            ),
+          _buildCardHeading(
+            title: title,
+            icon: icon,
+            iconColor: iconColor,
+            iconBackground: iconBackground,
+            trailing: trailing,
           ),
-          const SizedBox(height: 12),
-          ...rows,
+          const SizedBox(height: 6),
+          for (var index = 0; index < rows.length; index++)
+            _buildInfoRow(rows[index], isLast: index == rows.length - 1),
         ],
       ),
     );
   }
 
-  Widget _buildRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: AppColors.primaryText,
-              ),
-            ),
+  Widget _buildCard({required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE7EDF5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x080D2445),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
+      child: child,
+    );
+  }
+
+  Widget _buildCardHeading({
+    required String title,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBackground,
+    Widget? trailing,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: iconBackground,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 15, color: iconColor),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primaryText,
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+  }
+
+  Widget _buildInfoRow(_StudentProfileRow row, {bool isLast = false}) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: row.iconBackground,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(row.icon, size: 15, color: row.iconColor),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  row.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 5,
+                child: Text(
+                  row.value.isEmpty ? '—' : row.value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!isLast)
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF0F3F8)),
+      ],
     );
   }
 
   void _showEditDialog(BuildContext context, StudentProfileModel profile) {
-    final phoneController = TextEditingController(text: profile.emergencyPhone ?? '');
-    final bloodGroupController = TextEditingController(text: profile.bloodGroup ?? '');
-    final notesController = TextEditingController(text: profile.medicalNotes ?? '');
+    final phoneController = TextEditingController(
+      text: profile.emergencyPhone ?? '',
+    );
+    final bloodGroupController = TextEditingController(
+      text: profile.bloodGroup ?? '',
+    );
+    final notesController = TextEditingController(
+      text: profile.medicalNotes ?? '',
+    );
     String? docUrl = profile.documentUrl;
-    String? docName = (profile.documentUrl != null && profile.documentUrl!.isNotEmpty)
+    String? docName =
+        (profile.documentUrl != null && profile.documentUrl!.isNotEmpty)
         ? 'Medical_or_ID_Document.pdf'
         : null;
 
@@ -641,12 +977,16 @@ class StudentProfileView extends StatelessWidget {
                             }
                           },
                           icon: const Icon(Icons.upload_file, size: 14),
-                          label: const Text('Attach Document (Optional)',
-                              style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'Attach Document (Optional)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(color: AppColors.border),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                           ),
                         ),
                       ] else ...[
@@ -694,13 +1034,13 @@ class StudentProfileView extends StatelessWidget {
                 final newNotes = notesController.text.trim();
 
                 context.read<ProfileBloc>().add(
-                      UpdateStudentProfileEvent(
-                        emergencyPhone: newPhone.isNotEmpty ? newPhone : null,
-                        bloodGroup: newBlood.isNotEmpty ? newBlood : null,
-                        medicalNotes: newNotes.isNotEmpty ? newNotes : null,
-                        documentUrl: docUrl,
-                      ),
-                    );
+                  UpdateStudentProfileEvent(
+                    emergencyPhone: newPhone.isNotEmpty ? newPhone : null,
+                    bloodGroup: newBlood.isNotEmpty ? newBlood : null,
+                    medicalNotes: newNotes.isNotEmpty ? newNotes : null,
+                    documentUrl: docUrl,
+                  ),
+                );
                 Navigator.pop(dialogCtx);
               },
               child: const Text('Save Changes'),
