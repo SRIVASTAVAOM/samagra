@@ -30,6 +30,7 @@ import marksRoutes from './modules/marks_entry/marks.routes';
 import { menuAccessGuard } from './modules/admin_users/access.guard';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Security and utility middlewares
 app.use(helmet({

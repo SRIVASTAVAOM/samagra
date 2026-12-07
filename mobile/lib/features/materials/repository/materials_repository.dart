@@ -60,14 +60,39 @@ class MaterialsRepository {
     String contentType, {
     void Function(int sent, int total)? onProgress,
   }) async {
-    final headers = <String, dynamic>{
-      'Content-Type': contentType.isNotEmpty ? contentType : 'application/octet-stream',
-    };
+    var resolvedUploadUrl = uploadUrl;
+    final uploadUri = Uri.tryParse(uploadUrl);
+    final apiUri = Uri.tryParse(ApiEndpoints.baseUrl);
+    if (uploadUri != null &&
+        apiUri != null &&
+        uploadUri.scheme == 'http' &&
+        apiUri.scheme == 'https' &&
+        uploadUri.host.isNotEmpty &&
+        uploadUri.host == apiUri.host) {
+      resolvedUploadUrl = uploadUri
+          .replace(
+            scheme: 'https',
+            port: uploadUri.port == 80 ? apiUri.port : uploadUri.port,
+          )
+          .toString();
+    }
 
-    await _storageDio.put(
-      uploadUrl,
+    final options = Options(
+      headers: {
+        'Content-Type': contentType.isNotEmpty
+            ? contentType
+            : 'application/octet-stream',
+      },
+    );
+    final uploadPath = Uri.tryParse(resolvedUploadUrl)?.path ?? '';
+    final upload = uploadPath.contains('/api/v1/materials/storage-upload')
+        ? _storageDio.post
+        : _storageDio.put;
+
+    await upload(
+      resolvedUploadUrl,
       data: fileBytes,
-      options: Options(headers: headers),
+      options: options,
       onSendProgress: onProgress,
     );
   }
