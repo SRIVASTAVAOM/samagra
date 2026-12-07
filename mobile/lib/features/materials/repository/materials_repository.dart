@@ -60,39 +60,14 @@ class MaterialsRepository {
     String contentType, {
     void Function(int sent, int total)? onProgress,
   }) async {
-    final uploadUri = Uri.tryParse(uploadUrl);
-    final apiUri = Uri.tryParse(_client.dio.options.baseUrl);
-    final isBackendFallback =
-        uploadUrl.contains('/api/v1/materials/upload') ||
-        (uploadUri != null &&
-            apiUri != null &&
-            uploadUri.host.isNotEmpty &&
-            uploadUri.host == apiUri.host);
-
-    if (isBackendFallback) {
-      await _client.dio.put(
-        uploadUrl,
-        data: fileBytes,
-        options: Options(
-          headers: {
-            'Content-Type': contentType,
-            'Content-Length': fileBytes.length,
-          },
-        ),
-        onSendProgress: onProgress,
-      );
-      return;
-    }
+    final headers = <String, dynamic>{
+      'Content-Type': contentType.isNotEmpty ? contentType : 'application/octet-stream',
+    };
 
     await _storageDio.put(
       uploadUrl,
       data: fileBytes,
-      options: Options(
-        headers: {
-          'Content-Type': contentType,
-          'Content-Length': fileBytes.length,
-        },
-      ),
+      options: Options(headers: headers),
       onSendProgress: onProgress,
     );
   }
