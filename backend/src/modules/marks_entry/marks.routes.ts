@@ -51,7 +51,7 @@ router.use(authenticateToken, requireRole(['ADMIN', 'TEACHER']) as any);
 
 const uuid = z.string().uuid();
 const key = z.string().regex(/^[a-z0-9_-]{2,40}$/);
-const sheetQ = z.object({ sessionId: uuid, classId: uuid, sectionId: uuid, testKey: key });
+const sheetQ = z.object({ sessionId: uuid, classId: uuid, sectionId: uuid, testKey: key, subjectId: uuid.optional() });
 const termQ = z.object({ sessionId: uuid, classId: uuid, sectionId: uuid, termKey: key });
 
 async function session(db: Db, schoolId: string, sessionId: string) {
@@ -78,9 +78,15 @@ async function open(req: AuthenticatedRequest, db: Db, q: { sessionId: string; c
 }
 
 /** Scholastic subjects of a test, with whether this user may enter them. */
-function subjectsFor(g: Group, scope: Scope, classId: string, sectionId: string, testKey: string) {
+function subjectsFor(g: Group, scope: Scope, classId: string, sectionId: string, testKey: string, subjectId?: string) {
+  const sectionKey = cs(classId, sectionId);
+  const selectedSubjectName = subjectId
+    ? scope.subjectNamesById.get(sectionKey)?.get(subjectId)
+    : undefined;
   return g.structure.subjects
     .filter((s) => s.kind === 'SCHOLASTIC' && !s.skipTests.includes(testKey))
+    .filter((s) => !subjectId || s.subjectId === subjectId ||
+      (s.subjectId === null && selectedSubjectName !== undefined && s.name.trim().toLowerCase() === selectedSubjectName))
     .map((s) => ({ key: s.key, name: s.name, subjectId: s.subjectId, editable: canSubject(scope, classId, sectionId, s.subjectId, s.name) }))
     // Subject teachers see only their own subjects; the admin and class teacher see all
     .filter((s) => isClassTeacher(scope, classId, sectionId) || s.editable);
@@ -128,23 +134,102 @@ router.get('/context', h(async (req, res) => {
   if (!sessionId) { ok(res, { sessions, sessionId: null, isAdmin: w.admin, classes: [] }); return; }
   await session(pool, w.schoolId, sessionId);
   const scope = await scopeOf(pool, w, sessionId);
+  const sectionIds = [...new Set(
+    [...scope.classTeacher, ...scope.subjects.keys()]
+      .map((section) => section.slice(section.indexOf('|') + 1))
+      .filter(Boolean),
+  )];
   const rows = await many(pool, `
-    SELECT c.id AS class_id, c.name AS class_name, g.id AS group_id, g.structure,
-           COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.name) FROM sections s
-                      WHERE s.class_id = c.id AND (s.is_active OR EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.section_id = s.id AND e.session_id = $2))), '[]') AS sections,
-           COALESCE((SELECT json_agg(l.test_key) FROM exam_locks l WHERE l.session_id = $2 AND l.class_id = c.id), '[]') AS locked
-      FROM exam_group_classes gc JOIN exam_groups g ON g.id = gc.group_id JOIN classes c ON c.id = gc.class_id
-     WHERE gc.session_id = $2 AND g.school_id = $1
-     ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name`, [w.schoolId, sessionId]);
-  const classes = rows.map((r) => ({
-    id: r.class_id, name: r.class_name, groupId: Number(r.group_id), locked: r.locked as string[],
-    sections: (r.sections as { id: string; name: string }[])
-      .filter((s) => canSee(scope, r.class_id, s.id))
-      .map((s) => ({ ...s, role: scope.admin ? 'ADMIN' : scope.classTeacher.has(cs(r.class_id, s.id)) ? 'CLASS_TEACHER' : 'SUBJECT_TEACHER' })),
-    terms: (r.structure as Group['structure']).terms.map((t) => ({
-      key: t.key, name: t.name, attendance: t.attendance.mode, tests: t.tests.map((x) => ({ key: x.key, name: x.name, maxMarks: x.maxMarks })),
-    })),
-  })).filter((c) => c.sections.length);
+    SELECT c.id AS class_id, c.name AS class_name, g.group_id, g.structure,
+           s.id AS section_id, s.name AS section_name,
+           COALESCE((SELECT json_agg(l.test_key ORDER BY l.test_key) FROM exam_locks l WHERE l.session_id = $2 AND l.class_id = c.id), '[]') AS locked
+      FROM classes c
+      JOIN sections s ON s.class_id = c.id
+      LEFT JOIN LATERAL (
+        SELECT eg.id AS group_id, eg.structure
+          FROM exam_group_classes gc
+          JOIN exam_groups eg ON eg.id = gc.group_id AND eg.school_id = $1
+         WHERE gc.session_id = $2 AND gc.class_id = c.id
+         ORDER BY eg.id
+         LIMIT 1
+      ) g ON TRUE
+     WHERE c.school_id = $1
+       AND (
+         s.id = ANY($3::uuid[])
+         OR ($4::boolean AND g.group_id IS NOT NULL
+             AND (s.is_active OR EXISTS (SELECT 1 FROM fee_enrollments e WHERE e.section_id = s.id AND e.session_id = $2)))
+       )
+     ORDER BY c.sort_order NULLS LAST,
+              NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST,
+              c.name, s.name`, [w.schoolId, sessionId, sectionIds, scope.admin]);
+  type ContextClass = {
+    id: string;
+    name: string;
+    groupId: number | null;
+    configured: boolean;
+    locked: string[];
+    sections: {
+      id: string;
+      name: string;
+      role: 'ADMIN' | 'CLASS_TEACHER' | 'SUBJECT_TEACHER';
+      subjectIdsByTest: Record<string, string[]>;
+    }[];
+    terms: { key: string; name: string; attendance: 'AUTO' | 'MANUAL'; tests: { key: string; name: string; maxMarks: number }[] }[];
+  };
+  const classesById = new Map<string, ContextClass>();
+  for (const r of rows) {
+    const structure = r.structure as Group['structure'] | null;
+    let cls = classesById.get(r.class_id);
+    if (!cls) {
+      cls = {
+        id: r.class_id,
+        name: r.class_name,
+        groupId: r.group_id === null ? null : Number(r.group_id),
+        configured: r.group_id !== null,
+        locked: Array.isArray(r.locked) ? r.locked as string[] : [],
+        sections: [],
+        terms: structure?.terms.map((t) => ({
+          key: t.key,
+          name: t.name,
+          attendance: t.attendance.mode,
+          tests: t.tests.map((x) => ({ key: x.key, name: x.name, maxMarks: x.maxMarks })),
+        })) ?? [],
+      };
+      classesById.set(r.class_id, cls);
+    }
+    const sectionKey = cs(r.class_id, r.section_id);
+    const allocatedSubjectIds = [...(scope.subjects.get(sectionKey) ?? [])];
+    const allocatedSubjectNames = scope.subjectNamesById.get(sectionKey) ?? new Map<string, string>();
+    const subjectIdsByTest = Object.fromEntries((structure?.terms ?? []).flatMap((term) =>
+      term.tests.map((test) => {
+        const subjectIds = new Set<string>();
+        for (const subject of structure?.subjects ?? []) {
+          if (subject.kind !== 'SCHOLASTIC' || subject.skipTests.includes(test.key)) continue;
+          const subjectName = subject.name.trim().toLowerCase();
+          const allowed = isClassTeacher(scope, r.class_id, r.section_id) ||
+            (subject.subjectId
+              ? scope.subjects.get(sectionKey)?.has(subject.subjectId) === true
+              : scope.subjectNames.get(sectionKey)?.has(subjectName) === true);
+          if (!allowed) continue;
+          if (subject.subjectId) {
+            subjectIds.add(subject.subjectId);
+          } else {
+            for (const subjectId of allocatedSubjectIds) {
+              if (allocatedSubjectNames.get(subjectId) === subjectName) subjectIds.add(subjectId);
+            }
+          }
+        }
+        return [test.key, [...subjectIds]];
+      }),
+    ));
+    cls.sections.push({
+      id: r.section_id,
+      name: r.section_name,
+      role: scope.admin ? 'ADMIN' : scope.classTeacher.has(cs(r.class_id, r.section_id)) ? 'CLASS_TEACHER' : 'SUBJECT_TEACHER',
+      subjectIdsByTest,
+    });
+  }
+  const classes = [...classesById.values()];
   ok(res, { sessions, sessionId, isAdmin: w.admin, classes });
 }));
 
@@ -152,7 +237,7 @@ router.get('/sheet', h(async (req, res) => {
   const q = sheetQ.parse(req.query);
   const { scope, group, names } = await open(req, pool, q);
   const { term, test } = testOf(group, q.testKey);
-  const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey);
+  const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey, q.subjectId);
   const students = await studentsOf(pool, req.user!.schoolId, q.sessionId, q.classId, q.sectionId);
   const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`,
     [q.sessionId, q.testKey, students.map((s) => s.id)]);
@@ -161,11 +246,14 @@ router.get('/sheet', h(async (req, res) => {
   const lock = await isLocked(pool, q.sessionId, q.classId, q.testKey);
   const status = sheetIssues(scope, q.classId, q.sectionId, test.name, subjects.length, students.length, !!lock);
   ok(res, {
+    configured: true,
     className: names.className, sectionName: names.sectionName, groupName: group.name,
     term: { key: term.key, name: term.name }, test: { key: test.key, name: test.name, maxMarks: test.maxMarks },
     subjects: subjects.map(({ subjectId: _s, ...x }) => x), students, marks,
     locked: lock ? { at: lock.locked_at, by: lock.locked_by_name ?? 'Admin' } : null,
     status,
+    canEdit: !lock && students.length > 0 && subjects.some((subject) => subject.editable),
+    reason: status[0]?.message ?? null,
     canLock: scope.admin,
   });
 }));
@@ -179,7 +267,7 @@ async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<t
     throw new AppError(423, 'LOCKED', `${test.name} is locked for this class. Ask the admin to unlock it`);
   }
   const students = new Map((await studentsOf(c, w.schoolId, q.sessionId, q.classId, q.sectionId)).map((s) => [s.id, s]));
-  const availableSubjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey);
+  const availableSubjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey, q.subjectId);
   const issues = sheetIssues(scope, q.classId, q.sectionId, test.name, availableSubjects.length, students.size, false);
   const blocker = issues[0];
   if (blocker) throw badRequest(blocker.code, blocker.message);
@@ -240,7 +328,7 @@ router.put('/sheet', h(async (req, res) => {
     const { w, scope, group } = await open(req, c, b);
     return saveMarks(c, w, scope, group, b, b.entries, 'MARKS');
   });
-  ok(res, { changed });
+  ok(res, { changed, configured: true, locked: false, canEdit: true, reason: null });
 }));
 
 // ---------------------------------------------------------------------------
@@ -248,7 +336,7 @@ router.get('/excel', h(async (req, res) => {
   const q = sheetQ.parse(req.query);
   const { scope, group, names } = await open(req, pool, q);
   const { term, test } = testOf(group, q.testKey);
-  const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey).filter((s) => s.editable);
+  const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey, q.subjectId).filter((s) => s.editable);
   if (!subjects.length) throw badRequest('NO_SUBJECTS', 'You have no subject to enter in this test');
   const students = await studentsOf(pool, req.user!.schoolId, q.sessionId, q.classId, q.sectionId);
   const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`, [q.sessionId, q.testKey, students.map((s) => s.id)]);

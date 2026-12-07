@@ -9,6 +9,7 @@ class TeacherMarksEntryView extends StatefulWidget {
   final String sessionId;
   final String classId;
   final String sectionId;
+  final String? subjectId;
   final String testKey;
 
   const TeacherMarksEntryView({
@@ -16,6 +17,7 @@ class TeacherMarksEntryView extends StatefulWidget {
     required this.sessionId,
     required this.classId,
     required this.sectionId,
+    this.subjectId,
     required this.testKey,
   });
 
@@ -96,6 +98,7 @@ class _TeacherMarksEntryViewState extends State<TeacherMarksEntryView> {
           'classId': widget.classId,
           'sectionId': widget.sectionId,
           'testKey': widget.testKey,
+          if (widget.subjectId != null) 'subjectId': widget.subjectId,
         },
       );
       final payload = response.data;
@@ -224,6 +227,7 @@ class _TeacherMarksEntryViewState extends State<TeacherMarksEntryView> {
           'classId': widget.classId,
           'sectionId': widget.sectionId,
           'testKey': widget.testKey,
+          if (widget.subjectId != null) 'subjectId': widget.subjectId,
           'entries': entries,
         },
       );
@@ -254,6 +258,7 @@ class _TeacherMarksEntryViewState extends State<TeacherMarksEntryView> {
   Widget build(BuildContext context) {
     final selectedSubject = _subject(_selectedSubjectKey);
     final canEdit =
+        _sheet?['canEdit'] == true &&
         !_locked &&
         _students.isNotEmpty &&
         selectedSubject?['editable'] == true;

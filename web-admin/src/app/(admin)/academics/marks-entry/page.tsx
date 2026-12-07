@@ -20,14 +20,14 @@ import {
 interface Test { key: string; name: string; maxMarks: number }
 interface Term { key: string; name: string; attendance: 'AUTO' | 'MANUAL'; tests: Test[] }
 interface SectionOpt { id: string; name: string; role: 'ADMIN' | 'CLASS_TEACHER' | 'SUBJECT_TEACHER' }
-interface ClassOpt { id: string; name: string; groupId: number; locked: string[]; sections: SectionOpt[]; terms: Term[] }
+interface ClassOpt { id: string; name: string; groupId: number | null; configured: boolean; locked: string[]; sections: SectionOpt[]; terms: Term[] }
 interface Context { sessions: { id: string; label: string; is_current: boolean }[]; sessionId: string | null; isAdmin: boolean; classes: ClassOpt[] }
 interface Student { id: string; adm_no: string; roll_no: string | null; name: string }
 interface Sheet {
   className: string; sectionName: string; term: { key: string; name: string }; test: Test;
   subjects: { key: string; name: string; editable: boolean }[]; students: Student[];
   marks: Record<string, Record<string, number | 'AB'>>; locked: { at: string; by: string } | null;
-  status?: { code: string; message: string }[]; canLock: boolean;
+  status?: { code: string; message: string }[]; configured: boolean; canEdit: boolean; reason: string | null; canLock: boolean;
 }
 type Tab = 'marks' | 'term' | 'status' | 'log';
 
@@ -85,11 +85,12 @@ function MarksEntry() {
   const [tab, setTab] = useState<Tab>('marks');
   const dirtyRef = useRef(false);
 
-  const loadCtx = useCallback((sid?: string) => api<Context>('GET', `/context${sid ? `?sessionId=${sid}` : ''}`).then((c) => {
+  const loadCtx = useCallback((sid?: string, resetSelection = false) => api<Context>('GET', `/context${sid ? `?sessionId=${sid}` : ''}`).then((c) => {
     setCtx(c); setError(null);
     setSessionId(c.sessionId ?? '');
     const first = c.classes[0];
-    setClassId((cur) => (c.classes.some((x) => x.id === cur) ? cur : first?.id ?? ''));
+    setClassId((cur) => resetSelection ? first?.id ?? '' : (c.classes.some((x) => x.id === cur) ? cur : first?.id ?? ''));
+    if (resetSelection) setSectionId('');
   }).catch((e: unknown) => {
     setError(e instanceof ApiError && e.statusCode === 404 ? 'Marks Entry is not available on the server yet. Deploy the latest backend, then reload this page.' : errText(e));
   }), []);
@@ -123,14 +124,14 @@ function MarksEntry() {
       <PageHeader title="Marks Entry" sub="Enter marks test-wise for a class and section. Use AB for absent. Marks can be whole or .5, up to the test's maximum." />
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <Field label="Session">
-          <Select value={sessionId} onChange={(e) => { const v = e.target.value; guard(() => { setSessionId(v); loadCtx(v); }); }}>
+          <Select value={sessionId} onChange={(e) => { const v = e.target.value; guard(() => { setSessionId(v); setClassId(''); setSectionId(''); void loadCtx(v, true); }); }}>
             {ctx.sessions.map((s) => <option key={s.id} value={s.id}>{s.label}{s.is_current ? ' (current)' : ''}</option>)}
           </Select>
         </Field>
         <Field label="Class">
           <Select value={classId} onChange={(e) => { const v = e.target.value; guard(() => { setClassId(v); setSectionId(''); }); }} disabled={!ctx.classes.length}>
             {!ctx.classes.length && <option value="">No class</option>}
-            {ctx.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {ctx.classes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.configured ? '' : ' (No Exam Setup)'}</option>)}
           </Select>
         </Field>
         <Field label="Section">
@@ -150,19 +151,26 @@ function MarksEntry() {
         <Notice kind="info">
           {ctx.isAdmin
             ? 'No class has an Exam Setup in this session yet. Add classes to a class group in Academics → Exam Setup first.'
-            : 'You are not a class teacher or subject teacher of any class with an Exam Setup in this session. Ask the admin to check Teacher Allocations.'}
+            : 'You have no class or section allocation in this session. Ask the admin to check Teacher Allocations.'}
         </Notice>
       ) : (
         <>
+          {cls && !cls.configured && (
+            <div className="mb-4">
+              <Notice kind="info">No Exam Setup is configured for {cls.name} in this session. Add this class to a class group in Academics → Exam Setup before entering marks or term data.</Notice>
+            </div>
+          )}
           <Tabs<Tab> value={tab} onChange={(t) => guard(() => setTab(t))} items={[['marks', 'Enter Marks'], ['term', 'Term Data'], ['status', 'Status'], ['log', 'Change Log']]} />
           <div className="mt-4">
-            {tab === 'marks' && cls && effectiveSection && (
+            {tab === 'marks' && cls?.configured && effectiveSection && (
               <MarksTab key={`${sessionId}|${cls.id}|${effectiveSection}`} sessionId={sessionId} cls={cls} sectionId={effectiveSection}
                 setDirty={(d) => { dirtyRef.current = d; }} guard={guard} onLockChange={() => loadCtx(sessionId)} />
             )}
-            {tab === 'term' && cls && effectiveSection && (
+            {tab === 'term' && cls?.configured && effectiveSection && (
               <TermTab key={`${sessionId}|${cls.id}|${effectiveSection}`} sessionId={sessionId} cls={cls} sectionId={effectiveSection} setDirty={(d) => { dirtyRef.current = d; }} guard={guard} />
             )}
+            {tab === 'marks' && cls && !cls.configured && <Notice kind="info">Marks cannot be entered until {cls.name} has an Exam Setup in this session.</Notice>}
+            {tab === 'term' && cls && !cls.configured && <Notice kind="info">Term data is unavailable until {cls.name} has an Exam Setup in this session.</Notice>}
             {tab === 'status' && (
               <StatusTab sessionId={sessionId} onOpen={(c, s) => { setClassId(c); setSectionId(s); setTab('marks'); }} />
             )}
@@ -293,7 +301,7 @@ function MarksTab({ sessionId, cls, sectionId, setDirty, guard, onLockChange }: 
           <Btn onClick={() => fileRef.current?.click()} disabled={busy || !sheet || locked || !editableCount}><Upload size={15} className="mr-1 inline" />Upload Excel</Btn>
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="Marks Excel file"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) guard(() => { void uploadFile(f); }); }} />
-          <Btn kind="primary" onClick={save} disabled={busy || locked || !changed.length || invalid > 0}>
+          <Btn kind="primary" onClick={save} disabled={busy || locked || !sheet?.canEdit || !changed.length || invalid > 0}>
             <Save size={15} className="mr-1 inline" />{busy ? 'Saving…' : `Save${changed.length ? ` (${changed.length})` : ''}`}
           </Btn>
         </div>
@@ -342,8 +350,8 @@ function MarksTab({ sessionId, cls, sectionId, setDirty, guard, onLockChange }: 
                               data-r={r} data-c={c}
                               aria-label={`${st.name} ${s.name}`}
                               value={v}
-                              disabled={locked || !s.editable}
-                              title={bad ?? (s.editable ? undefined : 'You cannot enter this subject')}
+                              disabled={locked || !sheet.canEdit || !s.editable}
+                              title={bad ?? (s.editable ? sheet.reason ?? undefined : 'You cannot enter this subject')}
                               inputMode="decimal"
                               onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value.slice(0, 6) }))}
                               onKeyDown={(e) => move(e, r, c)}

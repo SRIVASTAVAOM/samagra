@@ -39,12 +39,20 @@ export interface Scope {
   subjects: Map<string, Set<string>>;
   /** "classId|sectionId" -> normalized subject names from Teacher Allocations */
   subjectNames: Map<string, Set<string>>;
+  /** "classId|sectionId" -> subject id -> normalized name from Teacher Allocations */
+  subjectNamesById: Map<string, Map<string, string>>;
 }
 
 export const cs = (classId: string, sectionId: string | null) => `${classId}|${sectionId ?? ''}`;
 
 export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope> {
-  const scope: Scope = { admin: w.admin, classTeacher: new Set(), subjects: new Map(), subjectNames: new Map() };
+  const scope: Scope = {
+    admin: w.admin,
+    classTeacher: new Set(),
+    subjects: new Map(),
+    subjectNames: new Map(),
+    subjectNamesById: new Map(),
+  };
   if (w.admin || !w.staffId) return scope;
   for (const r of await many(db, `SELECT class_id, section_id FROM staff_assignments WHERE staff_id = $1 AND assignment_type = 'CLASS_TEACHER' AND class_id IS NOT NULL`, [w.staffId])) {
     scope.classTeacher.add(cs(r.class_id, r.section_id));
@@ -71,7 +79,10 @@ export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope>
     if (!scope.subjects.has(k)) scope.subjects.set(k, new Set());
     scope.subjects.get(k)!.add(r.subject_id);
     if (!scope.subjectNames.has(k)) scope.subjectNames.set(k, new Set());
-    scope.subjectNames.get(k)!.add(String(r.subject_name).trim().toLowerCase());
+    const subjectName = String(r.subject_name).trim().toLowerCase();
+    scope.subjectNames.get(k)!.add(subjectName);
+    if (!scope.subjectNamesById.has(k)) scope.subjectNamesById.set(k, new Map());
+    scope.subjectNamesById.get(k)!.set(r.subject_id, subjectName);
   }
   return scope;
 }

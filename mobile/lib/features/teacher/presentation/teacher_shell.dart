@@ -173,10 +173,19 @@ class _TeacherShellState extends State<TeacherShell> {
       final res = await repo.getTeacherAllocations();
       if (mounted) {
         setState(() {
-          _allocations = res;
-          if (res.allocations.isNotEmpty) {
-            _selectedAllocation ??= res.allocations.first;
+          final selectedKey = _selectedAllocation?.compositeKey;
+          TeacherAllocationItem? nextSelection;
+          for (final allocation in res.allocations) {
+            if (allocation.compositeKey == selectedKey) {
+              nextSelection = allocation;
+              break;
+            }
           }
+          if (selectedKey == null && res.allocations.isNotEmpty) {
+            nextSelection = res.allocations.first;
+          }
+          _allocations = res;
+          _selectedAllocation = nextSelection;
           if (_rosterSegment == 0 &&
               (res.homeroom == null || res.homeroom!.classId.isEmpty)) {
             _rosterSegment = 1;
@@ -366,60 +375,46 @@ class _TeacherShellState extends State<TeacherShell> {
   }
 
   String? get _attendanceClassId {
+    if (_selectedAllocation != null) return _selectedAllocation!.classId;
+    if (_allocations?.allocations.isNotEmpty == true) return null;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.classId.isNotEmpty) {
       return _allocations!.homeroom!.classId;
-    }
-    if (widget.user.classId != null && widget.user.classId!.isNotEmpty) {
-      return widget.user.classId;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.classId;
     }
     return null;
   }
 
   String? get _attendanceSectionId {
+    if (_selectedAllocation != null) return _selectedAllocation!.sectionId;
+    if (_allocations?.allocations.isNotEmpty == true) return null;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.sectionId.isNotEmpty) {
       return _allocations!.homeroom!.sectionId;
-    }
-    if (widget.user.sectionId != null && widget.user.sectionId!.isNotEmpty) {
-      return widget.user.sectionId;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.sectionId;
     }
     return null;
   }
 
   String get _attendanceClassName {
+    if (_selectedAllocation != null) return _selectedAllocation!.className;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.className.isNotEmpty) {
       return _allocations!.homeroom!.className;
-    }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.className;
     }
     return 'Assigned Class';
   }
 
   String get _attendanceSectionName {
+    if (_selectedAllocation != null) return _selectedAllocation!.sectionName;
     if (_allocations?.homeroom != null &&
         _allocations!.homeroom!.sectionName.isNotEmpty) {
       return _allocations!.homeroom!.sectionName;
     }
-    if (_allocations?.allocations.isNotEmpty == true) {
-      return _allocations!.allocations.first.sectionName;
-    }
     return 'Section';
   }
 
-  String? get _activeClassId =>
-      _selectedAllocation?.classId ?? widget.user.classId;
+  String? get _activeClassId => _selectedAllocation?.classId;
 
-  String? get _activeSectionId =>
-      _selectedAllocation?.sectionId ?? widget.user.sectionId;
+  String? get _activeSectionId => _selectedAllocation?.sectionId;
 
   String? get _activeSubjectId => _selectedAllocation?.subjectId;
 
@@ -1061,12 +1056,21 @@ class _TeacherShellState extends State<TeacherShell> {
                   children: [
                     _buildAllocationSelectorChips(context),
                     Expanded(
-                      child: ExamsListView(
-                        key: ValueKey('exam-$_activeClassId-$_activeSectionId'),
-                        userRole: 'TEACHER',
-                        classId: _activeClassId,
-                        sectionId: _activeSectionId,
-                      ),
+                      child:
+                          _selectedAllocation == null &&
+                              _allocations?.allocations.isNotEmpty == true
+                          ? _buildNoAssignmentCard(
+                              'Select an available teacher allocation to view its exams and enter marks.',
+                            )
+                          : ExamsListView(
+                              key: ValueKey(
+                                'exam-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                              ),
+                              userRole: 'TEACHER',
+                              classId: _activeClassId,
+                              sectionId: _activeSectionId,
+                              subjectId: _activeSubjectId,
+                            ),
                     ),
                   ],
                 );
