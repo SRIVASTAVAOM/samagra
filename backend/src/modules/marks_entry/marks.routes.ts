@@ -66,7 +66,13 @@ async function open(req: AuthenticatedRequest, db: Db, q: { sessionId: string; c
   await session(db, w.schoolId, q.sessionId);
   const names = await sectionOf(db, w.schoolId, q.classId, q.sectionId);
   const scope = await scopeOf(db, w, q.sessionId);
-  if (!canSee(scope, q.classId, q.sectionId)) throw new AppError(403, 'FORBIDDEN', `You are not a teacher of ${names.className} ${names.sectionName}`);
+  if (!canSee(scope, q.classId, q.sectionId)) {
+    throw new AppError(
+      403,
+      'NO_SUBJECT_ALLOCATION',
+      `No subject allocation was found for you in ${names.className} ${names.sectionName} for the selected session. Ask the admin to check Teacher Allocations.`,
+    );
+  }
   const group = await groupOf(db, w.schoolId, q.sessionId, q.classId);
   return { w, scope, group, names };
 }
@@ -75,9 +81,42 @@ async function open(req: AuthenticatedRequest, db: Db, q: { sessionId: string; c
 function subjectsFor(g: Group, scope: Scope, classId: string, sectionId: string, testKey: string) {
   return g.structure.subjects
     .filter((s) => s.kind === 'SCHOLASTIC' && !s.skipTests.includes(testKey))
-    .map((s) => ({ key: s.key, name: s.name, subjectId: s.subjectId, editable: canSubject(scope, classId, sectionId, s.subjectId) }))
+    .map((s) => ({ key: s.key, name: s.name, subjectId: s.subjectId, editable: canSubject(scope, classId, sectionId, s.subjectId, s.name) }))
     // Subject teachers see only their own subjects; the admin and class teacher see all
     .filter((s) => isClassTeacher(scope, classId, sectionId) || s.editable);
+}
+
+function sheetIssues(
+  scope: Scope,
+  classId: string,
+  sectionId: string,
+  testName: string,
+  subjectCount: number,
+  studentCount: number,
+  locked: boolean,
+) {
+  const issues: { code: string; message: string }[] = [];
+  if (locked) {
+    issues.push({ code: 'LOCKED', message: `${testName} is locked for this class. Ask the admin to unlock it` });
+  }
+  if (!studentCount) {
+    issues.push({
+      code: 'NO_ACTIVE_STUDENTS',
+      message: `No active student enrollments were found for this class and section in the selected session. Check student enrollments before entering marks.`,
+    });
+  }
+  if (!subjectCount) {
+    issues.push(isClassTeacher(scope, classId, sectionId)
+      ? {
+          code: 'NO_TEST_SUBJECTS',
+          message: `No scholastic subjects are available for ${testName}. Check the subjects and skipped tests in Exam Setup.`,
+        }
+      : {
+          code: 'NO_SUBJECT_ALLOCATION',
+          message: `No subject is allocated to you for ${testName} in this class, section, and session. Ask the admin to check Teacher Allocations.`,
+        });
+  }
+  return issues;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,11 +159,13 @@ router.get('/sheet', h(async (req, res) => {
   const marks: Record<string, Record<string, number | 'AB'>> = {};
   for (const r of rows) (marks[r.student_id] ??= {})[r.subject_key] = r.is_absent ? 'AB' : Number(r.marks);
   const lock = await isLocked(pool, q.sessionId, q.classId, q.testKey);
+  const status = sheetIssues(scope, q.classId, q.sectionId, test.name, subjects.length, students.length, !!lock);
   ok(res, {
     className: names.className, sectionName: names.sectionName, groupName: group.name,
     term: { key: term.key, name: term.name }, test: { key: test.key, name: test.name, maxMarks: test.maxMarks },
     subjects: subjects.map(({ subjectId: _s, ...x }) => x), students, marks,
     locked: lock ? { at: lock.locked_at, by: lock.locked_by_name ?? 'Admin' } : null,
+    status,
     canLock: scope.admin,
   });
 }));
@@ -138,7 +179,11 @@ async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<t
     throw new AppError(423, 'LOCKED', `${test.name} is locked for this class. Ask the admin to unlock it`);
   }
   const students = new Map((await studentsOf(c, w.schoolId, q.sessionId, q.classId, q.sectionId)).map((s) => [s.id, s]));
-  const subjects = new Map(subjectsFor(group, scope, q.classId, q.sectionId, q.testKey).map((s) => [s.key, s]));
+  const availableSubjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey);
+  const issues = sheetIssues(scope, q.classId, q.sectionId, test.name, availableSubjects.length, students.size, false);
+  const blocker = issues[0];
+  if (blocker) throw badRequest(blocker.code, blocker.message);
+  const subjects = new Map(availableSubjects.map((s) => [s.key, s]));
   const errors: { row?: string; student?: string; subject?: string; message: string }[] = [];
   const valid: { e: Entry; v: Value | null }[] = [];
   const seen = new Set<string>();

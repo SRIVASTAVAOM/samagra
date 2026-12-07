@@ -37,30 +37,41 @@ export interface Scope {
   classTeacher: Set<string>;
   /** "classId|sectionId" -> subject ids from Teacher Allocations of this session */
   subjects: Map<string, Set<string>>;
+  /** "classId|sectionId" -> normalized subject names from Teacher Allocations */
+  subjectNames: Map<string, Set<string>>;
 }
 
 export const cs = (classId: string, sectionId: string | null) => `${classId}|${sectionId ?? ''}`;
 
 export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope> {
-  const scope: Scope = { admin: w.admin, classTeacher: new Set(), subjects: new Map() };
+  const scope: Scope = { admin: w.admin, classTeacher: new Set(), subjects: new Map(), subjectNames: new Map() };
   if (w.admin || !w.staffId) return scope;
   for (const r of await many(db, `SELECT class_id, section_id FROM staff_assignments WHERE staff_id = $1 AND assignment_type = 'CLASS_TEACHER' AND class_id IS NOT NULL`, [w.staffId])) {
     scope.classTeacher.add(cs(r.class_id, r.section_id));
   }
   for (const r of await many(
     db,
-    `SELECT class_id, section_id, subject_id
-       FROM teacher_subject_allocations
-      WHERE staff_id = $1 AND academic_year_id = $2
+    `SELECT tsa.class_id, tsa.section_id, tsa.subject_id, sub.name AS subject_name
+       FROM teacher_subject_allocations tsa
+       JOIN classes c ON c.id = tsa.class_id AND c.school_id = $3
+       JOIN subjects sub ON sub.id = tsa.subject_id AND sub.school_id = $3
+      WHERE tsa.staff_id = $1
+        AND (tsa.academic_year_id = $2 OR tsa.academic_year_id IS NULL)
      UNION
-     SELECT class_id, section_id, subject_id
-       FROM timetable_slots
-      WHERE teacher_id = $1 AND academic_year_id = $2 AND school_id = $3 AND subject_id IS NOT NULL`,
+     SELECT ts.class_id, ts.section_id, ts.subject_id, sub.name AS subject_name
+       FROM timetable_slots ts
+       JOIN classes c ON c.id = ts.class_id AND c.school_id = $3
+       JOIN subjects sub ON sub.id = ts.subject_id AND sub.school_id = $3
+      WHERE ts.teacher_id = $1 AND ts.school_id = $3
+        AND (ts.academic_year_id = $2 OR ts.academic_year_id IS NULL)
+        AND ts.subject_id IS NOT NULL`,
     [w.staffId, sessionId, w.schoolId]
   )) {
     const k = cs(r.class_id, r.section_id);
     if (!scope.subjects.has(k)) scope.subjects.set(k, new Set());
     scope.subjects.get(k)!.add(r.subject_id);
+    if (!scope.subjectNames.has(k)) scope.subjectNames.set(k, new Set());
+    scope.subjectNames.get(k)!.add(String(r.subject_name).trim().toLowerCase());
   }
   return scope;
 }
@@ -68,9 +79,11 @@ export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope>
 export const isClassTeacher = (s: Scope, classId: string, sectionId: string | null) => s.admin || s.classTeacher.has(cs(classId, sectionId));
 
 /** May the user enter marks of this subject in this class-section? */
-export function canSubject(s: Scope, classId: string, sectionId: string | null, subjectId: string | null) {
+export function canSubject(s: Scope, classId: string, sectionId: string | null, subjectId: string | null, subjectName?: string) {
   if (isClassTeacher(s, classId, sectionId)) return true;
-  return !!subjectId && !!s.subjects.get(cs(classId, sectionId))?.has(subjectId);
+  const k = cs(classId, sectionId);
+  if (subjectId) return !!s.subjects.get(k)?.has(subjectId);
+  return !!subjectName && !!s.subjectNames.get(k)?.has(subjectName.trim().toLowerCase());
 }
 
 /** Any access to this class-section at all? */
@@ -108,7 +121,8 @@ export async function studentsOf(db: Db, schoolId: string, sessionId: string, cl
     SELECT sp.id, sp.admission_number AS adm_no, sp.roll_number AS roll_no,
            TRIM(CONCAT(sp.first_name, ' ', sp.last_name)) AS name
       FROM fee_enrollments e JOIN student_profiles sp ON sp.id = e.student_id
-     WHERE e.school_id = $1 AND e.session_id = $2 AND e.class_id = $3 AND e.section_id IS NOT DISTINCT FROM $4 AND e.exit_status IS NULL
+     WHERE e.school_id = $1 AND e.session_id = $2 AND e.class_id = $3 AND e.section_id IS NOT DISTINCT FROM $4
+       AND e.exit_status IS NULL AND sp.is_active = TRUE
      ORDER BY NULLIF(regexp_replace(COALESCE(sp.roll_number, ''), '\\D', '', 'g'), '')::int NULLS LAST, sp.roll_number, sp.first_name, sp.last_name`,
     [schoolId, sessionId, classId, sectionId]);
 }

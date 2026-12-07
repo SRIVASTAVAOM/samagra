@@ -510,6 +510,7 @@ class _ScheduleOnlineClassSheetState extends State<_ScheduleOnlineClassSheet> {
                   ),
                   items: widget.allocations.map((a) {
                     return DropdownMenuItem(
+                      key: ValueKey(a.compositeKey),
                       value: a,
                       child: Text('${a.className} ${a.sectionName} • ${a.subjectName}',
                           style: const TextStyle(fontSize: 13)),

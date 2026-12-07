@@ -119,6 +119,43 @@ describe('Marks Entry', () => {
     expect(m.subjects).toEqual([{ key: S.maths, name: 'Maths', editable: true }]);
   });
 
+  it('subject teachers can match a custom exam subject to their allocation by normalized name', async () => {
+    const config = structure();
+    config.subjects = config.subjects.map((subject) => subject.key === S.maths
+      ? { ...subject, subjectId: null, name: '  mAtHs  ' }
+      : subject);
+    await st(setup(config), 200);
+    try {
+      const sheet = await st(call('mt', 'get', sheetUrl(ids.c5a)), 200);
+      expect(sheet.subjects).toContainEqual({ key: S.maths, name: 'mAtHs', editable: true });
+      await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 10 }]), 200);
+    } finally {
+      await pool.query(
+        'DELETE FROM exam_marks WHERE session_id = $1 AND student_id = $2 AND test_key = $3',
+        [ids.session, ids.s1, S.pt]
+      );
+      await st(setup(structure()), 200);
+    }
+  });
+
+  it('sheet reports when the selected session has no active student enrollments', async () => {
+    const enrollments = await pool.query(
+      `SELECT id FROM fee_enrollments WHERE session_id = $1 AND class_id = $2 AND section_id = $3 AND exit_status IS NULL`,
+      [ids.session, ids.c5, ids.c5a]
+    );
+    const enrollmentIds = enrollments.rows.map((row: any) => row.id);
+    await pool.query(`UPDATE fee_enrollments SET exit_status = 'LEFT' WHERE id = ANY($1::bigint[])`, [enrollmentIds]);
+    try {
+      const sheet = await st(call('admin', 'get', sheetUrl(ids.c5a)), 200);
+      expect(sheet.students).toEqual([]);
+      expect(sheet.status).toContainEqual(expect.objectContaining({ code: 'NO_ACTIVE_STUDENTS' }));
+      const blocked = await st(save('admin', []), 400);
+      expect(blocked.code).toBe('NO_ACTIVE_STUDENTS');
+    } finally {
+      await pool.query(`UPDATE fee_enrollments SET exit_status = NULL WHERE id = ANY($1::bigint[])`, [enrollmentIds]);
+    }
+  });
+
   it('values: whole, .5, max, AB; anything else rejects the whole save', async () => {
     const bad = await st(save('admin', [
       { studentId: ids.s1, subjectKey: S.maths, value: 17 },
@@ -158,7 +195,9 @@ describe('Marks Entry', () => {
     await st(call('admin', 'post', `${M}/lock`, { sessionId: ids.session, classId: ids.c5, testKey: S.pt, locked: true }), 200);
     expect((await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 423)).error).toContain('PT-I is locked');
     await st(save('admin', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 423);
-    expect((await st(call('mt', 'get', sheetUrl(ids.c5a)), 200)).locked).toBeTruthy();
+    const lockedSheet = await st(call('mt', 'get', sheetUrl(ids.c5a)), 200);
+    expect(lockedSheet.locked).toBeTruthy();
+    expect(lockedSheet.status).toContainEqual(expect.objectContaining({ code: 'LOCKED' }));
     await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }], ids.c5a, S.hy), 200); // other test open
     await st(call('admin', 'post', `${M}/lock`, { sessionId: ids.session, classId: ids.c5, testKey: S.pt, locked: false }), 200);
     await st(save('mt', [{ studentId: ids.s1, subjectKey: S.maths, value: 18 }]), 200);

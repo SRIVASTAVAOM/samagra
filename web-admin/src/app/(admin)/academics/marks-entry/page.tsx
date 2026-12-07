@@ -26,7 +26,8 @@ interface Student { id: string; adm_no: string; roll_no: string | null; name: st
 interface Sheet {
   className: string; sectionName: string; term: { key: string; name: string }; test: Test;
   subjects: { key: string; name: string; editable: boolean }[]; students: Student[];
-  marks: Record<string, Record<string, number | 'AB'>>; locked: { at: string; by: string } | null; canLock: boolean;
+  marks: Record<string, Record<string, number | 'AB'>>; locked: { at: string; by: string } | null;
+  status?: { code: string; message: string }[]; canLock: boolean;
 }
 type Tab = 'marks' | 'term' | 'status' | 'log';
 
@@ -302,11 +303,14 @@ function MarksTab({ sessionId, cls, sectionId, setDirty, guard, onLockChange }: 
       {locked && sheet?.locked && (
         <div className="mb-3"><Notice kind="warn">{sheet.test.name} is locked for {cls.name} by {sheet.locked.by} on {dateTime(sheet.locked.at)}. Marks cannot be changed until the admin unlocks it.</Notice></div>
       )}
+      {!locked && sheet?.status?.filter((item) => item.code !== 'LOCKED').map((item) => (
+        <div className="mb-3" key={item.code}><Notice kind="warn">{item.message}</Notice></div>
+      ))}
       {invalid > 0 && <div className="mb-3"><Notice kind="error">{invalid} cell{invalid === 1 ? '' : 's'} marked red {invalid === 1 ? 'is' : 'are'} not valid. Fix {invalid === 1 ? 'it' : 'them'} to save.</Notice></div>}
 
       {sheet && (
         <Panel title={`${sheet.className} ${sheet.sectionName} · ${sheet.term.name} · ${sheet.test.name} (max ${sheet.test.maxMarks})`} bodyClass="p-0">
-          {!sheet.students.length ? <Empty>No students in this class-section.</Empty> : !sheet.subjects.length ? <Empty>No subject to enter in this test.</Empty> : (
+          {!sheet.students.length ? <Empty>No active students are enrolled in this class-section for the selected session.</Empty> : !sheet.subjects.length ? <Empty>No subject to enter in this test.</Empty> : (
             <div className="max-h-[65vh] overflow-auto">
               <table ref={grid} className="w-full border-collapse text-sm">
                 <thead className="sticky top-0 z-10 bg-white">

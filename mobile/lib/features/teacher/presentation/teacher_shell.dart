@@ -778,8 +778,10 @@ class _TeacherShellState extends State<TeacherShell> {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: list.map((item) {
-            final isSelected = _selectedAllocation?.id == item.id;
+            final isSelected =
+                _selectedAllocation?.compositeKey == item.compositeKey;
             return Padding(
+              key: ValueKey(item.compositeKey),
               padding: const EdgeInsets.only(right: 8),
               child: _buildClassesFilterChip(
                 title:
