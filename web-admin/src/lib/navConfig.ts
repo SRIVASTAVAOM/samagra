@@ -151,6 +151,10 @@ export const TEACHER_HOME = '/academics/marks-entry';
 /** A teacher (not an admin) signed in to the web panel. */
 export const isTeacherOnly = (roles?: string[]) => !!roles?.includes('TEACHER') && !roles.includes('ADMIN') && !roles.includes('SUPER_ADMIN');
 
+export function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
 export const superAdminNav: NavGroup[] = [
   {
     title: 'Platform',
@@ -169,11 +173,13 @@ export const superAdminNav: NavGroup[] = [
 
 /** The menu item for a path is the one with the longest matching href, so /fees/setup does not also light up /fees. */
 export function activeHref(pathname: string, groups: NavGroup[]): string | null {
+  const currentPath = normalizePathname(pathname);
   let best: string | null = null;
   for (const g of groups) for (const i of g.items) {
     if (!i.href) continue;
-    if (pathname === i.href || pathname.startsWith(i.href + '/')) {
-      if (!best || i.href.length > best.length) best = i.href;
+    const href = normalizePathname(i.href);
+    if (currentPath === href || currentPath.startsWith(href + '/')) {
+      if (!best || href.length > best.length) best = href;
     }
   }
   return best;

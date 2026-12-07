@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { api, setSession } from '@/lib/api';
+import { TEACHER_HOME } from '@/lib/navConfig';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import './AdminLogin.css';
 
@@ -229,7 +230,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
           // Teachers use the web panel for Marks Entry only
           persistRememberMe(identifier.trim());
           setSession(data.token, data.user);
-          router.push('/academics/marks-entry');
+          router.push(TEACHER_HOME);
           return;
         }
         if (!isAdmin) {
