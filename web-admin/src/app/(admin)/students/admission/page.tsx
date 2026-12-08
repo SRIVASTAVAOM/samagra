@@ -47,6 +47,8 @@ const ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp';
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_DOCS = 10;
 
+const normalizeClassName = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(?:class|grade|standard|std)+/, '');
 const pad = (n: number) => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const showDate = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('-') : iso ?? '');
@@ -173,6 +175,7 @@ export default function AdmissionPage() {
   const admitSession = resolveSession(sessions, sessionId);
   const [fields, setFields] = React.useState<Field[]>([]);
   const [classes, setClasses] = React.useState<ClassRow[]>([]);
+  const [classesLoaded, setClassesLoaded] = React.useState(false);
   const [setupError, setSetupError] = React.useState('');
 
   const [values, setValues] = React.useState<Record<string, string>>({});
@@ -184,6 +187,8 @@ export default function AdmissionPage() {
   const [message, setMessage] = React.useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [enquiry, setEnquiry] = React.useState<Enquiry | null>(null);
+  const enquiryRef = React.useRef<Enquiry | null>(null);
+  const queryEnquiryHandled = React.useRef(false);
   const [enqSearch, setEnqSearch] = React.useState('');
   const [enqResults, setEnqResults] = React.useState<Enquiry[]>([]);
   const [enqOpen, setEnqOpen] = React.useState(false);
@@ -221,6 +226,7 @@ export default function AdmissionPage() {
         const [f, c] = await Promise.all([apiRequest<Field[]>('/admissions/fields'), apiRequest<ClassRow[]>('/admissions/classes')]);
         setFields(f);
         setClasses(c);
+        setClassesLoaded(true);
         setValues(blankValues());
         void loadNumber();
       } catch (err) {
@@ -255,8 +261,9 @@ export default function AdmissionPage() {
     if (key === 'admission_number') setNumberTaken(false);
   };
 
-  const pickEnquiry = (e: Enquiry) => {
-    const cls = classes.find(c => c.class_name.toLowerCase() === e.class_sought.toLowerCase());
+  const pickEnquiry = React.useCallback((e: Enquiry) => {
+    const soughtClass = normalizeClassName(e.class_sought);
+    const cls = classes.find(c => normalizeClassName(c.class_name) === soughtClass);
     setValues(v => ({
       ...v,
       student_name: e.student_name,
@@ -276,11 +283,57 @@ export default function AdmissionPage() {
       transport: e.transport_needed ? 'Yes' : 'No',
     }));
     setErrors({});
+    setMessage(null);
+    enquiryRef.current = e;
     setEnquiry(e);
     setEnqOpen(false);
     setEnqSearch('');
     setEnqNote(cls ? '' : `Class '${e.class_sought}' from the enquiry is not a class of this school — please select the class.`);
-  };
+  }, [classes]);
+
+  React.useEffect(() => {
+    if (!classesLoaded || queryEnquiryHandled.current) return;
+    if (enquiryRef.current) {
+      queryEnquiryHandled.current = true;
+      return;
+    }
+
+    const enquiryId = new URLSearchParams(window.location.search).get('enquiryId');
+    if (!enquiryId) {
+      queryEnquiryHandled.current = true;
+      return;
+    }
+
+    let active = true;
+    void (async () => {
+      try {
+        const data = await apiRequest<{ items: Enquiry[] }>('/enquiries');
+        const requested = data.items.find(e =>
+          e.id === enquiryId && e.status !== 'ADMITTED' && e.status !== 'CLOSED',
+        );
+        if (!active) return;
+        if (enquiryRef.current) {
+          queryEnquiryHandled.current = true;
+          return;
+        }
+        queryEnquiryHandled.current = true;
+        if (requested) {
+          pickEnquiry(requested);
+        } else {
+          setMessage({ type: 'err', text: 'The requested enquiry is no longer available for admission.' });
+        }
+      } catch (err) {
+        if (active) {
+          queryEnquiryHandled.current = true;
+          setMessage({
+            type: 'err',
+            text: err instanceof Error ? `Could not load the requested enquiry: ${err.message}` : 'Could not load the requested enquiry.',
+          });
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [classesLoaded, pickEnquiry]);
 
   const checkNumber = async () => {
     const no = (values.admission_number ?? '').trim();
@@ -297,6 +350,7 @@ export default function AdmissionPage() {
     setErrors({});
     setDocs([{ key: Date.now(), type: 'Student Photo', file: null }]);
     setDocError('');
+    enquiryRef.current = null;
     setEnquiry(null);
     setEnqNote('');
     void loadNumber();

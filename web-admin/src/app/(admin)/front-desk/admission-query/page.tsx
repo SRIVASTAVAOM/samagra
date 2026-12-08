@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { HelpCircle, Save, RotateCcw, Search, Phone, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
 
@@ -23,7 +24,8 @@ type Enquiry = {
   remarks: string | null;
 };
 
-const CLASSES = ['Play Group', 'Nursery', 'LKG', 'UKG', ...Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`)];
+type ClassRow = { class_name: string };
+
 const SOURCES = ['Walk-in', 'Phone Call', 'Website', 'Reference', 'Newspaper', 'Social Media', 'Hoarding / Banner'];
 const STATUS_LABEL: Record<Status, string> = {
   NEW: 'New', FOLLOW_UP: 'Follow-up', VISITED: 'Visited', ADMITTED: 'Admitted', CLOSED: 'Closed',
@@ -110,6 +112,9 @@ export default function AdmissionQueryPage() {
   const [message, setMessage] = React.useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [items, setItems] = React.useState<Enquiry[]>([]);
+  const [classes, setClasses] = React.useState<ClassRow[]>([]);
+  const [classesLoading, setClassesLoading] = React.useState(true);
+  const [classesError, setClassesError] = React.useState('');
   const [counts, setCounts] = React.useState<Partial<Record<Status, number>>>({});
   const [filter, setFilter] = React.useState<Status | ''>('');
   const [search, setSearch] = React.useState('');
@@ -120,6 +125,15 @@ export default function AdmissionQueryPage() {
     setForm(f => ({ ...f, [key]: value }));
     setErrors(e => ({ ...e, [key]: undefined }));
   };
+
+  React.useEffect(() => {
+    let active = true;
+    void apiRequest<ClassRow[]>('/admissions/classes')
+      .then(data => { if (active) setClasses(data); })
+      .catch(err => { if (active) setClassesError(err instanceof Error ? err.message : 'Could not load classes'); })
+      .finally(() => { if (active) setClassesLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const load = React.useCallback(async (status: Status | '', q: string) => {
     setLoading(true);
@@ -209,9 +223,10 @@ export default function AdmissionQueryPage() {
           </Field>
           <Field label="Admission for class" required error={errors.class_sought}>
             <select className={inputCls(errors.class_sought)} value={form.class_sought} onChange={e => set('class_sought', e.target.value)}>
-              <option value="">Select class</option>
-              {CLASSES.map(c => <option key={c} value={c}>{c}</option>)}
+              <option value="">{classesLoading ? 'Loading classes…' : 'Select class'}</option>
+              {classes.map(c => <option key={c.class_name} value={c.class_name}>{c.class_name}</option>)}
             </select>
+            {classesError && <span className="block mt-1 text-xs text-red-600">{classesError}</span>}
           </Field>
           <Field label="Gender">
             <select className={inputCls()} value={form.gender} onChange={e => set('gender', e.target.value)}>
@@ -331,15 +346,16 @@ export default function AdmissionQueryPage() {
                 <th className="px-4 py-2.5">Source</th>
                 <th className="px-4 py-2.5">Follow-up</th>
                 <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
               ) : listError ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-red-600">{listError}</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-red-600">{listError}</td></tr>
               ) : items.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">No enquiries yet.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No enquiries yet.</td></tr>
               ) : items.map(item => (
                 <tr key={item.id} className="hover:bg-slate-50/60">
                   <td className="px-4 py-3 font-semibold text-[#0060e0] whitespace-nowrap">{item.enquiry_no}</td>
@@ -363,6 +379,14 @@ export default function AdmissionQueryPage() {
                       className={`h-7 pl-2 pr-6 rounded-full text-xs font-semibold ring-1 border-0 cursor-pointer ${STATUS_STYLE[item.status]}`}>
                       {(Object.keys(STATUS_LABEL) as Status[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                     </select>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {item.status !== 'ADMITTED' && item.status !== 'CLOSED' && (
+                      <Link href={`/students/admission?enquiryId=${encodeURIComponent(item.id)}`}
+                        className="text-xs font-semibold text-[#0060e0] hover:underline">
+                        Admit
+                      </Link>
+                    )}
                   </td>
                 </tr>
               ))}
