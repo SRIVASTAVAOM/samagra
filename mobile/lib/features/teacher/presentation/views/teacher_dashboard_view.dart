@@ -46,8 +46,13 @@ class _TeacherMenuItem {
 class TeacherDashboardView extends StatefulWidget {
   final UserModel user;
   final TeacherAllocationsResponse? allocations;
-  final void Function(int tabIndex, {int? attendanceSubTab, int? classesSubTab, int? leavesSubTab})?
-      onNavigateToTab;
+  final void Function(
+    int tabIndex, {
+    int? attendanceSubTab,
+    int? classesSubTab,
+    int? leavesSubTab,
+  })?
+  onNavigateToTab;
 
   const TeacherDashboardView({
     super.key,
@@ -112,7 +117,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   Future<void> _fetchInitialData() async {
     if (!mounted) return;
     try {
-      final savedKeysJson = await _storageService.read('teacher_quick_links_${widget.user.id}');
+      final savedKeysJson = await _storageService.read(
+        'teacher_quick_links_${widget.user.id}',
+      );
       if (savedKeysJson != null && savedKeysJson.isNotEmpty) {
         final decoded = jsonDecode(savedKeysJson);
         if (decoded is List) {
@@ -170,7 +177,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   Widget build(BuildContext context) {
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, profileState) {
-        final profile = profileState is StaffProfileLoaded ? profileState.profile : null;
+        final profile = profileState is StaffProfileLoaded
+            ? profileState.profile
+            : null;
         final availableCatalog = _getAvailableCatalog(profile);
 
         return Scaffold(
@@ -202,7 +211,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   _buildOverviewSection(context),
                   const SizedBox(height: 20),
 
-                  if (_homeroomBirthdays != null && _homeroomBirthdays!.isNotEmpty) ...[
+                  if (_homeroomBirthdays != null &&
+                      _homeroomBirthdays!.isNotEmpty) ...[
                     _buildTodayBirthdaysCard(context, _homeroomBirthdays!),
                     const SizedBox(height: 20),
                   ],
@@ -232,15 +242,19 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     final rawSchoolName = profile?.schoolName?.trim();
     final schoolName = (rawSchoolName != null && rawSchoolName.isNotEmpty)
         ? rawSchoolName
-        : (widget.user.schoolName?.trim().isNotEmpty == true ? widget.user.schoolName!.trim() : null);
+        : (widget.user.schoolName?.trim().isNotEmpty == true
+              ? widget.user.schoolName!.trim()
+              : null);
 
-    final teacherName = (profile?.firstName != null && profile!.firstName.trim().isNotEmpty)
+    final teacherName =
+        (profile?.firstName != null && profile!.firstName.trim().isNotEmpty)
         ? '${profile.firstName} ${profile.lastName}'.trim()
         : widget.user.displayName;
 
     final designation = profile?.designation?.trim();
 
-    final isClassTeacher = widget.allocations?.homeroom != null || profile?.isClassTeacher == true;
+    final isClassTeacher =
+        widget.allocations?.homeroom != null || profile?.isClassTeacher == true;
     final homeroomInfo = widget.allocations?.homeroom != null
         ? '${widget.allocations!.homeroom!.className} ${widget.allocations!.homeroom!.sectionName}'
         : null;
@@ -278,16 +292,19 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                       color: AppColors.indigo300,
                     ),
                     const SizedBox(width: 6),
-                    Expanded(
-                      child: SchoolHeaderBadge(schoolName: schoolName),
-                    ),
+                    Expanded(child: SchoolHeaderBadge(schoolName: schoolName)),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
                       ),
                       child: const Text(
                         '2026-2027',
@@ -324,7 +341,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 if (isClassTeacher) ...[
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.indigo500.withValues(alpha: 0.25),
                       borderRadius: BorderRadius.circular(4),
@@ -352,7 +372,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           UserAvatar(
             name: teacherName,
             avatarUrl: profile?.avatarUrl ?? widget.user.avatarUrl,
-            radius: 24,
+            radius: 32,
             fontSize: 16,
             backgroundGradient: AppColors.indigoGradient,
             border: Border.all(
@@ -395,7 +415,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
       builder: (context, leavesState) {
         int pendingLeaves = 0;
         if (leavesState is ClassStudentLeavesLoaded) {
-          pendingLeaves = leavesState.leaves.where((a) => a.status == 'PENDING').length;
+          pendingLeaves = leavesState.leaves
+              .where((a) => a.status == 'PENDING')
+              .length;
         }
 
         return BlocBuilder<HomeworkBloc, HomeworkState>(
@@ -405,7 +427,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               activeHomework = hwState.homeworkList.length;
             }
 
-            final assignedClassesCount = widget.allocations?.allocations.length ?? 0;
+            final assignedClassesCount =
+                widget.allocations?.allocations.length ?? 0;
 
             return Row(
               children: [
@@ -415,7 +438,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
-                      onTap: () => widget.onNavigateToTab?.call(1, attendanceSubTab: 1),
+                      onTap: () =>
+                          widget.onNavigateToTab?.call(1, attendanceSubTab: 1),
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         padding: const EdgeInsets.all(16),
@@ -426,32 +450,34 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              runSpacing: 4,
                               children: [
-                                const Expanded(
-                                  child: Text(
-                                    'My Attendance & Classes',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.secondaryText,
-                                    ),
+                                const Text(
+                                  'My Attendance & Classes',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.secondaryText,
                                   ),
                                 ),
                                 BlocBuilder<AttendanceBloc, AttendanceState>(
                                   builder: (context, attendanceState) {
-                                    final status =
-                                        _todayAttendanceStatus(attendanceState);
+                                    final status = _todayAttendanceStatus(
+                                      attendanceState,
+                                    );
                                     final isPresent = status == 'PRESENT';
                                     final isAbsent = status == 'ABSENT';
                                     final color = isPresent
                                         ? AppColors.success
                                         : isAbsent
-                                            ? AppColors.error
-                                            : AppColors.secondaryText;
+                                        ? AppColors.error
+                                        : AppColors.secondaryText;
                                     return Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
@@ -468,8 +494,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                         isPresent
                                             ? 'Recorded'
                                             : isAbsent
-                                                ? 'Absent'
-                                                : 'No record',
+                                            ? 'Absent'
+                                            : 'No record',
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
@@ -484,13 +510,14 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                             const SizedBox(height: 8),
                             BlocBuilder<AttendanceBloc, AttendanceState>(
                               builder: (context, attendanceState) {
-                                final status =
-                                    _todayAttendanceStatus(attendanceState);
+                                final status = _todayAttendanceStatus(
+                                  attendanceState,
+                                );
                                 final label = status == 'PRESENT'
                                     ? 'Present'
                                     : status == 'ABSENT'
-                                        ? 'Absent'
-                                        : 'Not Logged';
+                                    ? 'Absent'
+                                    : 'Not Logged';
                                 return Text(
                                   label,
                                   style: TextStyle(
@@ -524,7 +551,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
-                      onTap: () => widget.onNavigateToTab?.call(3, leavesSubTab: 1),
+                      onTap: () =>
+                          widget.onNavigateToTab?.call(3, leavesSubTab: 1),
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         padding: const EdgeInsets.all(16),
@@ -535,23 +563,27 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              runSpacing: 4,
                               children: [
-                                const Expanded(
-                                  child: Text(
-                                    'Pending Actions',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.secondaryText,
-                                    ),
+                                const Text(
+                                  'Pending Actions',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.secondaryText,
                                   ),
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: pendingLeaves > 0
                                         ? const Color(0xFFFFFBEB)
@@ -632,7 +664,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.cake_outlined, size: 16, color: AppColors.primaryAccent),
+                  const Icon(
+                    Icons.cake_outlined,
+                    size: 16,
+                    color: AppColors.primaryAccent,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     "Today's Class Birthdays ($classLabel)",
@@ -658,7 +694,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
             ],
           ),
           const SizedBox(height: 10),
-          ...birthdays.take(3).map(
+          ...birthdays
+              .take(3)
+              .map(
                 (b) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
@@ -693,14 +731,19 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.indigo50,
                           borderRadius: BorderRadius.circular(4),
                           border: Border.all(color: AppColors.indigo100),
                         ),
                         child: Text(
-                          b.birthdayFormatted.isNotEmpty ? b.birthdayFormatted : 'Today',
+                          b.birthdayFormatted.isNotEmpty
+                              ? b.birthdayFormatted
+                              : 'Today',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -790,7 +833,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   children: [
                     const Text(
                       'Post Class Notice',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close),
@@ -812,7 +858,12 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                       border: OutlineInputBorder(),
                     ),
                     items: classOptions
-                        .map((c) => DropdownMenuItem(value: c['id'], child: Text(c['name']!)))
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c['id'],
+                            child: Text(c['name']!),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) => setModalState(() => selectedClassId = v),
                   ),
@@ -909,7 +960,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                 }
                               }
                             },
-                      child: Text(submitting ? 'Publishing...' : 'Publish Notice'),
+                      child: Text(
+                        submitting ? 'Publishing...' : 'Publish Notice',
+                      ),
                     ),
                   ),
                 ],
@@ -951,7 +1004,11 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.add_circle_outline, size: 15, color: Color(0xFF1677F2)),
+                  Icon(
+                    Icons.add_circle_outline,
+                    size: 15,
+                    color: Color(0xFF1677F2),
+                  ),
                   SizedBox(width: 3),
                   Text(
                     'Post',
@@ -1070,7 +1127,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
               children: [
                 Expanded(
                   child: Text(
-                    notice.publishedAt.isNotEmpty ? notice.publishedAt : 'Latest',
+                    notice.publishedAt.isNotEmpty
+                        ? notice.publishedAt
+                        : 'Latest',
                     style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
@@ -1080,7 +1139,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 ),
                 if (notice.priority == 'URGENT')
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF2F2),
                       borderRadius: BorderRadius.circular(3),
@@ -1151,7 +1213,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                 if (notice.publishedAt.isNotEmpty)
                   Text(
                     'Published on: ${notice.publishedAt}',
-                    style: const TextStyle(fontSize: 11, color: AppColors.secondaryText),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.secondaryText,
+                    ),
                   ),
                 const SizedBox(height: 12),
                 Text(
@@ -1207,24 +1272,31 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
   }
 
   // --- 4. QUICK LINKS GRID ---
-  Widget _buildQuickLinksHeader(List<({_TeacherMenuItem item, String label})> availableCatalog) {
+  Widget _buildQuickLinksHeader(
+    List<({_TeacherMenuItem item, String label})> availableCatalog,
+  ) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Row(
-          children: [
-            Icon(Icons.grid_view_rounded, size: 16, color: Color(0xFF1677F2)),
-            SizedBox(width: 8),
-            Text(
-              'Quick Links',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF14233F),
-                letterSpacing: -0.1,
+        Expanded(
+          child: Row(
+            children: const [
+              Icon(Icons.grid_view_rounded, size: 16, color: Color(0xFF1677F2)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Quick Links',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF14233F),
+                    letterSpacing: -0.1,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         InkWell(
           key: const Key('customize_quick_links_btn'),
@@ -1253,7 +1325,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
     );
   }
 
-  List<({_TeacherMenuItem item, String label})> _getAvailableCatalog(StaffProfileModel? profile) {
+  List<({_TeacherMenuItem item, String label})> _getAvailableCatalog(
+    StaffProfileModel? profile,
+  ) {
     final teacherMenusConfig =
         (profile?.menuConfig?['teacher_menus'] as Map<String, dynamic>?) ?? {};
 
@@ -1342,7 +1416,8 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         icon: Icons.manage_accounts_outlined,
         onTap: (c) => widget.onNavigateToTab?.call(2, classesSubTab: 5),
       ),
-      if (widget.allocations?.homeroom != null || profile?.isClassTeacher == true)
+      if (widget.allocations?.homeroom != null ||
+          profile?.isClassTeacher == true)
         _TeacherMenuItem(
           key: 'class_birthdays',
           defaultLabel: 'Class Birthdays',
@@ -1415,32 +1490,34 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           _buildQuickLinksHeader(availableCatalog),
           const SizedBox(height: 12),
           GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: totalTileCount,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.15,
-          ),
-          itemBuilder: (context, idx) {
-            if (idx < activeItems.length) {
-              final entry = activeItems[idx];
-              return DashboardQuickLinkCard(
-                label: entry.label,
-                icon: entry.item.icon,
-                colorIndex: idx,
-                onTap: () {
-                  try {
-                    entry.item.onTap(context);
-                  } catch (_) {}
-                },
-              );
-            }
-            // Last tile is "+ Add Menu"
-            return _buildAddMenuCard(context, availableCatalog);
-          },
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: totalTileCount,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: MediaQuery.sizeOf(context).width < 360
+                  ? 1.0
+                  : 1.15,
+            ),
+            itemBuilder: (context, idx) {
+              if (idx < activeItems.length) {
+                final entry = activeItems[idx];
+                return DashboardQuickLinkCard(
+                  label: entry.label,
+                  icon: entry.item.icon,
+                  colorIndex: idx,
+                  onTap: () {
+                    try {
+                      entry.item.onTap(context);
+                    } catch (_) {}
+                  },
+                );
+              }
+              // Last tile is "+ Add Menu"
+              return _buildAddMenuCard(context, availableCatalog);
+            },
           ),
         ],
       ),
@@ -1459,7 +1536,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         onTap: () => _showCustomizeQuickLinksModal(context, availableCatalog),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          padding: EdgeInsets.symmetric(
+            vertical: MediaQuery.sizeOf(context).width < 400 ? 4 : 12,
+            horizontal: 4,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
@@ -1472,14 +1552,12 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: MediaQuery.sizeOf(context).width < 400 ? 30 : 38,
+                height: MediaQuery.sizeOf(context).width < 400 ? 30 : 38,
                 decoration: BoxDecoration(
                   color: AppColors.indigo50,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.indigo100,
-                  ),
+                  border: Border.all(color: AppColors.indigo100),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
@@ -1487,7 +1565,7 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                   color: AppColors.primaryAccent,
                 ),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: MediaQuery.sizeOf(context).width < 400 ? 4 : 8),
               const Text(
                 'Add Menu',
                 maxLines: 1,
@@ -1522,7 +1600,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
           builder: (modalCtx, setModalState) {
             return Material(
               color: AppColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
               clipBehavior: Clip.antiAlias,
               child: SizedBox(
                 height: MediaQuery.of(context).size.height * 0.75,
@@ -1587,44 +1667,63 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                     // List of all catalog items
                     Expanded(
                       child: ListView.separated(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                         itemCount: allCatalog.length,
                         separatorBuilder: (context, index) =>
                             const Divider(height: 1, color: AppColors.border),
                         itemBuilder: (context, index) {
                           final entry = allCatalog[index];
-                          final isSelected = selectedKeys.contains(entry.item.key);
+                          final isSelected = selectedKeys.contains(
+                            entry.item.key,
+                          );
 
                           return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                             leading: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: isSelected ? AppColors.indigo50 : const Color(0xFFF1F5F9),
+                                color: isSelected
+                                    ? AppColors.indigo50
+                                    : const Color(0xFFF1F5F9),
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
                                 entry.item.icon,
                                 size: 20,
-                                color: isSelected ? AppColors.primaryAccent : AppColors.secondaryText,
+                                color: isSelected
+                                    ? AppColors.primaryAccent
+                                    : AppColors.secondaryText,
                               ),
                             ),
                             title: Text(
                               entry.label,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
                                 color: AppColors.primaryText,
                               ),
                             ),
                             subtitle: Text(
                               entry.item.category,
-                              style: const TextStyle(fontSize: 11, color: AppColors.secondaryText),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondaryText,
+                              ),
                             ),
                             trailing: Checkbox(
                               value: isSelected,
                               activeColor: AppColors.primaryAccent,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
                               onChanged: (val) {
                                 setModalState(() {
                                   if (val == true) {
@@ -1633,9 +1732,13 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                     if (selectedKeys.length > 1) {
                                       selectedKeys.remove(entry.item.key);
                                     } else {
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         const SnackBar(
-                                          content: Text('At least 1 shortcut is required.'),
+                                          content: Text(
+                                            'At least 1 shortcut is required.',
+                                          ),
                                           duration: Duration(seconds: 2),
                                         ),
                                       );
@@ -1652,7 +1755,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                                   } else {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
-                                        content: Text('At least 1 shortcut is required.'),
+                                        content: Text(
+                                          'At least 1 shortcut is required.',
+                                        ),
                                         duration: Duration(seconds: 2),
                                       ),
                                     );
@@ -1671,7 +1776,9 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                       padding: const EdgeInsets.all(16),
                       decoration: const BoxDecoration(
                         color: AppColors.surface,
-                        border: Border(top: BorderSide(color: AppColors.border)),
+                        border: Border(
+                          top: BorderSide(color: AppColors.border),
+                        ),
                       ),
                       child: SafeArea(
                         child: SizedBox(
@@ -1697,7 +1804,10 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
                             ),
                             child: const Text(
                               'Save Quick Links',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
@@ -1770,8 +1880,18 @@ class _TeacherNoticesModalContentState
     final year = parts[0];
     final mInt = int.tryParse(parts[1]) ?? 1;
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final mName = (mInt >= 1 && mInt <= 12) ? months[mInt - 1] : parts[1];
     return '$mName $year';
@@ -1779,8 +1899,18 @@ class _TeacherNoticesModalContentState
 
   String _formatFullDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final day = date.day.toString().padLeft(2, '0');
     final monthName = months[date.month - 1];
@@ -1892,8 +2022,10 @@ class _TeacherNoticesModalContentState
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.scaffoldBackground,
                       borderRadius: BorderRadius.circular(4),
@@ -1942,8 +2074,8 @@ class _TeacherNoticesModalContentState
                           border: Border.all(
                             color:
                                 _selectedMonth != null && _selectedDate == null
-                                    ? AppColors.primaryAccent
-                                    : AppColors.border,
+                                ? AppColors.primaryAccent
+                                : AppColors.border,
                           ),
                         ),
                         child: DropdownButtonHideUnderline(
@@ -1958,13 +2090,19 @@ class _TeacherNoticesModalContentState
                             ),
                             hint: const Row(
                               children: [
-                                Icon(Icons.calendar_month_outlined,
-                                    size: 14, color: AppColors.secondaryText),
+                                Icon(
+                                  Icons.calendar_month_outlined,
+                                  size: 14,
+                                  color: AppColors.secondaryText,
+                                ),
                                 SizedBox(width: 4),
-                                Text('All Months',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.primaryText)),
+                                Text(
+                                  'All Months',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.primaryText,
+                                  ),
+                                ),
                               ],
                             ),
                             items: [
@@ -1972,14 +2110,19 @@ class _TeacherNoticesModalContentState
                                 value: null,
                                 child: Row(
                                   children: [
-                                    Icon(Icons.calendar_month_outlined,
-                                        size: 14,
-                                        color: AppColors.secondaryText),
+                                    Icon(
+                                      Icons.calendar_month_outlined,
+                                      size: 14,
+                                      color: AppColors.secondaryText,
+                                    ),
                                     SizedBox(width: 4),
-                                    Text('All Months',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.primaryText)),
+                                    Text(
+                                      'All Months',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.primaryText,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1988,13 +2131,16 @@ class _TeacherNoticesModalContentState
                                   value: m,
                                   child: Row(
                                     children: [
-                                      const Icon(Icons.calendar_today_outlined,
-                                          size: 13,
-                                          color: AppColors.secondaryText),
+                                      const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 13,
+                                        color: AppColors.secondaryText,
+                                      ),
                                       const SizedBox(width: 4),
-                                      Text(_formatMonthYear(m),
-                                          style:
-                                              const TextStyle(fontSize: 12)),
+                                      Text(
+                                        _formatMonthYear(m),
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
                                     ],
                                   ),
                                 );
@@ -2077,8 +2223,11 @@ class _TeacherNoticesModalContentState
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(color: AppColors.border),
                           ),
-                          child: const Icon(Icons.close,
-                              size: 15, color: AppColors.secondaryText),
+                          child: const Icon(
+                            Icons.close,
+                            size: 15,
+                            color: AppColors.secondaryText,
+                          ),
                         ),
                       ),
                     ],
@@ -2092,7 +2241,9 @@ class _TeacherNoticesModalContentState
                       const Text(
                         'Filtered: ',
                         style: TextStyle(
-                            fontSize: 10, color: AppColors.secondaryText),
+                          fontSize: 10,
+                          color: AppColors.secondaryText,
+                        ),
                       ),
                       Text(
                         _selectedDate != null
@@ -2131,8 +2282,11 @@ class _TeacherNoticesModalContentState
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.event_busy_outlined,
-                            size: 32, color: AppColors.secondaryText),
+                        const Icon(
+                          Icons.event_busy_outlined,
+                          size: 32,
+                          color: AppColors.secondaryText,
+                        ),
                         const SizedBox(height: 8),
                         Text(
                           hasActiveFilter
@@ -2140,14 +2294,18 @@ class _TeacherNoticesModalContentState
                               : 'No circulars available at this moment.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.secondaryText),
+                            fontSize: 12,
+                            color: AppColors.secondaryText,
+                          ),
                         ),
                         if (hasActiveFilter) ...[
                           const SizedBox(height: 8),
                           TextButton(
                             onPressed: _clearFilters,
-                            child: const Text('Reset Filter & View All',
-                                style: TextStyle(fontSize: 12)),
+                            child: const Text(
+                              'Reset Filter & View All',
+                              style: TextStyle(fontSize: 12),
+                            ),
                           ),
                         ],
                       ],
@@ -2196,4 +2354,3 @@ class _TeacherNoticesModalContentState
     );
   }
 }
-

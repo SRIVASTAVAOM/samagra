@@ -455,14 +455,17 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
               body: const StudentRosterView(
                 students: [],
                 isStudentClassmatesMode: true,
-                errorMessage: 'Class or section assignment is missing for your profile.',
+                errorMessage:
+                    'Class or section assignment is missing for your profile.',
               ),
             );
           }
 
           return BlocProvider<AcademicsBloc>(
             create: (_) => AcademicsBloc(repository: academicsRepo!)
-              ..add(LoadClassRosterEvent(classId: classId, sectionId: sectionId)),
+              ..add(
+                LoadClassRosterEvent(classId: classId, sectionId: sectionId),
+              ),
             child: Scaffold(
               appBar: AppBar(title: const Text('Classmates')),
               body: BlocBuilder<AcademicsBloc, AcademicsState>(
@@ -481,11 +484,11 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                       isStudentClassmatesMode: true,
                       onRetry: () {
                         ctx.read<AcademicsBloc>().add(
-                              LoadClassRosterEvent(
-                                classId: classId,
-                                sectionId: sectionId,
-                              ),
-                            );
+                          LoadClassRosterEvent(
+                            classId: classId,
+                            sectionId: sectionId,
+                          ),
+                        );
                       },
                     );
                   }
@@ -495,11 +498,11 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                       isStudentClassmatesMode: true,
                       onRetry: () {
                         ctx.read<AcademicsBloc>().add(
-                              LoadClassRosterEvent(
-                                classId: classId,
-                                sectionId: sectionId,
-                              ),
-                            );
+                          LoadClassRosterEvent(
+                            classId: classId,
+                            sectionId: sectionId,
+                          ),
+                        );
                       },
                     );
                   }
@@ -544,8 +547,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           }
 
           return BlocProvider<AcademicsBloc>(
-            create: (_) => AcademicsBloc(repository: academicsRepo!)
-              ..add(LoadClassmatesBirthdaysEvent()),
+            create: (_) =>
+                AcademicsBloc(repository: academicsRepo!)
+                  ..add(LoadClassmatesBirthdaysEvent()),
             child: Scaffold(
               appBar: AppBar(title: const Text('Birthdays')),
               body: const StudentBirthdaysView(),
@@ -581,8 +585,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           }
 
           return BlocProvider<AcademicsBloc>(
-            create: (_) => AcademicsBloc(repository: academicsRepo!)
-              ..add(LoadSubjectTeachersEvent()),
+            create: (_) =>
+                AcademicsBloc(repository: academicsRepo!)
+                  ..add(LoadSubjectTeachersEvent()),
             child: Scaffold(
               appBar: AppBar(title: const Text('Teachers')),
               body: BlocBuilder<AcademicsBloc, AcademicsState>(
@@ -598,9 +603,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                       teachers: const [],
                       errorMessage: state.message,
                       onRetry: () {
-                        ctx
-                            .read<AcademicsBloc>()
-                            .add(LoadSubjectTeachersEvent());
+                        ctx.read<AcademicsBloc>().add(
+                          LoadSubjectTeachersEvent(),
+                        );
                       },
                     );
                   }
@@ -608,9 +613,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                     return SubjectTeachersView(
                       teachers: state.teachers,
                       onRetry: () {
-                        ctx
-                            .read<AcademicsBloc>()
-                            .add(LoadSubjectTeachersEvent());
+                        ctx.read<AcademicsBloc>().add(
+                          LoadSubjectTeachersEvent(),
+                        );
                       },
                     );
                   }
@@ -907,56 +912,59 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     return ColoredBox(
       color: const Color(0xFFF4F8FF),
       child: RefreshIndicator(
-      color: Color(0xFF1677F2),
-      backgroundColor: AppColors.surface,
-      onRefresh: () async {
-        await _fetchInitialData();
-      },
-      child: _isLoadingData && _cachedNotices == null
-          ? _buildMasterpieceSkeletonLoader()
-          : SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 1. Top Header Card
-                  _buildTopHeaderCard(context, profile),
-                  const SizedBox(height: 14),
+        color: Color(0xFF1677F2),
+        backgroundColor: AppColors.surface,
+        onRefresh: () async {
+          await _fetchInitialData();
+        },
+        child: _isLoadingData && _cachedNotices == null
+            ? _buildMasterpieceSkeletonLoader()
+            : SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Top Header Card
+                    _buildTopHeaderCard(context, profile),
+                    const SizedBox(height: 14),
 
-                  // 1.5 Pending Homework & Urgent Deadlines Card
-                  if (pendingHomework > 0) ...[
-                    _buildPendingHomeworkAlertCard(
-                      context,
-                      pendingHomework,
-                      urgentHomeworkList,
+                    // 1.5 Pending Homework & Urgent Deadlines Card
+                    if (pendingHomework > 0) ...[
+                      _buildPendingHomeworkAlertCard(
+                        context,
+                        pendingHomework,
+                        urgentHomeworkList,
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+
+                    // 2. Overview Section (Row of 2 compact summary cards side-by-side)
+                    _buildOverviewSection(
+                      context: context,
+                      attendancePercentage: attendancePercentage,
+                      pendingHomework: pendingHomework,
+                      outstanding: outstanding,
+                      isFeeDue: isFeeDue,
                     ),
                     const SizedBox(height: 14),
+
+                    // 3. Notices & Circulars Section
+                    _buildNoticesSection(context, notices),
+                    const SizedBox(height: 14),
+
+                    // 4. Quick Links Grid
+                    _buildQuickLinksSection(context, profile),
+                    const SizedBox(height: 24),
+
+                    // 5. Footer
+                    _buildFooter(profile),
                   ],
-
-                  // 2. Overview Section (Row of 2 compact summary cards side-by-side)
-                  _buildOverviewSection(
-                    context: context,
-                    attendancePercentage: attendancePercentage,
-                    pendingHomework: pendingHomework,
-                    outstanding: outstanding,
-                    isFeeDue: isFeeDue,
-                  ),
-                  const SizedBox(height: 14),
-
-                  // 3. Notices & Circulars Section
-                  _buildNoticesSection(context, notices),
-                  const SizedBox(height: 14),
-
-                  // 4. Quick Links Grid
-                  _buildQuickLinksSection(context, profile),
-                  const SizedBox(height: 24),
-
-                  // 5. Footer
-                  _buildFooter(profile),
-                ],
+                ),
               ),
-            ),
       ),
     );
   }
@@ -1059,7 +1067,9 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
   ) {
     final schoolName = (profile?.schoolName?.trim().isNotEmpty == true)
         ? profile!.schoolName!.trim()
-        : (widget.user.schoolName?.trim().isNotEmpty == true ? widget.user.schoolName!.trim() : null);
+        : (widget.user.schoolName?.trim().isNotEmpty == true
+              ? widget.user.schoolName!.trim()
+              : null);
 
     final studentName = (profile?.fullName.trim().isNotEmpty == true)
         ? profile!.fullName
@@ -1098,10 +1108,10 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
     final userAvatarUrl = widget.user.avatarUrl?.trim();
     final resolvedAvatarUrl =
         (profileAvatarUrl != null && profileAvatarUrl.isNotEmpty)
-            ? profileAvatarUrl
-            : (userAvatarUrl != null && userAvatarUrl.isNotEmpty)
-                ? userAvatarUrl
-                : null;
+        ? profileAvatarUrl
+        : (userAvatarUrl != null && userAvatarUrl.isNotEmpty)
+        ? userAvatarUrl
+        : null;
 
     return Container(
       decoration: BoxDecoration(
@@ -1150,11 +1160,16 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                           ),
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2.5,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                              ),
                             ),
                             child: const Text(
                               '2026-2027',
@@ -1187,14 +1202,20 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                           color: AppColors.slate300,
                         ),
                       ),
-                      if (profile?.admissionNumber != null && profile!.admissionNumber.trim().isNotEmpty) ...[
+                      if (profile?.admissionNumber != null &&
+                          profile!.admissionNumber.trim().isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.indigo500.withValues(alpha: 0.25),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.indigo400.withValues(alpha: 0.4)),
+                            border: Border.all(
+                              color: AppColors.indigo400.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Text(
                             'Adm: ${profile.admissionNumber}',
@@ -1214,7 +1235,7 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 UserAvatar(
                   name: studentName,
                   avatarUrl: resolvedAvatarUrl,
-                  radius: 24,
+                  radius: 32,
                   fontSize: 16,
                   backgroundGradient: AppColors.indigoGradient,
                   border: Border.all(
@@ -1446,8 +1467,11 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
                       children: [
                         const Text(
                           'Attendance',
@@ -1539,8 +1563,11 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
                       children: [
                         const Text(
                           'Tasks & Dues',
@@ -1635,25 +1662,30 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: const [
-                    Icon(
-                      Icons.campaign_outlined,
-                      size: 19,
-                      color: AppColors.primaryAccent,
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Notices & Circulars',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryText,
+                Expanded(
+                  child: Row(
+                    children: const [
+                      Icon(
+                        Icons.campaign_outlined,
+                        size: 19,
+                        color: AppColors.primaryAccent,
                       ),
-                    ),
-                  ],
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Notices & Circulars',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 InkWell(
                   onTap: () => _navigateToNotices(context),
@@ -1980,25 +2012,30 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: const [
-                  Icon(
-                    Icons.grid_view_outlined,
-                    size: 16,
-                    color: AppColors.primaryAccent,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Quick Links',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryText,
+              Expanded(
+                child: Row(
+                  children: const [
+                    Icon(
+                      Icons.grid_view_outlined,
+                      size: 16,
+                      color: AppColors.primaryAccent,
                     ),
-                  ),
-                ],
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Quick Links',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               InkWell(
                 key: const Key('customize_quick_links_btn'),
@@ -2038,11 +2075,13 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: totalTileCount,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
-              childAspectRatio: 1.15,
+              childAspectRatio: MediaQuery.sizeOf(context).width < 360
+                  ? 1.0
+                  : 1.15,
             ),
             itemBuilder: (context, index) {
               if (index < activeItems.length) {
@@ -2076,7 +2115,10 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
         onTap: () => _showCustomizeQuickLinksModal(context, availableCatalog),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          padding: EdgeInsets.symmetric(
+            vertical: MediaQuery.sizeOf(context).width < 400 ? 4 : 12,
+            horizontal: 4,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
@@ -2089,14 +2131,12 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: MediaQuery.sizeOf(context).width < 400 ? 30 : 38,
+                height: MediaQuery.sizeOf(context).width < 400 ? 30 : 38,
                 decoration: BoxDecoration(
                   color: AppColors.indigo50,
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.indigo100,
-                  ),
+                  border: Border.all(color: AppColors.indigo100),
                 ),
                 child: const Icon(
                   Icons.add_rounded,
@@ -2104,14 +2144,14 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                   color: AppColors.primaryAccent,
                 ),
               ),
-              const SizedBox(height: 6),
-              const Text(
+              SizedBox(height: MediaQuery.sizeOf(context).width < 400 ? 4 : 6),
+              Text(
                 'Add Menu',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: MediaQuery.sizeOf(context).width < 400 ? 10 : 11,
                   fontWeight: FontWeight.w700,
                   color: AppColors.primaryAccent,
                 ),
@@ -2405,13 +2445,17 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
               color: AppColors.tertiaryText,
             ),
             const SizedBox(width: 6),
-            Text(
-              footerText,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.tertiaryText,
-                letterSpacing: 0.2,
+            Flexible(
+              child: Text(
+                footerText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.tertiaryText,
+                  letterSpacing: 0.2,
+                ),
               ),
             ),
           ],

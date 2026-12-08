@@ -16,6 +16,7 @@ import '../../attendance/repository/attendance_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../auth/models/user_model.dart';
+import '../../curriculum/presentation/curriculum_view.dart';
 import '../../homework/bloc/homework_bloc.dart';
 import '../../homework/presentation/teacher_homework_manage_view.dart';
 import '../../homework/repository/homework_repository.dart';
@@ -507,14 +508,18 @@ class _TeacherShellState extends State<TeacherShell> {
                   leadingWidth: 56,
                   title: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(widget.user.displayName),
+                      const Text(
+                        'Samagra',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                       Text(
-                        _allocations?.homeroom != null
-                            ? 'Teacher Portal • Class Teacher: ${_allocations!.homeroom!.className} ${_allocations!.homeroom!.sectionName}'
-                            : 'Teacher Portal • Subject Teacher',
+                        '${widget.user.displayName} | ${_allocations?.homeroom != null ? 'Class Teacher: ${_allocations!.homeroom!.className} ${_allocations!.homeroom!.sectionName}' : 'Subject Teacher'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 11,
                           color: AppColors.secondaryText,
                         ),
                       ),
@@ -952,6 +957,11 @@ class _TeacherShellState extends State<TeacherShell> {
                     icon: Icons.menu_book_outlined,
                   ),
                   _buildClassesMenuItem(
+                    tab: 5,
+                    title: 'Syllabus & Topics',
+                    icon: Icons.topic_outlined,
+                  ),
+                  _buildClassesMenuItem(
                     tab: 3,
                     title: 'Examinations',
                     icon: Icons.assignment_outlined,
@@ -983,108 +993,178 @@ class _TeacherShellState extends State<TeacherShell> {
           ),
         ),
         Expanded(
-          child: Builder(
-            builder: (context) {
-              if (_classesSubTab == 9) {
-                if (_allocations?.homeroom == null) {
-                  return _buildNoAssignmentCard(
-                    'Class birthdays are available only for Class Teachers assigned to a homeroom.',
-                  );
-                }
-                final hr = _allocations!.homeroom!;
-                return BlocProvider<AcademicsBloc>(
-                  create: (ctx) =>
-                      AcademicsBloc(repository: ctx.read<AcademicsRepository>())
-                        ..add(LoadClassmatesBirthdaysEvent()),
-                  child: StudentBirthdaysView(
-                    key: ValueKey('teacher-bday-${hr.classId}-${hr.sectionId}'),
-                    title:
-                        "${hr.className} ${hr.sectionName} Today's Birthdays",
-                    emptyMessage:
-                        'No students in your homeroom have a birthday today',
-                    autoLoad: false,
-                  ),
-                );
-              }
-              if (_classesSubTab == 6) {
-                return const TeacherTimetableView();
-              }
-              if (_classesSubTab == 7) {
-                return const TeacherSubstitutionsView();
-              }
-              if (_classesSubTab == 8) {
-                return const TeacherOnlineClassesView();
-              }
-              if (_classesSubTab == 1) {
-                return Column(
-                  children: [
-                    _buildAllocationSelectorChips(context),
-                    Expanded(
-                      child: TeacherHomeworkManageView(
-                        key: ValueKey(
-                          'hw-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+          child: Column(
+            children: [
+              if (_classesModuleHeading != null &&
+                  _shouldShowClassesModuleHeading)
+                _buildClassesModuleHeading(_classesModuleHeading!),
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    if (_classesSubTab == 9) {
+                      if (_allocations?.homeroom == null) {
+                        return _buildNoAssignmentCard(
+                          'Class birthdays are available only for Class Teachers assigned to a homeroom.',
+                        );
+                      }
+                      final hr = _allocations!.homeroom!;
+                      return BlocProvider<AcademicsBloc>(
+                        create: (ctx) => AcademicsBloc(
+                          repository: ctx.read<AcademicsRepository>(),
+                        )..add(LoadClassmatesBirthdaysEvent()),
+                        child: StudentBirthdaysView(
+                          key: ValueKey(
+                            'teacher-bday-${hr.classId}-${hr.sectionId}',
+                          ),
+                          title:
+                              "${hr.className} ${hr.sectionName} Today's Birthdays",
+                          emptyMessage:
+                              'No students in your homeroom have a birthday today',
+                          autoLoad: false,
                         ),
-                        classId: _activeClassId,
-                        sectionId: _activeSectionId,
-                        subjectId: _activeSubjectId,
-                      ),
-                    ),
-                  ],
-                );
-              }
-              if (_classesSubTab == 2) {
-                if (_activeClassId == null || _activeSubjectId == null) {
-                  return _buildNoAssignmentCard(
-                    'No subject allocated to load study materials.',
-                  );
-                }
-                return Column(
-                  children: [
-                    _buildAllocationSelectorChips(context),
-                    Expanded(
-                      child: AcademicMaterialsView(
-                        key: ValueKey(
-                          'mat-$_activeClassId-$_activeSectionId-$_activeSubjectId',
-                        ),
-                        classId: _activeClassId!,
-                        sectionId: _activeSectionId,
-                        subjectId: _activeSubjectId!,
-                      ),
-                    ),
-                  ],
-                );
-              }
-              if (_classesSubTab == 3) {
-                return Column(
-                  children: [
-                    _buildAllocationSelectorChips(context),
-                    Expanded(
-                      child:
-                          _selectedAllocation == null &&
-                              _allocations?.allocations.isNotEmpty == true
-                          ? _buildNoAssignmentCard(
-                              'Select an available teacher allocation to view its exams and enter marks.',
-                            )
-                          : ExamsListView(
+                      );
+                    }
+                    if (_classesSubTab == 6) {
+                      return const TeacherTimetableView();
+                    }
+                    if (_classesSubTab == 7) {
+                      return const TeacherSubstitutionsView();
+                    }
+                    if (_classesSubTab == 8) {
+                      return const TeacherOnlineClassesView();
+                    }
+                    if (_classesSubTab == 1) {
+                      return Column(
+                        children: [
+                          _buildAllocationSelectorChips(context),
+                          Expanded(
+                            child: TeacherHomeworkManageView(
                               key: ValueKey(
-                                'exam-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                                'hw-$_activeClassId-$_activeSectionId-$_activeSubjectId',
                               ),
-                              userRole: 'TEACHER',
                               classId: _activeClassId,
                               sectionId: _activeSectionId,
                               subjectId: _activeSubjectId,
                             ),
-                    ),
-                  ],
-                );
-              }
+                          ),
+                        ],
+                      );
+                    }
+                    if (_classesSubTab == 2) {
+                      if (_activeClassId == null || _activeSubjectId == null) {
+                        return _buildNoAssignmentCard(
+                          'No subject allocated to load study materials.',
+                        );
+                      }
+                      return Column(
+                        children: [
+                          _buildAllocationSelectorChips(context),
+                          Expanded(
+                            child: AcademicMaterialsView(
+                              key: ValueKey(
+                                'mat-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                              ),
+                              classId: _activeClassId!,
+                              sectionId: _activeSectionId,
+                              subjectId: _activeSubjectId!,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    if (_classesSubTab == 5) {
+                      if (_activeClassId == null || _activeSubjectId == null) {
+                        return _buildNoAssignmentCard(
+                          'No subject allocated to load syllabus & topics.',
+                        );
+                      }
+                      return Column(
+                        children: [
+                          _buildAllocationSelectorChips(context),
+                          Expanded(
+                            child: CurriculumView(
+                              key: ValueKey(
+                                'curr-$_activeClassId-$_activeSubjectId',
+                              ),
+                              classId: _activeClassId!,
+                              subjectId: _activeSubjectId!,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    if (_classesSubTab == 3) {
+                      return Column(
+                        children: [
+                          _buildAllocationSelectorChips(context),
+                          Expanded(
+                            child:
+                                _selectedAllocation == null &&
+                                    _allocations?.allocations.isNotEmpty == true
+                                ? _buildNoAssignmentCard(
+                                    'Select an available teacher allocation to view its exams and enter marks.',
+                                  )
+                                : ExamsListView(
+                                    key: ValueKey(
+                                      'exam-$_activeClassId-$_activeSectionId-$_activeSubjectId',
+                                    ),
+                                    userRole: 'TEACHER',
+                                    classId: _activeClassId,
+                                    sectionId: _activeSectionId,
+                                    subjectId: _activeSubjectId,
+                                  ),
+                          ),
+                        ],
+                      );
+                    }
 
-              // ClassesSubTab 0 (Student Roster) and 4 (Update Student Details)
-              return _buildRosterSection(context);
-            },
+                    // ClassesSubTab 0 (Student Roster) and 4 (Update Student Details)
+                    return _buildRosterSection(context);
+                  },
+                ),
+              ),
+            ],
           ),
         ),
       ],
+    );
+  }
+
+  String? get _classesModuleHeading {
+    return switch (_classesSubTab) {
+      2 => 'Study Materials',
+      3 => 'Examinations',
+      5 => 'Syllabus & Topics',
+      6 => 'My Timetable',
+      7 => 'Substitutions',
+      8 => 'Online Classes',
+      9 => 'Birthdays',
+      _ => null,
+    };
+  }
+
+  bool get _shouldShowClassesModuleHeading {
+    return switch (_classesSubTab) {
+      2 || 5 => _activeClassId == null || _activeSubjectId == null,
+      3 || 6 || 7 || 8 => true,
+      9 => _allocations?.homeroom == null,
+      _ => false,
+    };
+  }
+
+  Widget _buildClassesModuleHeading(String title) {
+    return Container(
+      width: double.infinity,
+      color: AppColors.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primaryText,
+        ),
+      ),
     );
   }
 

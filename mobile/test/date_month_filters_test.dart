@@ -102,6 +102,11 @@ class DummyStudentFeaturesRepo implements StudentFeaturesRepository {
 void main() {
   group('Date and Month Filter Widget Tests', () {
     testWidgets('StudentAttendanceHistoryView displays filters and filters by month', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final records = [
         const StudentAttendanceRecordModel(
           studentId: 's1',
@@ -132,9 +137,9 @@ void main() {
       // Initially shows all 2 logs
       expect(find.text('Pick Date'), findsOneWidget);
       expect(find.text('All Months'), findsOneWidget);
-      expect(find.text('2026-10-15'), findsOneWidget);
-      expect(find.text('2026-09-10'), findsOneWidget);
-      expect(find.text('50.0%'), findsOneWidget);
+      expect(find.text('15 Oct 2026'), findsOneWidget);
+      expect(find.text('10 Sep 2026'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
       expect(find.text('Overall Attendance'), findsOneWidget);
 
       // Tap on Month Dropdown
@@ -147,23 +152,28 @@ void main() {
       await tester.pumpAndSettle();
 
       // Now only 2026-10-15 should be shown
-      expect(find.text('2026-10-15'), findsOneWidget);
-      expect(find.text('2026-09-10'), findsNothing);
-      expect(find.text('100.0%'), findsOneWidget);
-      expect(find.text('Attendance for Oct 2026'), findsOneWidget);
-      expect(find.text('Clear Filter'), findsOneWidget);
+      expect(find.text('15 Oct 2026'), findsOneWidget);
+      expect(find.text('10 Sep 2026'), findsNothing);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('1 record'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsOneWidget);
 
-      // Tap Clear Filter
-      await tester.tap(find.text('Clear Filter'));
+      // Clear the active month filter.
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
 
       // Both records should be back
-      expect(find.text('2026-10-15'), findsOneWidget);
-      expect(find.text('2026-09-10'), findsOneWidget);
+      expect(find.text('15 Oct 2026'), findsOneWidget);
+      expect(find.text('10 Sep 2026'), findsOneWidget);
       expect(find.text('Overall Attendance'), findsOneWidget);
     });
 
     testWidgets('TeacherOwnAttendanceView displays filters and filters by month', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final records = [
         const StaffAttendanceRecordModel(
           staffId: 'st1',

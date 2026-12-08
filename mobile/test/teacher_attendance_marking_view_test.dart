@@ -177,6 +177,14 @@ void main() {
       expect(count(tester, 'attendance_absent_count'), '0');
       expect(tester.takeException(), isNull);
 
+      for (final width in [390.0, 800.0, 1200.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+      tester.view.physicalSize = const Size(320, 760);
+      await tester.pump();
+
       await tester.tap(find.byKey(const Key('attendance_absent_student-1')));
       await tester.pump();
       expect(count(tester, 'attendance_present_count'), '1');
