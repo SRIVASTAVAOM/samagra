@@ -81,21 +81,46 @@ function PersonSearch({ type, value, error, onType, onPick }: {
   React.useEffect(() => {
     const q = value.trim();
     if (q.length < 2 || !open) return;
+    let active = true;
     const t = setTimeout(async () => {
       setBusy(true);
       try {
         if (type === 'STUDENT') {
-          const rows = await apiRequest<Array<Record<string, string | null>>>(`/admin/students?search=${encodeURIComponent(q)}`);
-          setResults(rows.slice(0, 8).map(r => ({
+          const queryTokens = q.split(/\s+/).filter(Boolean);
+          const classQuery = /^(?:class|grade|standard|std)\s*\d/i.test(q) || /^\d/i.test(q);
+          const matchQuery = classQuery ? q.replace(/^(?:class|grade|standard|std)\s*/i, '') : q;
+          const matchTokens = matchQuery.split(/\s+/).map(token => token.toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean);
+          const searchRows = [
+            apiRequest<Array<Record<string, string | null>>>(`/admin/students?search=${encodeURIComponent(queryTokens[0])}`),
+            ...(classQuery ? [apiRequest<Array<Record<string, string | null>>>('/admin/students')] : []),
+          ];
+          const rowSets = await Promise.all(searchRows);
+          if (!active) return;
+          const rows = [...new Map(rowSets.flat().map(r => [String(r.id), r])).values()];
+          const matchingRows = rows.filter(r => {
+            const fields = [r.full_name, r.student_name, r.admission_number, r.class_name, r.section_name]
+              .map(v => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+            return matchTokens.length > 0 && matchTokens.every(token => fields.some(field => field.includes(token)));
+          });
+          const score = (r: Record<string, string | null>) => {
+            const name = String(r.full_name ?? r.student_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const className = String(r.class_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const normalizedQuery = q.toLowerCase().replace(/[^a-z0-9]/g, '');
+            return (name === normalizedQuery ? 100 : 0)
+              + matchTokens.filter(token => name.includes(token)).length * 10
+              + matchTokens.filter(token => className.includes(token)).length * 5;
+          };
+          setResults(matchingRows.sort((a, b) => score(b) - score(a)).slice(0, 15).map(r => ({
             id: String(r.id),
-            name: String(r.full_name ?? '').trim(),
+            name: String(r.full_name ?? r.student_name ?? '').trim(),
             refNo: String(r.admission_number ?? ''),
             detail: [r.class_name, r.section_name].filter(Boolean).join(' - '),
             guardian: String(r.father_name ?? r.guardian_name ?? ''),
-            phone: String(r.emergency_phone ?? ''),
+            phone: String(r.emergency_phone || r.phone || ''),
           })));
         } else {
           const rows = await apiRequest<Array<Record<string, string | null>>>(`/admin/staff?search=${encodeURIComponent(q)}&is_active=true`);
+          if (!active) return;
           setResults(rows.slice(0, 8).map(r => ({
             id: String(r.id),
             name: String(r.staff_name ?? '').trim(),
@@ -104,16 +129,22 @@ function PersonSearch({ type, value, error, onType, onPick }: {
           })));
         }
       } catch {
-        setResults([]);
+        if (active) setResults([]);
       } finally {
-        setBusy(false);
+        if (active) setBusy(false);
       }
     }, 300);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [value, type, open]);
 
   React.useEffect(() => {
-    const onDown = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setBusy(false);
+        setResults([]);
+      }
+    };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, []);
@@ -125,8 +156,8 @@ function PersonSearch({ type, value, error, onType, onPick }: {
         className={`${inputCls(error)} pl-9`}
         value={value}
         placeholder={type === 'STUDENT' ? 'Search by student name or admission no.' : 'Search by staff name or employee code'}
-        onChange={e => { onType(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
+        onChange={e => { onType(e.target.value); setResults([]); setBusy(false); setOpen(true); }}
+        onFocus={() => { setResults([]); setBusy(false); setOpen(true); }}
         aria-label={type === 'STUDENT' ? 'Student' : 'Staff member'}
       />
       {open && value.trim().length >= 2 && (
@@ -139,7 +170,16 @@ function PersonSearch({ type, value, error, onType, onPick }: {
             <button key={r.id} type="button" onClick={() => { onPick(r); setOpen(false); }}
               className="w-full text-left px-3 py-2 hover:bg-slate-50 cursor-pointer">
               <div className="text-sm font-medium text-slate-900">{r.name}</div>
-              <div className="text-xs text-slate-500">{[r.refNo, r.detail].filter(Boolean).join(' · ')}</div>
+              {type === 'STUDENT' ? (
+                <>
+                  <div className="text-xs text-slate-500">
+                    Admission No. {r.refNo || '—'} · {r.detail || 'Class not set'}
+                  </div>
+                  {r.guardian && <div className="text-xs text-slate-500">Father / Guardian: {r.guardian}</div>}
+                </>
+              ) : (
+                <div className="text-xs text-slate-500">{[r.refNo, r.detail].filter(Boolean).join(' · ')}</div>
+              )}
             </button>
           ))}
         </div>

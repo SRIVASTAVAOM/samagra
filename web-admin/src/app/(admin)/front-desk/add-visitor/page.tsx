@@ -25,7 +25,21 @@ type Visitor = {
   check_out_at: string | null;
 };
 
-const CLASSES = ['Play Group', 'Nursery', 'LKG', 'UKG', ...Array.from({ length: 12 }, (_, i) => `Class ${i + 1}`)];
+type ClassRow = { class_name: string; sections: string[] };
+type StudentRow = {
+  id: string;
+  full_name: string | null;
+  student_name?: string | null;
+  admission_number: string | null;
+  class_name: string | null;
+  section_name: string | null;
+  father_name: string | null;
+  guardian_name?: string | null;
+  mother_name: string | null;
+  emergency_phone: string | null;
+  phone: string | null;
+};
+
 const PURPOSES = [
   'Meet Student', 'Meet Teacher', 'Meet Principal', 'Admission Enquiry', 'Fee Payment', 'Pick Up Student',
   'Parent-Teacher Meeting', 'Delivery / Vendor', 'Official Visit', 'Interview', 'Other',
@@ -39,6 +53,9 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+const normalizeClass = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(?:class|grade|standard|std)+/, '');
+const normalizeName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 const timeOf = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '';
 
@@ -252,6 +269,14 @@ function PhotoCapture({ photo, onChange }: { photo: string | null; onChange: (p:
 
 export default function AddVisitorPage() {
   const [form, setForm] = React.useState<Form>(emptyForm);
+  const [classes, setClasses] = React.useState<ClassRow[]>([]);
+  const [classesLoading, setClassesLoading] = React.useState(true);
+  const [classesError, setClassesError] = React.useState('');
+  const [studentResults, setStudentResults] = React.useState<StudentRow[]>([]);
+  const [studentSearchOpen, setStudentSearchOpen] = React.useState(false);
+  const [studentSearchBusy, setStudentSearchBusy] = React.useState(false);
+  const [studentSearchError, setStudentSearchError] = React.useState('');
+  const selectedStudentRef = React.useRef<{ visitorName: string; mobile: string } | null>(null);
   const [photo, setPhoto] = React.useState<string | null>(null);
   const [photoKey, setPhotoKey] = React.useState(0);
   const [errors, setErrors] = React.useState<Partial<Record<keyof Form, string>>>({});
@@ -291,8 +316,92 @@ export default function AddVisitorPage() {
     return () => clearTimeout(t);
   }, [date, insideOnly, search, load]);
 
+  React.useEffect(() => {
+    let active = true;
+    void apiRequest<ClassRow[]>('/admissions/classes')
+      .then(rows => { if (active) setClasses(rows); })
+      .catch(err => { if (active) setClassesError(err instanceof Error ? err.message : 'Could not load classes'); })
+      .finally(() => { if (active) setClassesLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  React.useEffect(() => {
+    const query = form.visitor_type === 'PARENT' && studentSearchOpen ? form.student_name.trim() : '';
+    if (query.length < 2) return;
+
+    let active = true;
+    const terms = query.split(/\s+/).map(normalizeName).filter(Boolean);
+    const timer = setTimeout(() => {
+      setStudentSearchBusy(true);
+      setStudentSearchError('');
+      void apiRequest<StudentRow[]>(`/admin/students?search=${encodeURIComponent(query.split(/\s+/)[0])}`)
+        .then(rows => {
+          if (!active) return;
+          setStudentResults(rows.filter(student => {
+            const name = normalizeName(student.full_name ?? student.student_name ?? '');
+            return name && terms.every(term => name.includes(term));
+          }).slice(0, 8));
+        })
+        .catch(err => {
+          if (active) setStudentSearchError(err instanceof Error ? err.message : 'Could not search students');
+        })
+        .finally(() => { if (active) setStudentSearchBusy(false); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [form.student_name, form.visitor_type, studentSearchOpen]);
+
+  const changeStudentName = (value: string) => {
+    const selected = selectedStudentRef.current;
+    selectedStudentRef.current = null;
+    setForm(current => ({
+      ...current,
+      student_name: value,
+      ...(value.trim() !== current.student_name.trim() ? { student_class: '' } : {}),
+      ...(selected?.visitorName && current.visitor_name === selected.visitorName ? { visitor_name: '' } : {}),
+      ...(selected?.mobile && current.mobile === selected.mobile ? { mobile: '' } : {}),
+    }));
+    setErrors(current => ({ ...current, student_name: undefined }));
+    setStudentResults([]);
+    setStudentSearchError('');
+    setStudentSearchBusy(false);
+    setStudentSearchOpen(true);
+  };
+
+  const pickStudent = (student: StudentRow) => {
+    const studentName = (student.full_name ?? student.student_name ?? '').trim();
+    const schoolClass = classes.find(c => normalizeClass(c.class_name) === normalizeClass(student.class_name ?? ''));
+    const section = schoolClass?.sections.find(s => normalizeName(s) === normalizeName(student.section_name ?? ''));
+    const studentClass = schoolClass
+      ? section ? `${schoolClass.class_name} - ${section}` : schoolClass.class_name
+      : '';
+    const fatherName = (student.father_name ?? student.guardian_name ?? '').trim();
+    const availableMobile = [student.emergency_phone, student.phone]
+      .map(value => value?.trim() ?? '')
+      .find(value => /^[6-9]\d{9}$/.test(value)) ?? '';
+    const autoVisitorName = !form.visitor_name.trim() && fatherName ? fatherName : '';
+    const autoMobile = !form.mobile.trim() && /^[6-9]\d{9}$/.test(availableMobile) ? availableMobile : '';
+
+    selectedStudentRef.current = { visitorName: autoVisitorName, mobile: autoMobile };
+    setForm(current => ({
+      ...current,
+      student_name: studentName,
+      student_class: studentClass,
+      ...(current.visitor_name.trim() || !fatherName ? {} : { visitor_name: fatherName }),
+      ...(current.mobile.trim() || !availableMobile ? {} : { mobile: availableMobile }),
+    }));
+    setErrors(current => ({ ...current, student_name: undefined }));
+    setStudentSearchOpen(false);
+    setStudentResults([]);
+    setStudentSearchError('');
+    setStudentSearchBusy(false);
+  };
+
   const resetForm = () => {
     setForm(emptyForm());
+    selectedStudentRef.current = null;
+    setStudentResults([]);
+    setStudentSearchOpen(false);
+    setStudentSearchError('');
     setPhoto(null);
     setPhotoKey(k => k + 1);
     setErrors({});
@@ -351,7 +460,13 @@ export default function AddVisitorPage() {
             <div className="inline-flex rounded-lg bg-slate-100 p-1">
               {([['PARENT', 'Parent / Guardian'], ['OTHER', 'Other Visitor']] as const).map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={form.visitor_type === value}
-                  onClick={() => { set('visitor_type', value); set('purpose', value === 'PARENT' ? 'Meet Student' : 'Other'); }}
+                  onClick={() => {
+                    set('visitor_type', value);
+                    set('purpose', value === 'PARENT' ? 'Meet Student' : 'Other');
+                    setStudentSearchOpen(false);
+                    setStudentResults([]);
+                    setStudentSearchBusy(false);
+                  }}
                   className={`h-8 px-4 rounded-md text-sm font-semibold transition cursor-pointer ${form.visitor_type === value ? 'bg-white text-[#0f1d3a] shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
                   {label}
                 </button>
@@ -370,14 +485,67 @@ export default function AddVisitorPage() {
 
             {isParent && (
               <>
-                <Field label="Student name" required error={errors.student_name}>
-                  <input className={inputCls(errors.student_name)} value={form.student_name} onChange={e => set('student_name', e.target.value)} maxLength={120} />
-                </Field>
+                <div className="block">
+                  <label htmlFor="visitor-student-name" className="block text-xs font-semibold text-slate-600 mb-1">
+                    Student name <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input id="visitor-student-name" className={inputCls(errors.student_name)} value={form.student_name}
+                      onChange={e => changeStudentName(e.target.value)}
+                      onFocus={() => {
+                        setStudentSearchOpen(true);
+                        setStudentResults([]);
+                        setStudentSearchError('');
+                        setStudentSearchBusy(false);
+                      }}
+                      onBlur={() => setTimeout(() => {
+                        setStudentSearchOpen(false);
+                        setStudentResults([]);
+                        setStudentSearchBusy(false);
+                      }, 150)}
+                      maxLength={120} autoComplete="off" aria-autocomplete="list" />
+                    {studentSearchOpen && form.student_name.trim().length >= 2 && (
+                      <div className="absolute z-30 mt-1 w-full rounded-lg bg-white shadow-lg ring-1 ring-slate-200 max-h-72 overflow-y-auto">
+                        {studentSearchBusy ? (
+                          <div className="px-3 py-2.5 text-sm text-slate-400">Searching students…</div>
+                        ) : studentSearchError ? (
+                          <div className="px-3 py-2.5 text-sm text-red-600">{studentSearchError}</div>
+                        ) : studentResults.length === 0 ? (
+                          <div className="px-3 py-2.5 text-sm text-slate-400">No matching students. You can enter the name manually.                          </div>
+                        ) : studentResults.map(student => (
+                          <button key={student.id} type="button"
+                            onMouseDown={event => event.preventDefault()} onClick={() => pickStudent(student)}
+                            className="w-full px-3 py-2.5 text-left hover:bg-slate-50 cursor-pointer">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-sm font-medium text-slate-900">{student.full_name ?? student.student_name}</span>
+                              <span className="text-xs text-slate-500">{student.admission_number || 'No admission no.'}</span>
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-500">
+                              {[student.class_name, student.section_name].filter(Boolean).join(' · ') || 'Class not set'}
+                              {' · '}Father: {student.father_name ?? student.guardian_name ?? '—'}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {errors.student_name && <span className="block mt-1 text-xs text-red-600">{errors.student_name}</span>}
+                </div>
                 <Field label="Student class">
                   <select className={inputCls()} value={form.student_class} onChange={e => set('student_class', e.target.value)}>
-                    <option value="">Select class</option>
-                    {CLASSES.map(c => <option key={c}>{c}</option>)}
+                    <option value="">{classesLoading ? 'Loading classes…' : 'Select class'}</option>
+                    {classes.map(c => (
+                      <React.Fragment key={c.class_name}>
+                        <option value={c.class_name}>{c.class_name}</option>
+                        {c.sections.map(section => (
+                          <option key={`${c.class_name}-${section}`} value={`${c.class_name} - ${section}`}>
+                            {c.class_name} - {section}
+                          </option>
+                        ))}
+                      </React.Fragment>
+                    ))}
                   </select>
+                  {classesError && <span className="block mt-1 text-xs text-red-600">{classesError}</span>}
                 </Field>
               </>
             )}

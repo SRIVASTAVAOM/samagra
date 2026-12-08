@@ -74,27 +74,15 @@ export default function StudentsAttendancePage() {
     loadAcademicClasses();
   }, []);
 
-  // Update selectedSectionId when selectedClassId changes
   const currentClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId),
     [classes, selectedClassId]
   );
 
-  useEffect(() => {
-    if (currentClass && currentClass.sections && currentClass.sections.length > 0) {
-      // If current section does not belong to new class, select first section
-      const exists = currentClass.sections.some((s) => s.id === selectedSectionId);
-      if (!exists) {
-        setSelectedSectionId(currentClass.sections[0].id);
-      }
-    } else {
-      setSelectedSectionId('');
-    }
-  }, [currentClass, selectedSectionId]);
-
   // 2. Fetch class student attendance roster whenever class, section, or date changes
   useEffect(() => {
     if (!selectedClassId || !selectedSectionId || !selectedDate) return;
+    let active = true;
 
     async function loadRoster() {
       try {
@@ -107,6 +95,7 @@ export default function StudentsAttendancePage() {
           selectedSectionId,
           selectedDate
         );
+        if (!active) return;
 
         // Normalize data
         const normalized: StudentRosterItem[] = (data || []).map((row: any) => ({
@@ -126,15 +115,19 @@ export default function StudentsAttendancePage() {
         setRoster(normalized);
         setSavedRoster(normalized);
       } catch (err: any) {
+        if (!active) return;
         setErrorMessage(err.message || 'Failed to load student attendance roster');
         setRoster([]);
         setSavedRoster([]);
       } finally {
-        setLoadingRoster(false);
+        if (active) setLoadingRoster(false);
       }
     }
 
     loadRoster();
+    return () => {
+      active = false;
+    };
   }, [selectedClassId, selectedSectionId, selectedDate]);
 
   // Status updates
@@ -334,13 +327,23 @@ export default function StudentsAttendancePage() {
           </label>
           <select
             value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
+            onChange={(e) => {
+              const nextClassId = e.target.value;
+              const nextClass = classes.find((cls) => cls.id === nextClassId);
+              setSelectedClassId(nextClassId);
+              setSelectedSectionId(nextClass?.sections?.[0]?.id || '');
+              setRoster([]);
+              setSavedRoster([]);
+              setLoadingRoster(false);
+              setErrorMessage(null);
+              setSaveSuccessMessage(null);
+            }}
             disabled={loadingClasses || loadingRoster}
             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
           >
             {classes.map((cls) => (
               <option key={cls.id} value={cls.id}>
-                Class {cls.name}
+                {cls.name}
               </option>
             ))}
           </select>
@@ -359,7 +362,7 @@ export default function StudentsAttendancePage() {
           >
             {currentClass?.sections?.map((sec) => (
               <option key={sec.id} value={sec.id}>
-                Section {sec.name}
+                {sec.name}
               </option>
             ))}
           </select>

@@ -1429,6 +1429,7 @@ export class AdminRepository {
         sp.caste,
         sp.religion,
         sp.nationality,
+        sp.extra_data->>'transport' AS transport,
         sp.photo_url,
         sp.photo_url AS avatar_url,
         COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
@@ -1470,6 +1471,13 @@ export class AdminRepository {
         GROUP BY student_id
       ) fee ON fee.student_id = sp.id
       WHERE u.school_id = $1
+        AND sp.is_active = TRUE
+        AND u.is_active = TRUE
+        AND LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         AND ($2::uuid[] IS NULL OR sp.current_class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR sp.current_section_id = ANY($3::uuid[]))
         AND (
@@ -1503,7 +1511,8 @@ export class AdminRepository {
     const query = `
       WITH sess AS (
         SELECT id, label, is_current FROM academic_years
-         WHERE school_id = $1 AND (($5::uuid IS NULL AND is_current) OR id = $5::uuid)
+         WHERE school_id = $1
+           AND (($5::uuid IS NULL AND is_current AND is_active) OR id = $5::uuid)
       )
       SELECT
         sp.id,
@@ -1526,6 +1535,7 @@ export class AdminRepository {
         sp.caste,
         sp.religion,
         sp.nationality,
+        sp.extra_data->>'transport' AS transport,
         sp.photo_url,
         sp.photo_url AS avatar_url,
         COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
@@ -1571,6 +1581,14 @@ export class AdminRepository {
          GROUP BY v.enrollment_id
       ) fee ON fee.enrollment_id = e.id
       WHERE u.school_id = $1
+        AND sp.is_active = TRUE
+        AND u.is_active = TRUE
+        AND e.exit_status IS NULL
+        AND e.exit_date IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         AND ($2::uuid[] IS NULL OR e.class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR e.section_id = ANY($3::uuid[]))
         AND (

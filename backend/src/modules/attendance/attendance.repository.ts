@@ -84,6 +84,35 @@ export class AttendanceRepository {
 
       if (records.length > 0) {
         const studentIds = records.map((r) => r.student_id);
+        const uniqueStudentIds = [...new Set(studentIds)];
+        const eligibleRes = await client.query(
+          `WITH active_session AS (
+             SELECT id
+             FROM academic_years
+             WHERE school_id = $1 AND is_current = TRUE AND is_active = TRUE
+             ORDER BY start_date DESC NULLS LAST, id
+             LIMIT 1
+           )
+           SELECT COUNT(DISTINCT requested.student_id)::int AS count
+           FROM UNNEST($2::uuid[]) AS requested(student_id)
+           JOIN student_profiles stp ON stp.id = requested.student_id AND stp.is_active = TRUE
+           JOIN users u ON u.id = stp.user_id AND u.school_id = $1 AND u.is_active = TRUE
+           JOIN active_session ay ON TRUE
+           JOIN fee_enrollments e ON e.student_id = stp.id AND e.school_id = $1
+             AND e.session_id = ay.id AND e.class_id = $3 AND e.section_id = $4
+             AND e.exit_status IS NULL AND e.exit_date IS NULL
+           JOIN classes c ON c.id = e.class_id AND c.school_id = $1 AND c.is_active = TRUE
+           JOIN sections sec ON sec.id = e.section_id AND sec.class_id = c.id AND sec.is_active = TRUE
+           WHERE NOT EXISTS (
+             SELECT 1 FROM issued_documents d
+             WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+           );`,
+          [schoolId, uniqueStudentIds, classId, sectionId]
+        );
+        if (eligibleRes.rows[0]?.count !== uniqueStudentIds.length) {
+          throw new Error('INVALID_STUDENT_ENROLLMENT');
+        }
+
         const statuses = records.map((r) => r.status);
         const remarks = records.map((r) => r.remarks ?? null);
 
@@ -104,6 +133,8 @@ export class AttendanceRepository {
           FROM UNNEST($6::uuid[], $7::varchar[], $8::text[]) AS s(student_id, status, remarks)
           ON CONFLICT (student_id, attendance_date)
           DO UPDATE SET
+            class_id = EXCLUDED.class_id,
+            section_id = EXCLUDED.section_id,
             status = EXCLUDED.status,
             marked_by_staff_id = EXCLUDED.marked_by_staff_id,
             remarks = EXCLUDED.remarks,
@@ -140,27 +171,44 @@ export class AttendanceRepository {
     attendanceDate: string
   ): Promise<StudentAttendanceRecord[]> {
     const query = `
+      WITH active_session AS (
+        SELECT id
+        FROM academic_years
+        WHERE school_id = $1 AND is_current = TRUE AND is_active = TRUE
+        ORDER BY start_date DESC NULLS LAST, id
+        LIMIT 1
+      )
       SELECT 
         sar.id,
         stp.id AS student_id,
         stp.admission_number,
         stp.roll_number,
         CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
-        sar.class_id,
-        sar.section_id,
+        e.class_id,
+        e.section_id,
         COALESCE(TO_CHAR(sar.attendance_date, 'YYYY-MM-DD'), $4::text) AS attendance_date,
         sar.status,
         sar.remarks,
         CONCAT(sp.first_name, ' ', sp.last_name) AS marked_by_name,
         sar.updated_at
       FROM student_profiles stp
-      JOIN users u ON stp.user_id = u.id
-      JOIN classes c ON stp.current_class_id = c.id
+      JOIN users u ON stp.user_id = u.id AND u.school_id = $1 AND u.is_active = TRUE
+      JOIN active_session ay ON TRUE
+      JOIN fee_enrollments e ON e.student_id = stp.id AND e.school_id = $1
+        AND e.session_id = ay.id AND e.class_id = $2 AND e.section_id = $3
+        AND e.exit_status IS NULL AND e.exit_date IS NULL
+      JOIN classes c ON e.class_id = c.id AND c.school_id = $1 AND c.is_active = TRUE
+      JOIN sections sec ON e.section_id = sec.id AND sec.class_id = c.id AND sec.is_active = TRUE
       LEFT JOIN student_attendance_records sar 
         ON stp.id = sar.student_id AND sar.attendance_date = $4 AND sar.school_id = $1
+        AND sar.class_id = e.class_id AND sar.section_id = e.section_id
       LEFT JOIN staff_profiles sp 
         ON sar.marked_by_staff_id = sp.id
-      WHERE u.school_id = $1 AND c.school_id = $1 AND stp.current_class_id = $2 AND stp.current_section_id = $3 AND stp.is_active = TRUE
+      WHERE stp.is_active = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
       ORDER BY stp.roll_number ASC, stp.first_name ASC;
     `;
 

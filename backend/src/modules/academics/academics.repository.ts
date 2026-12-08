@@ -85,8 +85,8 @@ export class AcademicsRepository {
           '[]'::json
         ) AS sections
       FROM classes c
-      LEFT JOIN sections s ON s.class_id = c.id
-      WHERE c.school_id = $1
+      LEFT JOIN sections s ON s.class_id = c.id AND s.is_active = TRUE
+      WHERE c.school_id = $1 AND c.is_active = TRUE
       GROUP BY c.id, c.name
       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC;
     `;
@@ -320,15 +320,23 @@ export class AcademicsRepository {
         sp.emergency_phone,
         sp.blood_group,
         sp.medical_notes,
-        sp.current_class_id AS class_id,
-        sp.current_section_id AS section_id,
+        e.class_id,
+        e.section_id,
         c.name AS class_name,
         sec.name AS section_name
       FROM student_profiles sp
       JOIN users u ON sp.user_id = u.id
-      JOIN classes c ON sp.current_class_id = c.id
-      JOIN sections sec ON sp.current_section_id = sec.id
-      WHERE sp.current_class_id = $1 AND sp.current_section_id = $2 AND sp.is_active = TRUE
+      JOIN academic_years ay ON ay.school_id = u.school_id AND ay.is_current = TRUE AND ay.is_active = TRUE
+      JOIN fee_enrollments e ON e.student_id = sp.id AND e.school_id = u.school_id
+        AND e.session_id = ay.id AND e.class_id = $1 AND e.section_id = $2
+        AND e.exit_status IS NULL AND e.exit_date IS NULL
+      JOIN classes c ON e.class_id = c.id AND c.is_active = TRUE
+      JOIN sections sec ON e.section_id = sec.id AND sec.class_id = c.id AND sec.is_active = TRUE
+      WHERE sp.is_active = TRUE AND u.is_active = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
     `;
     const params: any[] = [classId, sectionId];
     if (schoolId) {
@@ -377,6 +385,22 @@ export class AcademicsRepository {
         JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
         WHERE stp.id = $1
           AND stp.is_active = TRUE
+          AND u_stu.is_active = TRUE
+          AND EXISTS (
+            SELECT 1 FROM academic_years ay_stu
+            JOIN fee_enrollments e_stu ON e_stu.session_id = ay_stu.id
+              AND e_stu.school_id = ay_stu.school_id
+            WHERE ay_stu.school_id = u_stu.school_id
+              AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+              AND e_stu.student_id = stp.id
+              AND e_stu.class_id = stp.current_class_id
+              AND e_stu.section_id = stp.current_section_id
+              AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM issued_documents d
+            WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+          )
           AND ($2::uuid IS NULL OR u_stu.school_id = $2::uuid)
         ORDER BY sa.created_at DESC
         LIMIT 1
@@ -408,6 +432,22 @@ export class AcademicsRepository {
         JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
         WHERE stp.id = $1
           AND stp.is_active = TRUE
+          AND u_stu.is_active = TRUE
+          AND EXISTS (
+            SELECT 1 FROM academic_years ay_stu
+            JOIN fee_enrollments e_stu ON e_stu.session_id = ay_stu.id
+              AND e_stu.school_id = ay_stu.school_id
+            WHERE ay_stu.school_id = u_stu.school_id
+              AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+              AND e_stu.student_id = stp.id
+              AND e_stu.class_id = stp.current_class_id
+              AND e_stu.section_id = stp.current_section_id
+              AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM issued_documents d
+            WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+          )
           AND ($2::uuid IS NULL OR u_stu.school_id = $2::uuid)
           AND COALESCE(sub.is_active, TRUE) = TRUE
           AND (
@@ -452,6 +492,22 @@ export class AcademicsRepository {
         JOIN users u_stf ON sp.user_id = u_stf.id AND u_stf.school_id = u_stu.school_id
         WHERE stp.id = $1
           AND stp.is_active = TRUE
+          AND u_stu.is_active = TRUE
+          AND EXISTS (
+            SELECT 1 FROM academic_years ay_stu
+            JOIN fee_enrollments e_stu ON e_stu.session_id = ay_stu.id
+              AND e_stu.school_id = ay_stu.school_id
+            WHERE ay_stu.school_id = u_stu.school_id
+              AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+              AND e_stu.student_id = stp.id
+              AND e_stu.class_id = stp.current_class_id
+              AND e_stu.section_id = stp.current_section_id
+              AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM issued_documents d
+            WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+          )
           AND ($2::uuid IS NULL OR u_stu.school_id = $2::uuid)
           AND ts.subject_id IS NOT NULL
           AND COALESCE(sub.is_active, TRUE) = TRUE
@@ -480,10 +536,17 @@ export class AcademicsRepository {
         TRUE AS is_today
       FROM student_profiles sp
       JOIN users u ON sp.user_id = u.id
-      JOIN classes c ON sp.current_class_id = c.id
-      WHERE sp.current_class_id = $1
-        AND sp.current_section_id = $2
-        AND sp.is_active = TRUE
+      JOIN academic_years ay ON ay.school_id = u.school_id AND ay.is_current = TRUE AND ay.is_active = TRUE
+      JOIN fee_enrollments e ON e.student_id = sp.id AND e.school_id = u.school_id
+        AND e.session_id = ay.id AND e.class_id = $1 AND e.section_id = $2
+        AND e.exit_status IS NULL AND e.exit_date IS NULL
+      JOIN classes c ON e.class_id = c.id AND c.is_active = TRUE
+      JOIN sections sec ON e.section_id = sec.id AND sec.class_id = c.id AND sec.is_active = TRUE
+      WHERE sp.is_active = TRUE AND u.is_active = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         AND sp.date_of_birth IS NOT NULL
         AND TO_CHAR(sp.date_of_birth, 'MM-DD') = TO_CHAR((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date, 'MM-DD')
     `;
@@ -539,10 +602,18 @@ export class AcademicsRepository {
               SELECT COUNT(*)::int
               FROM student_profiles stp
               JOIN users u_stu ON stp.user_id = u_stu.id
-              WHERE stp.current_class_id = c.id
-                AND stp.current_section_id = s.id
-                AND stp.is_active = TRUE
+              JOIN academic_years ay_stu ON ay_stu.school_id = c.school_id
+                AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+              JOIN fee_enrollments e_stu ON e_stu.student_id = stp.id
+                AND e_stu.school_id = c.school_id AND e_stu.session_id = ay_stu.id
+                AND e_stu.class_id = c.id AND e_stu.section_id = s.id
+                AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+              WHERE stp.is_active = TRUE AND u_stu.is_active = TRUE
                 AND u_stu.school_id = c.school_id
+                AND NOT EXISTS (
+                  SELECT 1 FROM issued_documents d
+                  WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+                )
             ),
             0
           ) AS student_count
@@ -589,10 +660,18 @@ export class AcademicsRepository {
               SELECT COUNT(*)::int
               FROM student_profiles stp
               JOIN users u_stu ON stp.user_id = u_stu.id
-              WHERE stp.current_class_id = c.id
-                AND stp.current_section_id = s.id
-                AND stp.is_active = TRUE
+              JOIN academic_years ay_stu ON ay_stu.school_id = c.school_id
+                AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+              JOIN fee_enrollments e_stu ON e_stu.student_id = stp.id
+                AND e_stu.school_id = c.school_id AND e_stu.session_id = ay_stu.id
+                AND e_stu.class_id = c.id AND e_stu.section_id = s.id
+                AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+              WHERE stp.is_active = TRUE AND u_stu.is_active = TRUE
                 AND u_stu.school_id = c.school_id
+                AND NOT EXISTS (
+                  SELECT 1 FROM issued_documents d
+                  WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+                )
             ),
             0
           ) AS student_count
@@ -654,10 +733,18 @@ export class AcademicsRepository {
             SELECT COUNT(*)::int
             FROM student_profiles stp
             JOIN users u_stu ON stp.user_id = u_stu.id
-            WHERE stp.current_class_id = c.id
-              AND stp.current_section_id = s.id
-              AND stp.is_active = TRUE
+            JOIN academic_years ay_stu ON ay_stu.school_id = c.school_id
+              AND ay_stu.is_current = TRUE AND ay_stu.is_active = TRUE
+            JOIN fee_enrollments e_stu ON e_stu.student_id = stp.id
+              AND e_stu.school_id = c.school_id AND e_stu.session_id = ay_stu.id
+              AND e_stu.class_id = c.id AND e_stu.section_id = s.id
+              AND e_stu.exit_status IS NULL AND e_stu.exit_date IS NULL
+            WHERE stp.is_active = TRUE AND u_stu.is_active = TRUE
               AND u_stu.school_id = c.school_id
+              AND NOT EXISTS (
+                SELECT 1 FROM issued_documents d
+                WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+              )
           ),
           0
         ) AS student_count
@@ -681,7 +768,14 @@ export class AcademicsRepository {
 
   static async getTeacherClassStudents(staffProfileId: string, schoolId?: string): Promise<StudentRosterItem[]> {
     const query = `
-      WITH teacher_scopes AS (
+      WITH active_session AS (
+        SELECT DISTINCT ON (school_id) id, school_id
+        FROM academic_years
+        WHERE is_current = TRUE AND is_active = TRUE
+          AND ($2::uuid IS NULL OR school_id = $2::uuid)
+        ORDER BY school_id, start_date DESC NULLS LAST, id
+      ),
+      teacher_scopes AS (
         SELECT tsa.class_id, tsa.section_id
         FROM teacher_subject_allocations tsa
         JOIN staff_profiles sp ON tsa.staff_id = sp.id AND sp.is_active = TRUE
@@ -774,8 +868,8 @@ export class AcademicsRepository {
         stp.emergency_phone,
         stp.blood_group,
         stp.medical_notes,
-        stp.current_class_id AS class_id,
-        stp.current_section_id AS section_id,
+        e.class_id,
+        e.section_id,
         c.name AS class_name,
         sec.name AS section_name,
         COALESCE(
@@ -788,8 +882,8 @@ export class AcademicsRepository {
               )
             )
             FROM teacher_subjects assigned_subject
-            WHERE assigned_subject.class_id = stp.current_class_id
-              AND assigned_subject.section_id = stp.current_section_id
+            WHERE assigned_subject.class_id = e.class_id
+              AND assigned_subject.section_id = e.section_id
           ),
           '[]'::json
         ) AS subjects,
@@ -797,17 +891,24 @@ export class AcademicsRepository {
           (
             SELECT ARRAY_AGG(DISTINCT assigned_subject.id::text)
             FROM teacher_subjects assigned_subject
-            WHERE assigned_subject.class_id = stp.current_class_id
-              AND assigned_subject.section_id = stp.current_section_id
+            WHERE assigned_subject.class_id = e.class_id
+              AND assigned_subject.section_id = e.section_id
           ),
           '{}'::text[]
         ) AS subject_ids
       FROM student_profiles stp
       JOIN users u_stu ON stp.user_id = u_stu.id
-      JOIN classes c ON stp.current_class_id = c.id
-      JOIN sections sec ON stp.current_section_id = sec.id AND sec.class_id = c.id
-      JOIN teacher_scopes ts ON ts.class_id = stp.current_class_id AND ts.section_id = stp.current_section_id
-      WHERE stp.is_active = TRUE
+      JOIN active_session ay ON ay.school_id = u_stu.school_id
+      JOIN fee_enrollments e ON e.student_id = stp.id AND e.school_id = u_stu.school_id
+        AND e.session_id = ay.id AND e.exit_status IS NULL AND e.exit_date IS NULL
+      JOIN teacher_scopes ts ON ts.class_id = e.class_id AND ts.section_id = e.section_id
+      JOIN classes c ON e.class_id = c.id AND c.is_active = TRUE
+      JOIN sections sec ON e.section_id = sec.id AND sec.class_id = c.id AND sec.is_active = TRUE
+      WHERE stp.is_active = TRUE AND u_stu.is_active = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = stp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         AND ($2::uuid IS NULL OR (u_stu.school_id = $2::uuid AND c.school_id = $2::uuid))
       ORDER BY stp.id, c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, sec.name ASC;
     `;
@@ -828,10 +929,20 @@ export class AcademicsRepository {
   static async getStudentEnrollment(studentProfileId: string, userId?: string, schoolId?: string) {
     const params: any[] = [studentProfileId, userId ?? studentProfileId];
     let query = `
-      SELECT sp.id AS student_profile_id, sp.current_class_id, sp.current_section_id, u.school_id
+      SELECT sp.id AS student_profile_id, e.class_id AS current_class_id, e.section_id AS current_section_id, u.school_id
       FROM student_profiles sp
       JOIN users u ON sp.user_id = u.id
+      JOIN academic_years ay ON ay.school_id = u.school_id AND ay.is_current = TRUE AND ay.is_active = TRUE
+      JOIN fee_enrollments e ON e.student_id = sp.id AND e.school_id = u.school_id
+        AND e.session_id = ay.id AND e.exit_status IS NULL AND e.exit_date IS NULL
+      JOIN classes c ON c.id = e.class_id AND c.is_active = TRUE
+      JOIN sections sec ON sec.id = e.section_id AND sec.class_id = c.id AND sec.is_active = TRUE
       WHERE (sp.id::text = $1 OR sp.user_id::text = $2)
+        AND sp.is_active = TRUE AND u.is_active = TRUE
+        AND NOT EXISTS (
+          SELECT 1 FROM issued_documents d
+          WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
     `;
     if (schoolId) {
       query += ` AND u.school_id = $3`;

@@ -182,6 +182,7 @@ export default function StudentsDirectoryPage() {
     roll_number: '',
     current_class_id: '',
     current_section_id: '',
+    transport: 'No',
     phone: '',
     emergency_phone: '',
     email: '',
@@ -250,6 +251,7 @@ export default function StudentsDirectoryPage() {
     adm_no_sch: '',
     fee_cat: 'Standard',
     fee_type: 'Quarterly',
+    transport: 'No',
     allow_discount: 'No',
     is_shown: 'Yes',
 
@@ -982,6 +984,7 @@ export default function StudentsDirectoryPage() {
       roll_number: student.roll_number || '',
       current_class_id: student.class_id || student.current_class_id || '',
       current_section_id: student.section_id || student.current_section_id || '',
+      transport: student.transport === 'Yes' ? 'Yes' : 'No',
       phone: student.phone || '',
       emergency_phone: student.emergency_phone || '',
       email: student.email || '',
@@ -1092,6 +1095,7 @@ export default function StudentsDirectoryPage() {
           current_class_id: editForm.current_class_id || null,
           current_section_id: editForm.current_section_id || null,
         }),
+        extra_data: { transport: editForm.transport },
         phone: editForm.phone.trim() || null,
         emergency_phone: editForm.emergency_phone.trim() || null,
         email: editForm.email.trim() || null,
@@ -2175,6 +2179,18 @@ export default function StudentsDirectoryPage() {
                     <option value="Quarterly">Quarterly</option>
                     <option value="Half-Yearly">Half-Yearly</option>
                     <option value="Annual">Annual</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Transport Required</label>
+                  <select
+                    value={admissionForm.transport}
+                    onChange={(e) => setAdmissionForm((prev) => ({ ...prev, transport: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                  >
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
                   </select>
                 </div>
 
@@ -3715,6 +3731,18 @@ export default function StudentsDirectoryPage() {
                         {formatSectionName(s.name)}
                       </option>
                     ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Transport Required</label>
+                  <select
+                    value={editForm.transport}
+                    onChange={(e) => setEditForm({ ...editForm, transport: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
+                  >
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
                   </select>
                 </div>
 

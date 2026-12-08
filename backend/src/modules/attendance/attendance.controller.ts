@@ -124,6 +124,13 @@ export class AttendanceController {
         });
         return;
       }
+      if (err.message === 'INVALID_STUDENT_ENROLLMENT') {
+        res.status(400).json({
+          success: false,
+          error: 'The roster changed or includes students who are not active in this class and session. Refresh and try again.',
+        });
+        return;
+      }
       if (err.message === 'INVALID_DATE') {
         res.status(400).json({ success: false, error: 'Invalid attendance date format.' });
         return;
