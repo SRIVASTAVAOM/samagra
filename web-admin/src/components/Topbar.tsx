@@ -1,14 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertCircle, Menu, PanelLeft, PanelTop } from 'lucide-react';
 import type { NavLayout } from '@/lib/navConfig';
 import { SessionSwitcher } from '@/components/SessionSwitcher';
-
-/** Opens the support / grievance window. Shared by the header and the sidebar layout. */
-export function raiseComplain() {
-  alert('Support ticket & grievance window will open');
-}
+import RaiseComplainModal from '@/components/support/RaiseComplainModal';
 
 type ActionProps = {
   layout: NavLayout;
@@ -19,6 +15,8 @@ type ActionProps = {
 
 /** Session switch, Raise Complain and the header/sidebar switch. Labels show on wide screens, icons only below. */
 export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [originPath, setOriginPath] = useState('/');
   const toSidebar = layout === 'header';
   const switchCls = tone === 'dark'
     ? 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white'
@@ -29,7 +27,10 @@ export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
       <SessionSwitcher />
       <button
         type="button"
-        onClick={raiseComplain}
+        onClick={() => {
+          setOriginPath(window.location.pathname);
+          setSupportOpen(true);
+        }}
         title="Raise Complain"
         aria-label="Raise Complain"
         className="flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[#f7920c] hover:bg-[#e08200] text-white font-semibold text-xs transition cursor-pointer"
@@ -37,6 +38,12 @@ export function HeaderActions({ layout, onToggleLayout, tone }: ActionProps) {
         <AlertCircle className="w-4 h-4" />
         <span className="hidden min-[1440px]:inline">Raise Complain</span>
       </button>
+      {supportOpen && (
+        <RaiseComplainModal
+          originPath={originPath}
+          onClose={() => setSupportOpen(false)}
+        />
+      )}
 
       <button
         type="button"

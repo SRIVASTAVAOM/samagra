@@ -67,6 +67,22 @@ const updatePlanSchema = z.object({
   subscriptionExpiresAt: z.string().optional(),
 });
 
+const platformTicketFiltersSchema = z.object({
+  schoolId: z.string().uuid().optional(),
+  status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']).optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  module: z.string().trim().min(1).max(120).optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+}).strict();
+
+const updatePlatformTicketSchema = z.object({
+  status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']).optional(),
+  super_admin_reply: z.string().trim().max(20_000).nullable().optional(),
+}).strict().refine(
+  (update) => update.status !== undefined || update.super_admin_reply !== undefined,
+  'Provide a status and/or super_admin_reply'
+);
+
 export class SuperAdminController {
   static async getMetrics(_req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -214,6 +230,58 @@ export class SuperAdminController {
     try {
       const result = await SuperAdminService.restoreDefaultCredentials();
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getPlatformTickets(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    const validation = platformTicketFiltersSchema.safeParse(req.query);
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Validation Error',
+        details: validation.error.errors.map((issue) => issue.message),
+      });
+      return;
+    }
+
+    try {
+      const result = await SuperAdminService.getPlatformTickets(validation.data);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updatePlatformTicket(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    const idValidation = z.string().uuid().safeParse(req.params.id);
+    if (!idValidation.success) {
+      res.status(400).json({ success: false, error: 'Invalid ticket ID.' });
+      return;
+    }
+
+    const validation = updatePlatformTicketSchema.safeParse(req.body);
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Validation Error',
+        details: validation.error.errors.map((issue) => issue.message),
+      });
+      return;
+    }
+
+    try {
+      const ticket = await SuperAdminService.updatePlatformTicket(
+        idValidation.data,
+        req.user!.userId,
+        validation.data
+      );
+      if (!ticket) {
+        res.status(404).json({ success: false, error: 'Platform support ticket not found.' });
+        return;
+      }
+      res.status(200).json({ success: true, data: ticket });
     } catch (error) {
       next(error);
     }

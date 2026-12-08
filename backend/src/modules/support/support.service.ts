@@ -20,6 +20,17 @@ export interface FeedbackItem {
   created_at: string;
 }
 
+export interface CreatePlatformTicketInput {
+  module_name: string;
+  page_route?: string | null;
+  source_platform: string;
+  subject: string;
+  description: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  screenshot_data?: string | null;
+  technical_meta: Record<string, unknown>;
+}
+
 export class SupportService {
   private static async resolveStudentId(user: TokenPayload): Promise<string> {
     if (user.profileId) {
@@ -147,5 +158,135 @@ export class SupportService {
     ]);
 
     return rows[0];
+  }
+
+  static async createPlatformTicket(user: TokenPayload, data: CreatePlatformTicketInput) {
+    if (!user.userId || !user.schoolId) {
+      throw new Error('SCHOOL_ADMIN_CONTEXT_NOT_FOUND');
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const { rows: adminRows } = await client.query(
+        `SELECT s.name AS school_name, s.code AS school_code,
+                COALESCE(NULLIF(BTRIM(u.display_name), ''),
+                         NULLIF(BTRIM(p.full_name), ''),
+                         NULLIF(BTRIM(u.identifier), '')) AS raised_by_name,
+                u.phone AS raised_by_phone,
+                u.email AS raised_by_email
+         FROM schools s
+         JOIN users u ON u.id = $2 AND u.school_id = s.id AND u.is_active = TRUE
+         LEFT JOIN admin_user_profiles p ON p.user_id = u.id AND p.school_id = s.id
+         WHERE s.id = $1
+           AND EXISTS (
+             SELECT 1
+             FROM user_roles ur
+             JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = u.id AND r.name = 'ADMIN'
+           )
+         LIMIT 1;`,
+        [user.schoolId, user.userId]
+      );
+      const admin = adminRows[0];
+      if (!admin) {
+        throw new Error('SCHOOL_ADMIN_CONTEXT_NOT_FOUND');
+      }
+
+      const moduleName = data.module_name.trim().replace(/\s+/g, ' ');
+      const subject = data.subject.trim().replace(/\s+/g, ' ');
+      const normalizedModule = moduleName.toLowerCase();
+      const normalizedSubject = subject.toLowerCase();
+
+      await client.query(
+        'SELECT pg_advisory_xact_lock(1045, hashtext($1))',
+        [`${user.schoolId}:${normalizedModule}:${normalizedSubject}`]
+      );
+      const { rows: duplicateRows } = await client.query(
+        `SELECT id, ticket_no, status, subject
+         FROM platform_support_tickets
+         WHERE school_id = $1
+           AND LOWER(regexp_replace(BTRIM(module_name), '[[:space:]]+', ' ', 'g')) = $2
+           AND LOWER(regexp_replace(BTRIM(subject), '[[:space:]]+', ' ', 'g')) = $3
+           AND status IN ('OPEN', 'IN_PROGRESS')
+         ORDER BY created_at DESC
+         LIMIT 1;`,
+        [user.schoolId, normalizedModule, normalizedSubject]
+      );
+
+      const { rows: yearRows } = await client.query(
+        'SELECT EXTRACT(YEAR FROM CURRENT_DATE)::int AS year'
+      );
+      const ticketPrefix = `SUP-${yearRows[0].year}`;
+      await client.query(
+        'SELECT pg_advisory_xact_lock(1046, hashtext($1))',
+        [ticketPrefix]
+      );
+      const { rows: sequenceRows } = await client.query(
+        `SELECT COALESCE(MAX(substring(ticket_no FROM char_length($1) + 2)::bigint), 0) + 1 AS next_number
+         FROM platform_support_tickets
+         WHERE ticket_no LIKE $1 || '-%';`,
+        [ticketPrefix]
+      );
+      const ticketNo = `${ticketPrefix}-${String(sequenceRows[0].next_number).padStart(4, '0')}`;
+
+      const { rows: ticketRows } = await client.query(
+        `INSERT INTO platform_support_tickets (
+           ticket_no, school_id, raised_by_user_id, raised_by_name, raised_by_role,
+           raised_by_phone, raised_by_email, module_name, page_route, source_platform,
+           subject, description, priority, screenshot_data, technical_meta
+         )
+         VALUES ($1, $2, $3, $4, 'ADMIN', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)
+         RETURNING *;`,
+        [
+          ticketNo,
+          user.schoolId,
+          user.userId,
+          admin.raised_by_name,
+          admin.raised_by_phone,
+          admin.raised_by_email,
+          moduleName,
+          data.page_route?.trim() || null,
+          data.source_platform,
+          subject,
+          data.description.trim(),
+          data.priority,
+          data.screenshot_data || null,
+          JSON.stringify(data.technical_meta),
+        ]
+      );
+
+      await client.query('COMMIT');
+      return {
+        ticket: {
+          ...ticketRows[0],
+          school_name: admin.school_name,
+          school_code: admin.school_code,
+        },
+        duplicateWarning: duplicateRows[0] || null,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  static async getMySchoolPlatformTickets(user: TokenPayload) {
+    if (!user.schoolId) {
+      throw new Error('SCHOOL_ADMIN_CONTEXT_NOT_FOUND');
+    }
+
+    const { rows } = await pool.query(
+      `SELECT t.*, s.name AS school_name, s.code AS school_code
+       FROM platform_support_tickets t
+       JOIN schools s ON s.id = t.school_id
+       WHERE t.school_id = $1
+       ORDER BY t.created_at DESC;`,
+      [user.schoolId]
+    );
+    return rows;
   }
 }

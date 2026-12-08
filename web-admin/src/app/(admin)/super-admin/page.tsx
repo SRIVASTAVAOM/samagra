@@ -22,10 +22,12 @@ import {
   Sparkles,
   ArrowUpRight,
   TrendingUp,
+  MessageSquareText,
 } from 'lucide-react';
 import { api, getCurrentUser } from '@/lib/api';
 import { SuperAdminMetrics, SchoolRecord, OnboardSchoolPayload } from '@/lib/types';
 import { compressSchoolImage, type SchoolImageKind } from '@/lib/imageUpload';
+import PlatformTicketsPanel from '@/components/super-admin/PlatformTicketsPanel';
 
 type OnboardSchoolFormData = OnboardSchoolPayload & { campusImageUrl: string };
 
@@ -129,6 +131,7 @@ function BrandingImageField({
 }
 
 export default function SuperAdminPage() {
+  const [activePlatformView, setActivePlatformView] = useState<'schools' | 'tickets'>('schools');
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [metrics, setMetrics] = useState<SuperAdminMetrics | null>(null);
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
@@ -469,14 +472,49 @@ export default function SuperAdminPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={loadData} className="font-semibold underline ml-4 cursor-pointer">
-            Retry
-          </button>
-        </div>
-      )}
+      <div role="tablist" aria-label="Super Admin sections" className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePlatformView === 'schools'}
+          onClick={() => setActivePlatformView('schools')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
+            activePlatformView === 'schools'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Building2 className="h-4 w-4" />
+          School Management
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePlatformView === 'tickets'}
+          onClick={() => setActivePlatformView('tickets')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
+            activePlatformView === 'tickets'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <MessageSquareText className="h-4 w-4" />
+          Support Tickets
+        </button>
+      </div>
+
+      {activePlatformView === 'tickets' && <PlatformTicketsPanel schools={schools} />}
+
+      {activePlatformView === 'schools' && (
+        <>
+          {error && (
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between">
+              <span>{error}</span>
+              <button onClick={loadData} className="font-semibold underline ml-4 cursor-pointer">
+                Retry
+              </button>
+            </div>
+          )}
 
       {/* KPI Cards Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -780,6 +818,8 @@ export default function SuperAdminPage() {
           </table>
         </div>
       </div>
+        </>
+      )}
 
       {/* 1-Click Onboard School Modal */}
       {onboardModalOpen && (

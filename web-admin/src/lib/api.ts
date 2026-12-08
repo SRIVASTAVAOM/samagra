@@ -63,7 +63,8 @@ export function getCurrentUser(): any | null {
 
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  unwrapData = true
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
   const token = getToken();
@@ -98,8 +99,84 @@ async function request<T>(
     );
   }
 
-  return json.data !== undefined ? json.data : json;
+  return unwrapData && json.data !== undefined ? json.data : json;
 }
+
+export type PlatformTicketStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+export type PlatformTicketPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type PlatformSupportTicket = {
+  id: string;
+  ticket_no: string;
+  school_id: string;
+  raised_by_user_id: string;
+  raised_by_name: string;
+  raised_by_role: string;
+  raised_by_phone: string | null;
+  raised_by_email: string | null;
+  module_name: string;
+  page_route: string | null;
+  source_platform: string;
+  subject: string;
+  description: string;
+  priority: PlatformTicketPriority;
+  status: PlatformTicketStatus;
+  super_admin_reply: string | null;
+  screenshot_data: string | null;
+  technical_meta: Record<string, unknown> | null;
+  resolved_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  school_name?: string;
+  school_code?: string;
+};
+
+export type PlatformTicketSummary = {
+  total_count: number;
+  open_count: number;
+  in_progress_count: number;
+  resolved_count: number;
+  closed_count: number;
+  high_priority_count: number;
+  critical_priority_count: number;
+};
+
+export type PlatformTicketsResponse = {
+  tickets: PlatformSupportTicket[];
+  summary: PlatformTicketSummary;
+};
+
+export type PlatformTicketFilters = {
+  schoolId?: string;
+  status?: PlatformTicketStatus;
+  priority?: PlatformTicketPriority;
+  module?: string;
+  search?: string;
+};
+
+export type UpdatePlatformTicketPayload = {
+  status?: PlatformTicketStatus;
+  super_admin_reply?: string | null;
+};
+
+export type CreatePlatformSupportTicketPayload = {
+  module_name: string;
+  page_route: string;
+  source_platform: 'WEB_ADMIN';
+  subject: string;
+  description: string;
+  priority: PlatformTicketPriority;
+  screenshot_data: string | null;
+  technical_meta: Record<string, unknown>;
+};
+
+export type PlatformSupportTicketCreateResult = {
+  success: boolean;
+  message: string;
+  data: PlatformSupportTicket;
+  duplicateWarning: Pick<PlatformSupportTicket, 'id' | 'ticket_no' | 'status' | 'subject'> | null;
+};
 
 export const api = {
   // Auth
@@ -842,6 +919,55 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
+    },
+
+    getPlatformTickets: async (
+      filters: PlatformTicketFilters = {}
+    ): Promise<PlatformTicketsResponse> => {
+      const params = new URLSearchParams();
+      if (filters.schoolId) params.set('schoolId', filters.schoolId);
+      if (filters.status) params.set('status', filters.status);
+      if (filters.priority) params.set('priority', filters.priority);
+      const moduleName = filters.module?.trim();
+      const search = filters.search?.trim();
+      if (moduleName) params.set('module', moduleName);
+      if (search) params.set('search', search);
+      const query = params.toString();
+      return request<PlatformTicketsResponse>(
+        `/super-admin/tickets${query ? `?${query}` : ''}`
+      );
+    },
+
+    updatePlatformTicket: async (
+      ticketId: string,
+      payload: UpdatePlatformTicketPayload
+    ): Promise<PlatformSupportTicket> => {
+      return request<PlatformSupportTicket>(
+        `/super-admin/tickets/${encodeURIComponent(ticketId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+  },
+
+  support: {
+    getMySchoolTickets: async (): Promise<PlatformSupportTicket[]> => {
+      return request<PlatformSupportTicket[]>('/support/platform-tickets/my-school');
+    },
+
+    createPlatformTicket: async (
+      payload: CreatePlatformSupportTicketPayload
+    ): Promise<PlatformSupportTicketCreateResult> => {
+      return request<PlatformSupportTicketCreateResult>(
+        '/support/platform-tickets',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+        false
+      );
     },
   },
 };

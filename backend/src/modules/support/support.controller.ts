@@ -1,6 +1,18 @@
 import { Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { SupportService } from './support.service';
+
+const createPlatformTicketSchema = z.object({
+  module_name: z.string().trim().min(1).max(120),
+  page_route: z.string().trim().max(500).nullable().optional(),
+  source_platform: z.string().trim().min(1).max(40).default('WEB_ADMIN'),
+  subject: z.string().trim().min(1).max(255),
+  description: z.string().trim().min(1).max(20_000),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
+  screenshot_data: z.string().max(5_000_000).nullable().optional(),
+  technical_meta: z.record(z.unknown()).default({}),
+}).strict();
 
 export class SupportController {
   static async getStudentComplaints(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -59,6 +71,47 @@ export class SupportController {
       }
       if (['INVALID_CATEGORY', 'INVALID_RATING', 'FEEDBACK_TEXT_REQUIRED'].includes(error.message)) {
         res.status(400).json({ success: false, error: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  static async createPlatformTicket(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    const validation = createPlatformTicketSchema.safeParse(req.body);
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Validation Error',
+        details: validation.error.errors.map((issue) => issue.message),
+      });
+      return;
+    }
+
+    try {
+      const result = await SupportService.createPlatformTicket(req.user!, validation.data);
+      res.status(201).json({
+        success: true,
+        message: 'Platform support ticket created.',
+        data: result.ticket,
+        duplicateWarning: result.duplicateWarning,
+      });
+    } catch (error: any) {
+      if (error.message === 'SCHOOL_ADMIN_CONTEXT_NOT_FOUND') {
+        res.status(403).json({ success: false, error: 'Authenticated school admin context is invalid.' });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  static async getMySchoolPlatformTickets(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tickets = await SupportService.getMySchoolPlatformTickets(req.user!);
+      res.status(200).json({ success: true, data: tickets });
+    } catch (error: any) {
+      if (error.message === 'SCHOOL_ADMIN_CONTEXT_NOT_FOUND') {
+        res.status(403).json({ success: false, error: 'Authenticated school admin context is invalid.' });
         return;
       }
       next(error);

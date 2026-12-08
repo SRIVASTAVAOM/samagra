@@ -1,6 +1,11 @@
 import bcrypt from 'bcrypt';
 import { pool } from '../../config/db.config';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
+import {
+  PlatformTicketFilters,
+  SuperAdminRepository,
+  UpdatePlatformTicketInput,
+} from './super_admin.repository';
 
 export interface OnboardSchoolInput {
   name: string;
@@ -490,6 +495,18 @@ export class SuperAdminService {
       throw new Error('SCHOOL_NOT_FOUND');
     }
     return rows[0];
+  }
+
+  static async getPlatformTickets(filters: PlatformTicketFilters) {
+    return SuperAdminRepository.getPlatformTickets(filters);
+  }
+
+  static async updatePlatformTicket(
+    ticketId: string,
+    resolvedByUserId: string,
+    updates: UpdatePlatformTicketInput
+  ) {
+    return SuperAdminRepository.updatePlatformTicket(ticketId, resolvedByUserId, updates);
   }
 
   /**

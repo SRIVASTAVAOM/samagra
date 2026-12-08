@@ -7,6 +7,10 @@ const router = Router();
 
 router.use(authenticateToken);
 
+// School Admin platform support tickets
+router.post('/platform-tickets', requireRole(['ADMIN']), SupportController.createPlatformTicket);
+router.get('/platform-tickets/my-school', requireRole(['ADMIN']), SupportController.getMySchoolPlatformTickets);
+
 // Complaints endpoints
 router.get('/complaints', requireRole(['STUDENT']), SupportController.getStudentComplaints);
 router.post('/complaints', requireRole(['STUDENT']), SupportController.submitComplaint);
