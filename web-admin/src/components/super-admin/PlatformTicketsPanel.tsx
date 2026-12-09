@@ -271,11 +271,10 @@ function TicketDetails({
             </p>
           </section>
 
-          {ticket.screenshot_data && (
-            <section className="space-y-2">
-              <h3 className="text-sm font-bold text-slate-800">Screenshot attachment</h3>
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
-                {screenshotSource ? (
+          <section className="space-y-2">
+            <h3 className="text-sm font-bold text-slate-800">Screenshot attachment</h3>
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
+              {screenshotSource ? (
                   <a
                     href={screenshotSource}
                     target="_blank"
@@ -292,12 +291,13 @@ function TicketDetails({
                       className="max-h-80 w-full object-contain"
                     />
                   </a>
-                ) : (
-                  <p className="p-3 text-xs text-slate-500">This attachment format cannot be previewed.</p>
-                )}
-              </div>
-            </section>
-          )}
+              ) : ticket.screenshot_data ? (
+                <p className="p-3 text-xs text-slate-500">This attachment format cannot be previewed.</p>
+              ) : (
+                <p className="p-3 text-xs text-slate-500">No screenshot was attached.</p>
+              )}
+            </div>
+          </section>
 
           <TechnicalMetadata ticket={ticket} />
 
@@ -366,7 +366,7 @@ function TicketDetails({
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  {saving ? 'Resolving...' : 'Resolve ticket'}
+                  {saving ? 'Resolving...' : 'Mark as Resolved'}
                 </button>
               )}
             </div>

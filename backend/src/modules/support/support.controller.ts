@@ -14,6 +14,11 @@ const createPlatformTicketSchema = z.object({
   technical_meta: z.record(z.unknown()).default({}),
 }).strict();
 
+const platformTicketFeedbackSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  feedback_comment: z.string().trim().max(500).nullable().optional(),
+}).strict();
+
 export class SupportController {
   static async getStudentComplaints(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -109,6 +114,50 @@ export class SupportController {
     try {
       const tickets = await SupportService.getMySchoolPlatformTickets(req.user!);
       res.status(200).json({ success: true, data: tickets });
+    } catch (error: any) {
+      if (error.message === 'SCHOOL_ADMIN_CONTEXT_NOT_FOUND') {
+        res.status(403).json({ success: false, error: 'Authenticated school admin context is invalid.' });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  static async submitPlatformTicketFeedback(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    const idValidation = z.string().uuid().safeParse(req.params.id);
+    if (!idValidation.success) {
+      res.status(400).json({ success: false, error: 'Invalid ticket ID.' });
+      return;
+    }
+
+    const validation = platformTicketFeedbackSchema.safeParse(req.body);
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Validation Error',
+        details: validation.error.errors.map((issue) => issue.message),
+      });
+      return;
+    }
+
+    try {
+      const ticket = await SupportService.submitPlatformTicketFeedback(
+        req.user!,
+        idValidation.data,
+        validation.data
+      );
+      if (!ticket) {
+        res.status(404).json({
+          success: false,
+          error: 'Resolved support ticket not found in this school or feedback was already submitted.',
+        });
+        return;
+      }
+      res.status(200).json({
+        success: true,
+        message: 'Support ticket feedback submitted.',
+        data: ticket,
+      });
     } catch (error: any) {
       if (error.message === 'SCHOOL_ADMIN_CONTEXT_NOT_FOUND') {
         res.status(403).json({ success: false, error: 'Authenticated school admin context is invalid.' });

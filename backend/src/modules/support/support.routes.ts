@@ -10,6 +10,7 @@ router.use(authenticateToken);
 // School Admin platform support tickets
 router.post('/platform-tickets', requireRole(['ADMIN']), SupportController.createPlatformTicket);
 router.get('/platform-tickets/my-school', requireRole(['ADMIN']), SupportController.getMySchoolPlatformTickets);
+router.post('/platform-tickets/:id/feedback', requireRole(['ADMIN']), SupportController.submitPlatformTicketFeedback);
 
 // Complaints endpoints
 router.get('/complaints', requireRole(['STUDENT']), SupportController.getStudentComplaints);

@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   RefreshCw,
   Send,
+  Star,
   Ticket,
   X,
 } from 'lucide-react';
@@ -116,6 +117,104 @@ function safeScreenshotSource(value: string | null): string | null {
   return /^data:image\/[a-z0-9.+-]+;base64,/i.test(value) || /^https?:\/\//i.test(value)
     ? value
     : null;
+}
+
+function TicketFeedback({
+  ticket,
+  onSubmitted,
+}: {
+  ticket: PlatformSupportTicket;
+  onSubmitted: (ticket: PlatformSupportTicket) => void;
+}) {
+  const [rating, setRating] = useState(ticket.feedback_rating ?? 0);
+  const [comment, setComment] = useState(ticket.feedback_comment ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasSubmittedFeedback = ticket.feedback_rating != null;
+
+  const submitFeedback = async () => {
+    if (rating < 1 || rating > 5 || hasSubmittedFeedback) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updatedTicket = await api.support.submitPlatformTicketFeedback(ticket.id, {
+        rating,
+        feedback_comment: comment.trim() || null,
+      });
+      onSubmitted(updatedTicket);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not submit ticket feedback.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+      <h4 className="text-sm font-bold text-slate-800">How helpful was the resolution?</h4>
+      {hasSubmittedFeedback ? (
+        <div className="mt-2">
+          <div className="flex items-center gap-1" aria-label={`Rated ${ticket.feedback_rating} out of 5 stars`}>
+            {[1, 2, 3, 4, 5].map((value) => (
+              <Star
+                key={value}
+                aria-hidden="true"
+                className={`h-5 w-5 ${value <= (ticket.feedback_rating ?? 0) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
+              />
+            ))}
+            <span className="ml-1 text-xs text-slate-600">Feedback submitted</span>
+          </div>
+          {ticket.feedback_comment && (
+            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{ticket.feedback_comment}</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="mt-2 flex items-center gap-1" role="group" aria-label="Rate the ticket resolution">
+            {[1, 2, 3, 4, 5].map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={saving}
+                onClick={() => setRating(value)}
+                aria-label={`Rate ${value} out of 5 stars`}
+                aria-pressed={rating === value}
+                className="rounded p-1 text-amber-500 hover:bg-amber-100 disabled:opacity-60"
+              >
+                <Star
+                  aria-hidden="true"
+                  className={`h-6 w-6 ${value <= rating ? 'fill-amber-400' : 'text-slate-300'}`}
+                />
+              </button>
+            ))}
+          </div>
+          <label className="mt-2 block">
+            <span className="sr-only">Optional feedback comment</span>
+            <textarea
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder="Optional comment (up to 500 characters)"
+              disabled={saving}
+              className="w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100 disabled:opacity-60"
+            />
+          </label>
+          {error && <p role="alert" className="mt-2 text-xs font-medium text-red-700">{error}</p>}
+          <button
+            type="button"
+            disabled={saving || rating < 1}
+            onClick={() => void submitFeedback()}
+            className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-amber-500 px-3 text-xs font-bold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
+            {saving ? 'Submitting...' : 'Submit feedback'}
+          </button>
+        </>
+      )}
+    </section>
+  );
 }
 
 async function compressScreenshot(file: File): Promise<string> {
@@ -646,7 +745,16 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                       <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
                         {ticket.description || 'No complaint details were provided.'}
                       </p>
-                      {ticket.screenshot_data && (() => {
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                        <span>
+                          Status:{' '}
+                          <span className={`inline-flex rounded-full px-2 py-0.5 font-bold ring-1 ${STATUS_STYLES[ticket.status]}`}>
+                            {ticket.status.replace('_', ' ')}
+                          </span>
+                        </span>
+                        <span>Raised: {formatTimestamp(ticket.created_at)}</span>
+                      </div>
+                      {ticket.screenshot_data ? (() => {
                         const screenshotSource = safeScreenshotSource(ticket.screenshot_data);
                         return (
                           <div>
@@ -673,9 +781,21 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                             )}
                           </div>
                         );
-                      })()}
+                      })() : (
+                        <p className="text-xs text-slate-500">No screenshot was attached.</p>
+                      )}
                     </div>
                   </details>
+                  {ticket.status === 'RESOLVED' && (
+                    <TicketFeedback
+                      ticket={ticket}
+                      onSubmitted={(updatedTicket) => {
+                        setTickets((current) => current.map((currentTicket) =>
+                          currentTicket.id === updatedTicket.id ? updatedTicket : currentTicket
+                        ));
+                      }}
+                    />
+                  )}
                 </article>
               ))}
             </div>

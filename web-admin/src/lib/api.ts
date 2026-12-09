@@ -128,6 +128,9 @@ export type PlatformSupportTicket = {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  feedback_rating: number | null;
+  feedback_comment: string | null;
+  feedback_submitted_at: string | null;
   school_name?: string;
   school_code?: string;
 };
@@ -169,6 +172,11 @@ export type CreatePlatformSupportTicketPayload = {
   priority: PlatformTicketPriority;
   screenshot_data: string | null;
   technical_meta: Record<string, unknown>;
+};
+
+export type PlatformTicketFeedbackPayload = {
+  rating: number;
+  feedback_comment?: string | null;
 };
 
 export type PlatformSupportTicketCreateResult = {
@@ -955,6 +963,19 @@ export const api = {
   support: {
     getMySchoolTickets: async (): Promise<PlatformSupportTicket[]> => {
       return request<PlatformSupportTicket[]>('/support/platform-tickets/my-school');
+    },
+
+    submitPlatformTicketFeedback: async (
+      ticketId: string,
+      payload: PlatformTicketFeedbackPayload
+    ): Promise<PlatformSupportTicket> => {
+      return request<PlatformSupportTicket>(
+        `/support/platform-tickets/${encodeURIComponent(ticketId)}/feedback`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
     },
 
     createPlatformTicket: async (

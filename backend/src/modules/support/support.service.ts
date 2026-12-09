@@ -289,4 +289,29 @@ export class SupportService {
     );
     return rows;
   }
+
+  static async submitPlatformTicketFeedback(
+    user: TokenPayload,
+    ticketId: string,
+    data: { rating: number; feedback_comment?: string | null }
+  ) {
+    if (!user.schoolId) {
+      throw new Error('SCHOOL_ADMIN_CONTEXT_NOT_FOUND');
+    }
+
+    const feedbackComment = data.feedback_comment?.trim() || null;
+    const { rows } = await pool.query(
+      `UPDATE platform_support_tickets
+       SET feedback_rating = $1,
+           feedback_comment = $2,
+           feedback_submitted_at = CURRENT_TIMESTAMP
+       WHERE id = $3::uuid
+         AND school_id = $4::uuid
+         AND status = 'RESOLVED'
+         AND feedback_rating IS NULL
+       RETURNING *;`,
+      [data.rating, feedbackComment, ticketId, user.schoolId]
+    );
+    return rows[0] || null;
+  }
 }
