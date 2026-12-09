@@ -268,6 +268,13 @@ export class AttendanceController {
         res.status(400).json({ success: false, error: 'Invalid attendance date format.' });
         return;
       }
+      if (err.message === 'STAFF_NOT_IN_SCHOOL' || err.message === 'STAFF_ATTENDANCE_SCOPE_CONFLICT') {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden: Staff attendance can only be recorded for staff in your school.',
+        });
+        return;
+      }
       res.status(500).json({ success: false, error: err.message || 'Internal server error' });
     }
   }

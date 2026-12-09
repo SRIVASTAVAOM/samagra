@@ -249,13 +249,9 @@ export class MaterialsService {
     user: TokenPayload,
     materialId: string
   ): Promise<{ downloadUrl: string; fileName: string; contentType: string; expiresInSeconds: number; isMock: boolean }> {
-    const material = await MaterialsRepository.getMaterialById(materialId);
+    const material = await MaterialsRepository.getMaterialById(materialId, user.schoolId);
     if (!material) {
       throw { statusCode: 404, message: 'Academic material not found.' };
-    }
-
-    if (material.school_id !== user.schoolId) {
-      throw { statusCode: 403, message: 'Unauthorized: Material does not belong to your school.' };
     }
 
     if (!material.is_verified) {

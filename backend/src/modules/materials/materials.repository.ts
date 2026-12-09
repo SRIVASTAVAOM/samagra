@@ -116,7 +116,7 @@ export class MaterialsRepository {
     return rows;
   }
 
-  static async getMaterialById(id: string): Promise<AcademicMaterial | null> {
+  static async getMaterialById(id: string, schoolId: string): Promise<AcademicMaterial | null> {
     const query = `
       SELECT 
         m.id, m.school_id, m.class_id, c.name AS class_name,
@@ -135,9 +135,9 @@ export class MaterialsRepository {
       LEFT JOIN sections sec ON m.section_id = sec.id
       JOIN subjects sub ON m.subject_id = sub.id
       LEFT JOIN staff_profiles sp ON m.uploaded_by_staff_id = sp.id
-      WHERE m.id = $1;
+      WHERE m.id = $1 AND m.school_id = $2;
     `;
-    const { rows } = await pool.query(query, [id]);
+    const { rows } = await pool.query(query, [id, schoolId]);
     return rows[0] || null;
   }
 
@@ -230,7 +230,7 @@ export class MaterialsRepository {
         data.contentType,
       ]
     );
-    const created = await this.getMaterialById(rows[0].id);
+    const created = await this.getMaterialById(rows[0].id, data.schoolId);
     return created || rows[0];
   }
 
@@ -280,19 +280,23 @@ export class MaterialsRepository {
       values.push(updates.fileName);
     }
 
-    if (fields.length > 0) {
-      fields.push(`updated_at = CURRENT_TIMESTAMP`);
-      const query = `
-        UPDATE academic_materials
-        SET ${fields.join(', ')}
-        WHERE id = $1 AND school_id = $2
-        RETURNING id;
-      `;
-      const res = await pool.query(query, values);
-      if (res.rows.length === 0) return null;
+    if (fields.length === 0) {
+      const error: any = new Error('At least one valid material field is required.');
+      error.statusCode = 400;
+      throw error;
     }
 
-    return await this.getMaterialById(id);
+    fields.push(`updated_at = CURRENT_TIMESTAMP`);
+    const query = `
+      UPDATE academic_materials
+      SET ${fields.join(', ')}
+      WHERE id = $1 AND school_id = $2
+      RETURNING id;
+    `;
+    const res = await pool.query(query, values);
+    if (res.rows.length === 0) return null;
+
+    return await this.getMaterialById(id, schoolId);
   }
 
   static async deleteAdminMaterial(id: string, schoolId: string): Promise<boolean> {

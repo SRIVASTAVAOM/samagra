@@ -328,6 +328,56 @@ describe('Daily Attendance API Tests', () => {
       expect(todayRecord.remarks).toBe('Marked by Management');
     });
 
+    it('POST /api/v1/attendance/staff rejects another school staff and leaves their attendance unchanged', async () => {
+      const suffix = Date.now().toString().slice(-8);
+      const otherSchool = await pool.query(
+        `INSERT INTO schools (name, code) VALUES ('Attendance Isolation School', $1) RETURNING id`,
+        [`ATT${suffix}`]
+      );
+      const otherSchoolId = otherSchool.rows[0].id;
+
+      try {
+        const otherUser = await pool.query(
+          `INSERT INTO users (school_id, identifier, password_hash)
+           VALUES ($1, $2, 'test-hash') RETURNING id`,
+          [otherSchoolId, `attendance_other_${suffix}`]
+        );
+        const otherStaff = await pool.query(
+          `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name)
+           VALUES ($1, $2, 'Other', 'School Staff') RETURNING id`,
+          [otherUser.rows[0].id, `EMP-ATT-${suffix}`]
+        );
+        const otherStaffId = otherStaff.rows[0].id;
+        const attendanceDate = '2026-10-18';
+
+        await pool.query(
+          `INSERT INTO staff_attendance_records (school_id, staff_id, attendance_date, status)
+           VALUES ($1, $2, $3, 'ABSENT')`,
+          [otherSchoolId, otherStaffId, attendanceDate]
+        );
+
+        const res = await request(app)
+          .post('/api/v1/attendance/staff')
+          .set('Authorization', `Bearer ${managementToken}`)
+          .send({
+            date: attendanceDate,
+            records: [{ staffId: otherStaffId, status: 'PRESENT' }],
+          });
+
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+
+        const unchanged = await pool.query(
+          `SELECT school_id, status FROM staff_attendance_records
+           WHERE staff_id = $1 AND attendance_date = $2`,
+          [otherStaffId, attendanceDate]
+        );
+        expect(unchanged.rows).toEqual([{ school_id: otherSchoolId, status: 'ABSENT' }]);
+      } finally {
+        await pool.query('DELETE FROM schools WHERE id = $1', [otherSchoolId]);
+      }
+    });
+
     it('POST /api/v1/attendance/staff REJECTS Teacher or Student with 403 Forbidden', async () => {
       const res = await request(app)
         .post('/api/v1/attendance/staff')

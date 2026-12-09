@@ -369,12 +369,25 @@ export class AttendanceRepository {
 
       if (records.length > 0) {
         const staffIds = records.map((r) => r.staff_id);
+        const requestedStaffIds = new Set(staffIds);
+        const schoolStaffRes = await client.query(
+          `SELECT sp.id
+           FROM staff_profiles sp
+           JOIN users u ON u.id = sp.user_id
+           WHERE sp.id = ANY($1::uuid[])
+             AND u.school_id = $2`,
+          [staffIds, schoolId]
+        );
+        if (new Set(schoolStaffRes.rows.map((row) => row.id)).size !== requestedStaffIds.size) {
+          throw new Error('STAFF_NOT_IN_SCHOOL');
+        }
+
         const statuses = records.map((r) => r.status);
         const inTimes = records.map((r) => r.in_time ?? null);
         const outTimes = records.map((r) => r.out_time ?? null);
         const remarks = records.map((r) => r.remarks ?? null);
 
-        await client.query(
+        const upsertRes = await client.query(
           `INSERT INTO staff_attendance_records (
             school_id, staff_id, attendance_date, status, in_time, out_time, remarks
           )
@@ -388,12 +401,21 @@ export class AttendanceRepository {
             s.remarks
           FROM UNNEST($3::uuid[], $4::varchar[], $5::text[], $6::text[], $7::text[]) 
             AS s(staff_id, status, in_time, out_time, remarks)
+          WHERE EXISTS (
+            SELECT 1
+            FROM staff_profiles sp
+            JOIN users u ON u.id = sp.user_id
+            WHERE sp.id = s.staff_id
+              AND u.school_id = $1
+          )
           ON CONFLICT (staff_id, attendance_date)
           DO UPDATE SET
             status = EXCLUDED.status,
             in_time = COALESCE(EXCLUDED.in_time, staff_attendance_records.in_time),
             out_time = COALESCE(EXCLUDED.out_time, staff_attendance_records.out_time),
-            remarks = EXCLUDED.remarks;`,
+            remarks = EXCLUDED.remarks
+          WHERE staff_attendance_records.school_id = EXCLUDED.school_id
+          RETURNING staff_id;`,
           [
             schoolId,
             attendanceDate,
@@ -404,6 +426,9 @@ export class AttendanceRepository {
             remarks,
           ]
         );
+        if (new Set(upsertRes.rows.map((row) => row.staff_id)).size !== requestedStaffIds.size) {
+          throw new Error('STAFF_ATTENDANCE_SCOPE_CONFLICT');
+        }
       }
 
       await client.query('COMMIT');

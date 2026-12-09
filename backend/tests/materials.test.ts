@@ -2,7 +2,9 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { MaterialsService } from '../src/modules/materials/materials.service';
 import { CloudinaryService, MaterialUploadCapability } from '../src/services/cloudinary.service';
+import { TokenPayload } from '../src/types/auth.types';
 import { ensureTeacher1Maths } from './support/seedTeacher';
 import { mockCloudinary } from './support/mockCloudinary';
 
@@ -412,6 +414,40 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.title).toBe('Admin Master Study Guide: Coordinate Geometry (Revised)');
+    });
+
+    it('rejects empty material PATCH requests', async () => {
+      const res = await request(app)
+        .patch(`/api/v1/admin/materials/${adminUploadedMaterialId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toMatch(/at least one valid material field/i);
+    });
+
+    it('does not return another school material when generating a download URL', async () => {
+      const otherSchoolUser: TokenPayload = {
+        userId: '00000000-0000-4000-8000-000000000001',
+        schoolId: '00000000-0000-4000-8000-000000000002',
+        identifier: 'other-school-user',
+        email: null,
+        roles: ['ADMIN'],
+        profileId: null,
+        wingId: null,
+        classId: null,
+        sectionId: null,
+      };
+
+      await expect(
+        MaterialsService.getDownloadUrl(otherSchoolUser, adminUploadedMaterialId)
+      ).rejects.toMatchObject({ statusCode: 404 });
+      await expect(
+        MaterialsService.updateAdminMaterial(otherSchoolUser, adminUploadedMaterialId, {
+          title: 'Cross-school update attempt',
+        })
+      ).rejects.toMatchObject({ statusCode: 404 });
     });
 
     it('DELETE /api/v1/admin/materials/:id - allows Admin to delete study material', async () => {

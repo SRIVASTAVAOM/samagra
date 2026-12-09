@@ -120,6 +120,44 @@ describe('Authentication API Tests', () => {
       expect(res.status).toBe(401);
       expect(res.body.success).toBe(false);
     });
+
+    it.each(['SUSPENDED', 'INACTIVE'])(
+      'rejects an existing user token when the school is %s',
+      async (status) => {
+        const loginRes = await request(app)
+          .post('/api/v1/auth/login')
+          .send({ identifier: 'teacher1', password: 'Password@123' });
+        expect(loginRes.status).toBe(200);
+
+        const token = loginRes.body.data.token;
+        const schoolId = loginRes.body.data.user.schoolId;
+        const originalStatus = await pool.query(
+          'SELECT status FROM schools WHERE id = $1',
+          [schoolId]
+        );
+        expect(originalStatus.rows).toHaveLength(1);
+
+        try {
+          const beforeSuspension = await request(app)
+            .get('/api/v1/auth/me')
+            .set('Authorization', `Bearer ${token}`);
+          expect(beforeSuspension.status).toBe(200);
+
+          await pool.query('UPDATE schools SET status = $1 WHERE id = $2', [status, schoolId]);
+
+          const afterSuspension = await request(app)
+            .get('/api/v1/auth/me')
+            .set('Authorization', `Bearer ${token}`);
+          expect(afterSuspension.status).toBe(403);
+          expect(afterSuspension.body.error).toMatch(/school is suspended or inactive/i);
+        } finally {
+          await pool.query(
+            'UPDATE schools SET status = $1 WHERE id = $2',
+            [originalStatus.rows[0].status, schoolId]
+          );
+        }
+      }
+    );
   });
 
   describe('Unified Cross-Role Authentication (Employee Code, Admission No, Casing, Leading @)', () => {

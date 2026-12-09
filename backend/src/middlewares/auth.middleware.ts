@@ -83,10 +83,12 @@ export async function authenticateToken(
       };
       userStatusCache.set(decoded.userId, cached);
     } catch (dbErr) {
-      // In case of transient DB pool hiccup, allow verified cryptographic JWT to proceed gracefully
-      console.warn('[authenticateToken] DB live check fallback to JWT claims:', dbErr);
-      req.user = decoded;
-      return next();
+      console.warn('[authenticateToken] DB live check failed:', dbErr);
+      res.status(503).json({
+        success: false,
+        error: 'Service unavailable: Account access could not be verified.',
+      });
+      return;
     }
   }
 
@@ -99,12 +101,41 @@ export async function authenticateToken(
     return;
   }
 
-  // 2. Enforce school/tenant validity (unless SUPER_ADMIN)
-  if (!decoded.roles.includes('SUPER_ADMIN')) {
+  // 2. Enforce school/tenant validity and current school status (unless SUPER_ADMIN)
+  if (!cached.roles.includes('SUPER_ADMIN')) {
+    if (!cached.schoolId) {
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: User is not assigned to an active school.',
+      });
+      return;
+    }
+
     if (cached.schoolId && decoded.schoolId && cached.schoolId !== decoded.schoolId) {
       res.status(403).json({
         success: false,
         error: 'Forbidden: User school assignment has changed or does not match token',
+      });
+      return;
+    }
+
+    try {
+      const schoolResult = await pool.query(
+        'SELECT status FROM schools WHERE id = $1',
+        [cached.schoolId]
+      );
+      if (schoolResult.rows.length === 0 || schoolResult.rows[0].status !== 'ACTIVE') {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden: School is suspended or inactive.',
+        });
+        return;
+      }
+    } catch (dbErr) {
+      console.error('[authenticateToken] School status check failed:', dbErr);
+      res.status(503).json({
+        success: false,
+        error: 'Service unavailable: School access could not be verified.',
       });
       return;
     }
