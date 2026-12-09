@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import jwt, { JwtPayload } from 'jsonwebtoken';
 import { cloudinary, isCloudinaryConfigured } from '../config/cloudinary.config';
 import { env } from '../config/env.config';
 
@@ -7,15 +9,21 @@ export interface PresignedUrlResult {
   expiresInSeconds: number;
   isMock?: boolean;
   storageProvider: 'cloudinary' | 'mock';
-  cloudinaryParams?: {
-    cloudName: string;
-    apiKey: string;
-    timestamp: number;
-    signature: string;
-    folder: string;
-    publicId: string;
-  };
 }
+
+export interface MaterialUploadCapability {
+  purpose: 'material-upload';
+  userId: string;
+  schoolId: string;
+  materialId: string;
+  fileKey: string;
+  contentType: string;
+  maxSizeBytes: number;
+  allowedMethods: Array<'PUT' | 'POST'>;
+}
+
+const UPLOAD_CAPABILITY_ISSUER = 'samagra-api';
+const UPLOAD_CAPABILITY_AUDIENCE = 'samagra-material-storage-upload';
 
 export class CloudinaryService {
   /**
@@ -41,14 +49,80 @@ export class CloudinaryService {
       .replace(/[^a-zA-Z0-9_-]/g, '_');
   }
 
+  private static getUploadCapabilitySecret(): Buffer {
+    return crypto
+      .createHmac('sha256', env.JWT_SECRET)
+      .update('samagra:material-upload-capability:v1')
+      .digest();
+  }
+
+  static signMaterialUploadCapability(
+    capability: MaterialUploadCapability,
+    expiresInSeconds = 300
+  ): string {
+    return jwt.sign(capability, this.getUploadCapabilitySecret(), {
+      algorithm: 'HS256',
+      audience: UPLOAD_CAPABILITY_AUDIENCE,
+      expiresIn: expiresInSeconds,
+      issuer: UPLOAD_CAPABILITY_ISSUER,
+    });
+  }
+
+  static verifyMaterialUploadCapability(token: string): MaterialUploadCapability {
+    let payload: string | JwtPayload;
+    try {
+      payload = jwt.verify(token, this.getUploadCapabilitySecret(), {
+        algorithms: ['HS256'],
+        audience: UPLOAD_CAPABILITY_AUDIENCE,
+        issuer: UPLOAD_CAPABILITY_ISSUER,
+      });
+    } catch {
+      const error: any = new Error('Upload capability is invalid or expired.');
+      error.statusCode = 401;
+      throw error;
+    }
+
+    if (
+      typeof payload === 'string' ||
+      payload.purpose !== 'material-upload' ||
+      typeof payload.userId !== 'string' ||
+      typeof payload.schoolId !== 'string' ||
+      typeof payload.materialId !== 'string' ||
+      typeof payload.fileKey !== 'string' ||
+      typeof payload.contentType !== 'string' ||
+      !Number.isSafeInteger(payload.maxSizeBytes) ||
+      Number(payload.maxSizeBytes) <= 0 ||
+      !Array.isArray(payload.allowedMethods) ||
+      payload.allowedMethods.length === 0 ||
+      !payload.allowedMethods.every((method) => method === 'PUT' || method === 'POST') ||
+      typeof payload.iat !== 'number' ||
+      typeof payload.exp !== 'number'
+    ) {
+      const error: any = new Error('Upload capability is invalid or expired.');
+      error.statusCode = 401;
+      throw error;
+    }
+
+    return {
+      purpose: 'material-upload',
+      userId: payload.userId,
+      schoolId: payload.schoolId,
+      materialId: payload.materialId,
+      fileKey: payload.fileKey,
+      contentType: payload.contentType,
+      maxSizeBytes: Number(payload.maxSizeBytes),
+      allowedMethods: payload.allowedMethods as Array<'PUT' | 'POST'>,
+    };
+  }
+
   /**
-   * Generates an upload URL for Cloudinary storage.
-   * If credentials are provided, generates a Cloudinary upload endpoint with signed parameters.
+   * Generates an authenticated backend upload URL carrying a short-lived capability.
    * If unconfigured, rejects with an actionable error.
    */
   static async generatePresignedUploadUrl(
     fileKey: string,
     contentType: string,
+    capabilityToken: string,
     expiresInSeconds = 300,
     requestBaseUrl?: string
   ): Promise<PresignedUrlResult> {
@@ -58,27 +132,11 @@ export class CloudinaryService {
       throw new Error('Cloudinary storage credentials are not configured on this server. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in backend/.env.');
     }
 
-    const cloudName = env.CLOUDINARY_CLOUD_NAME || cloudinary.config().cloud_name || '';
-    const apiKey = env.CLOUDINARY_API_KEY || cloudinary.config().api_key || '';
-    const apiSecret = env.CLOUDINARY_API_SECRET || cloudinary.config().api_secret || '';
-    const folder = env.CLOUDINARY_FOLDER || 'school_erp';
-
-    const timestamp = Math.round(Date.now() / 1000);
-    const sanitizedPublicId = this.normalizePublicId(fileKey);
-
-    const paramsToSign: Record<string, any> = {
-      folder,
-      public_id: sanitizedPublicId,
-      timestamp,
-    };
-
-    let signature = '';
-    if (apiSecret) {
-      signature = cloudinary.utils.api_sign_request(paramsToSign, apiSecret);
+    if (!capabilityToken) {
+      throw new Error('A material upload capability is required.');
     }
 
-    // Direct endpoint on backend that can pipe directly to Cloudinary or accept raw PUT/POST
-    const uploadUrl = `${baseUrl}/api/v1/materials/storage-upload?key=${encodeURIComponent(fileKey)}&public_id=${encodeURIComponent(sanitizedPublicId)}&folder=${encodeURIComponent(folder)}`;
+    const uploadUrl = `${baseUrl}/api/v1/materials/storage-upload?capability=${encodeURIComponent(capabilityToken)}`;
 
     return {
       uploadUrl,
@@ -86,14 +144,6 @@ export class CloudinaryService {
       expiresInSeconds,
       isMock: false,
       storageProvider: 'cloudinary',
-      cloudinaryParams: {
-        cloudName,
-        apiKey,
-        timestamp,
-        signature,
-        folder,
-        publicId: sanitizedPublicId,
-      },
     };
   }
 

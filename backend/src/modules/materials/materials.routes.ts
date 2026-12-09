@@ -1,6 +1,7 @@
-import express, { Router } from 'express';
+import express, { RequestHandler, Router } from 'express';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
+import { env } from '../../config/env.config';
 import { MaterialsController } from './materials.controller';
 
 const router = Router();
@@ -10,8 +11,38 @@ const uploadParser = express.raw({
   type: ['image/*', 'application/pdf', 'application/octet-stream'],
 });
 
-// Cloudinary direct upload handler (for pre-signed uploads)
-router.all('/storage-upload', uploadParser, MaterialsController.storageUploadHandler);
+const configuredUploadLimit = Number.parseInt(env.MAX_UPLOAD_SIZE_BYTES, 10);
+const storageUploadParser = express.raw({
+  limit: Number.isSafeInteger(configuredUploadLimit) && configuredUploadLimit > 0
+    ? Math.min(configuredUploadLimit, 10 * 1024 * 1024)
+    : 10 * 1024 * 1024,
+  type: () => true,
+});
+const parseStorageUpload: RequestHandler = (req, res, next) => {
+  storageUploadParser(req, res, (error?: any) => {
+    if (error?.type === 'entity.too.large') {
+      res.status(413).json({ success: false, error: 'File size exceeds the maximum allowed upload size.' });
+      return;
+    }
+    next(error);
+  });
+};
+
+// Upload capabilities are bound to authenticated teachers and are valid only for PUT or POST.
+router.put(
+  '/storage-upload',
+  authenticateToken,
+  requireRole(['TEACHER']),
+  parseStorageUpload,
+  MaterialsController.storageUploadHandler
+);
+router.post(
+  '/storage-upload',
+  authenticateToken,
+  requireRole(['TEACHER']),
+  parseStorageUpload,
+  MaterialsController.storageUploadHandler
+);
 
 // Simulated test storage endpoints
 router.put('/mock-s3-upload', uploadParser, (_req, res) => {

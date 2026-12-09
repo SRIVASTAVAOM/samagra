@@ -5,6 +5,18 @@ import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
 import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
+const ASSIGNABLE_STAFF_ROLES = new Set(['ADMIN', 'TEACHER']);
+
+function getAssignableStaffRole(role: unknown): string {
+  const roleName = typeof role === 'string' ? role.trim().toUpperCase() : '';
+  if (!ASSIGNABLE_STAFF_ROLES.has(roleName)) {
+    const error: any = new Error('Role must be one of the permitted school staff roles: ADMIN or TEACHER.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return roleName;
+}
+
 export interface SectionSummary {
   class_id: string;
   class_name: string;
@@ -2287,6 +2299,7 @@ export class AdminRepository {
    * 11. Staff Management: Create Staff
    */
   static async createStaff(schoolId: string, data: any): Promise<any> {
+    const roleName = getAssignableStaffRole(data.role || 'TEACHER');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -2352,11 +2365,7 @@ export class AdminRepository {
       );
       const userId = userRes.rows[0].id;
 
-      const roleName = (data.role || 'TEACHER').toString().trim().toUpperCase();
-      let roleRes = await client.query('SELECT id FROM roles WHERE UPPER(name) = $1', [roleName]);
-      if (roleRes.rows.length === 0) {
-        roleRes = await client.query("SELECT id FROM roles WHERE name = 'TEACHER'");
-      }
+      const roleRes = await client.query('SELECT id FROM roles WHERE UPPER(name) = $1', [roleName]);
       if (roleRes.rows.length > 0) {
         await client.query(
           'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
@@ -2454,6 +2463,7 @@ export class AdminRepository {
    * 12. Staff Management: Update Staff
    */
   static async updateStaff(schoolId: string, staffId: string, data: any): Promise<any> {
+    const roleName = data.role ? getAssignableStaffRole(data.role) : undefined;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -2525,12 +2535,8 @@ export class AdminRepository {
         await client.query('UPDATE staff_profiles SET login_password = $1 WHERE id = $2', [data.password.trim(), staffId]);
       }
 
-      if (data.role) {
-        const roleName = data.role.toString().trim().toUpperCase();
-        let roleRes = await client.query('SELECT id FROM roles WHERE UPPER(name) = $1', [roleName]);
-        if (roleRes.rows.length === 0) {
-          roleRes = await client.query("SELECT id FROM roles WHERE name = 'TEACHER'");
-        }
+      if (roleName) {
+        const roleRes = await client.query('SELECT id FROM roles WHERE UPPER(name) = $1', [roleName]);
         if (roleRes.rows.length > 0) {
           await client.query('DELETE FROM user_roles WHERE user_id = $1', [userId]);
           await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [

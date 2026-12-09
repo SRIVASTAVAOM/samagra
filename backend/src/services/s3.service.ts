@@ -20,9 +20,15 @@ export class S3Service {
   static async generatePresignedUploadUrl(
     fileKey: string,
     contentType: string,
+    capabilityToken: string,
     expiresInSeconds = 300
   ): Promise<PresignedUrlResult> {
-    return await CloudinaryService.generatePresignedUploadUrl(fileKey, contentType, expiresInSeconds);
+    return await CloudinaryService.generatePresignedUploadUrl(
+      fileKey,
+      contentType,
+      capabilityToken,
+      expiresInSeconds
+    );
   }
 
   /**

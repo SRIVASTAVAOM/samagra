@@ -1,6 +1,8 @@
+import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.config';
+import { env } from '../../config/env.config';
 import { MaterialsService } from './materials.service';
 import { CloudinaryService } from '../../services/cloudinary.service';
 
@@ -34,6 +36,33 @@ const initiateUploadSchema = z.object({
 })).refine((d) => !!d.classId && !!d.subjectId && !!d.fileName && !!d.fileSizeBytes && !!d.contentType, {
   message: 'classId, subjectId, fileName, fileSizeBytes, and contentType are required',
 });
+
+const MIME_EXTENSIONS: Record<string, string[]> = {
+  'application/pdf': ['.pdf'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/webp': ['.webp'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+};
+
+function hasExpectedFileSignature(buffer: Buffer, contentType: string): boolean {
+  switch (contentType) {
+    case 'application/pdf':
+      return buffer.length >= 4 && buffer.slice(0, 4).toString('ascii') === '%PDF';
+    case 'image/jpeg':
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case 'image/png':
+      return buffer.length >= 8 && buffer.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    case 'image/webp':
+      return buffer.length >= 12 && buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP';
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+      return buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    default:
+      return false;
+  }
+}
 
 export class MaterialsController {
   static async initiatePresignedUpload(req: Request, res: Response): Promise<void> {
@@ -306,11 +335,68 @@ export class MaterialsController {
   }
 
   /**
-   * Upload handler for pre-signed upload URLs.
+   * Upload handler for authenticated, short-lived material upload capabilities.
    */
   static async storageUploadHandler(req: Request, res: Response): Promise<void> {
+    let reservationKey: string | undefined;
+    let capability: ReturnType<typeof CloudinaryService.verifyMaterialUploadCapability> | undefined;
     try {
-      const fileKey = (req.query.key as string) || `upload_${Date.now()}`;
+      const uploadToken = typeof req.query.capability === 'string' ? req.query.capability : '';
+      capability = CloudinaryService.verifyMaterialUploadCapability(uploadToken);
+
+      const user = (req as any).user;
+      if (!user || !user.roles.includes('TEACHER')) {
+        res.status(403).json({ success: false, error: 'Only teachers can complete academic material uploads.' });
+        return;
+      }
+      if (user.userId !== capability.userId || !user.schoolId || user.schoolId !== capability.schoolId) {
+        res.status(403).json({ success: false, error: 'Upload capability does not match the authenticated user and school.' });
+        return;
+      }
+      if (!capability.allowedMethods.includes(req.method as 'PUT' | 'POST')) {
+        res.status(405).json({ success: false, error: 'HTTP method is not permitted for this upload capability.' });
+        return;
+      }
+
+      const contentType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+      const allowedMimeTypes = env.ALLOWED_MIME_TYPES.split(',').map((mimeType) => mimeType.trim().toLowerCase());
+      const fileSizeLimit = Number.parseInt(env.MAX_UPLOAD_SIZE_BYTES, 10);
+      if (
+        contentType !== capability.contentType ||
+        !allowedMimeTypes.includes(contentType) ||
+        !MIME_EXTENSIONS[contentType]
+      ) {
+        res.status(400).json({ success: false, error: 'Uploaded content type is not permitted by this capability.' });
+        return;
+      }
+
+      const pendingMaterial = await pool.query(
+        `SELECT m.file_name, m.file_size_bytes
+         FROM academic_materials m
+         JOIN staff_profiles sp ON sp.id = m.uploaded_by_staff_id
+         JOIN users u ON u.id = sp.user_id
+         WHERE m.id = $1
+           AND m.school_id = $2
+           AND u.id = $3
+           AND u.school_id = m.school_id
+           AND m.s3_file_key = $4
+           AND m.content_type = $5
+           AND m.file_size_bytes = $6
+           AND m.is_verified = FALSE`,
+        [
+          capability.materialId,
+          capability.schoolId,
+          capability.userId,
+          capability.fileKey,
+          capability.contentType,
+          capability.maxSizeBytes,
+        ]
+      );
+      if (pendingMaterial.rows.length !== 1) {
+        res.status(403).json({ success: false, error: 'Upload capability is not valid for a pending material in this school.' });
+        return;
+      }
+
       if (!CloudinaryService.isConfigured()) {
         res.status(503).json({
           success: false,
@@ -319,35 +405,92 @@ export class MaterialsController {
         return;
       }
 
-      let buffer: Buffer;
-      if (Buffer.isBuffer(req.body)) {
-        buffer = req.body;
-      } else {
-        const chunks: Buffer[] = [];
-        await new Promise<void>((resolve, reject) => {
-          req.on('data', (chunk) => chunks.push(chunk));
-          req.on('end', () => resolve());
-          req.on('error', (err) => reject(err));
-        });
-        buffer = Buffer.concat(chunks);
-      }
-
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (!buffer || buffer.length === 0) {
         res.status(400).json({ success: false, error: 'Empty file payload received' });
         return;
       }
-
-      const uploadResult = await CloudinaryService.uploadBuffer(
-        buffer,
-        fileKey,
-        req.headers['content-type'] as string
-      );
-      if (uploadResult.url) {
-        await pool.query(
-          `UPDATE academic_materials SET s3_file_key = $1, updated_at = CURRENT_TIMESTAMP WHERE s3_file_key = $2;`,
-          [uploadResult.url, fileKey]
-        );
+      if (
+        !Number.isSafeInteger(fileSizeLimit) ||
+        buffer.length > fileSizeLimit ||
+        buffer.length > capability.maxSizeBytes
+      ) {
+        res.status(413).json({ success: false, error: 'File size exceeds the upload capability limit.' });
+        return;
       }
+      const fileName = String(pendingMaterial.rows[0].file_name || '');
+      const extension = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
+      if (!MIME_EXTENSIONS[contentType].includes(extension) || !hasExpectedFileSignature(buffer, contentType)) {
+        res.status(400).json({ success: false, error: 'File name or content does not match the permitted file type.' });
+        return;
+      }
+
+      reservationKey = `uploading_${crypto.randomUUID()}`;
+      const reservedMaterial = await pool.query(
+        `UPDATE academic_materials AS m
+         SET s3_file_key = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE m.id = $2
+           AND m.school_id = $3
+           AND m.s3_file_key = $4
+           AND m.content_type = $5
+           AND m.file_size_bytes = $6
+           AND m.is_verified = FALSE
+           AND EXISTS (
+             SELECT 1
+             FROM staff_profiles sp
+             JOIN users u ON u.id = sp.user_id
+             WHERE sp.id = m.uploaded_by_staff_id
+               AND u.id = $7
+               AND u.school_id = m.school_id
+           )
+         RETURNING m.id`,
+        [
+          reservationKey,
+          capability.materialId,
+          capability.schoolId,
+          capability.fileKey,
+          capability.contentType,
+          capability.maxSizeBytes,
+          capability.userId,
+        ]
+      );
+      if (reservedMaterial.rows.length !== 1) {
+        res.status(409).json({ success: false, error: 'Upload capability has already been used or the material is no longer pending.' });
+        return;
+      }
+
+      let uploadResult: Awaited<ReturnType<typeof CloudinaryService.uploadBuffer>>;
+      try {
+        uploadResult = await CloudinaryService.uploadBuffer(buffer, capability.fileKey, contentType);
+      } catch (uploadError) {
+        try {
+          await pool.query(
+            `UPDATE academic_materials
+             SET s3_file_key = $1, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2 AND school_id = $3 AND s3_file_key = $4`,
+            [capability.fileKey, capability.materialId, capability.schoolId, reservationKey]
+          );
+        } catch (restoreError) {
+          console.error('[Storage Upload Reservation Restore Error]:', restoreError);
+        }
+        reservationKey = undefined;
+        throw uploadError;
+      }
+
+      const finalizedMaterial = await pool.query(
+        `UPDATE academic_materials
+         SET s3_file_key = $1, file_size_bytes = $2, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3 AND school_id = $4 AND s3_file_key = $5
+         RETURNING id`,
+        [uploadResult.url, buffer.length, capability.materialId, capability.schoolId, reservationKey]
+      );
+      if (finalizedMaterial.rows.length !== 1) {
+        const error: any = new Error('Uploaded file could not be attached to its pending material.');
+        error.statusCode = 500;
+        throw error;
+      }
+      reservationKey = undefined;
+
       res.status(200).json({
         success: true,
         message: 'File uploaded to Cloudinary successfully',
@@ -355,7 +498,23 @@ export class MaterialsController {
       });
     } catch (err: any) {
       console.error('[Storage Upload Handler Error]:', err);
-      res.status(500).json({ success: false, error: err.message || 'Storage upload failed' });
+      res.status(err.statusCode || 500).json({
+        success: false,
+        error: err.message || 'Storage upload failed',
+      });
+    } finally {
+      if (reservationKey && capability) {
+        try {
+          await pool.query(
+            `UPDATE academic_materials
+             SET s3_file_key = $1, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2 AND school_id = $3 AND s3_file_key = $4`,
+            [capability.fileKey, capability.materialId, capability.schoolId, reservationKey]
+          );
+        } catch (restoreError) {
+          console.error('[Storage Upload Reservation Cleanup Error]:', restoreError);
+        }
+      }
     }
   }
 }

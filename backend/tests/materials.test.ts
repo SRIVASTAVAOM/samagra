@@ -1,6 +1,8 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { CloudinaryService, MaterialUploadCapability } from '../src/services/cloudinary.service';
 import { ensureTeacher1Maths } from './support/seedTeacher';
 import { mockCloudinary } from './support/mockCloudinary';
 
@@ -14,6 +16,7 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
   let classId: string;
   let mathSubjectId: string;
   let materialId: string;
+  let uploadUrl: string;
 
   beforeAll(async () => {
     // Login Teacher1
@@ -68,8 +71,12 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
       expect(res.body.data).toHaveProperty('uploadUrl');
       expect(res.body.data).toHaveProperty('fileKey');
       expect(res.body.data).toHaveProperty('materialId');
+      expect(res.body.data.expiresInSeconds).toBe(300);
+      expect(new URL(res.body.data.uploadUrl).searchParams.has('capability')).toBe(true);
+      expect(new URL(res.body.data.uploadUrl).searchParams.has('key')).toBe(false);
       expect(res.body.data.fileKey).toContain(`schools/`);
       materialId = res.body.data.materialId;
+      uploadUrl = res.body.data.uploadUrl;
     });
 
     it('should REJECT file upload when contentType is not in allowed list', async () => {
@@ -123,6 +130,143 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
 
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);
+    });
+  });
+
+  describe('Material storage upload capability', () => {
+    const pdfBody = () => {
+      const buffer = Buffer.alloc(1048576);
+      Buffer.from('%PDF-1.4').copy(buffer);
+      return buffer;
+    };
+
+    const uploadPath = () => {
+      const url = new URL(uploadUrl);
+      return `${url.pathname}${url.search}`;
+    };
+
+    const capabilityClaims = (): MaterialUploadCapability => {
+      const token = new URL(uploadUrl).searchParams.get('capability');
+      if (!token) throw new Error('Expected upload capability in issued URL');
+      const decoded = jwt.decode(token);
+      if (!decoded || typeof decoded === 'string') throw new Error('Invalid issued upload capability');
+      return {
+        purpose: 'material-upload',
+        userId: String(decoded.userId),
+        schoolId: String(decoded.schoolId),
+        materialId: String(decoded.materialId),
+        fileKey: String(decoded.fileKey),
+        contentType: String(decoded.contentType),
+        maxSizeBytes: Number(decoded.maxSizeBytes),
+        allowedMethods: decoded.allowedMethods as Array<'PUT' | 'POST'>,
+      };
+    };
+
+    it('rejects unauthenticated storage upload requests', async () => {
+      const res = await request(app)
+        .put(uploadPath());
+
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('rejects authenticated users without the teacher upload role', async () => {
+      const res = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('rejects invalid and expired upload capabilities', async () => {
+      const invalidUrl = new URL(uploadUrl);
+      invalidUrl.searchParams.set('capability', 'invalid.token.value');
+      const invalidRes = await request(app)
+        .put(`${invalidUrl.pathname}${invalidUrl.search}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(pdfBody());
+      expect(invalidRes.status).toBe(401);
+
+      const expiredCapability = CloudinaryService.signMaterialUploadCapability(capabilityClaims(), -1);
+      const expiredUrl = new URL(uploadUrl);
+      expiredUrl.searchParams.set('capability', expiredCapability);
+      const expiredRes = await request(app)
+        .put(`${expiredUrl.pathname}${expiredUrl.search}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(pdfBody());
+      expect(expiredRes.status).toBe(401);
+      expect(expiredRes.body.error).toMatch(/invalid or expired/i);
+    });
+
+    it('rejects a capability bound to another school', async () => {
+      const claims = capabilityClaims();
+      const crossTenantCapability = CloudinaryService.signMaterialUploadCapability({
+        ...claims,
+        schoolId: '00000000-0000-4000-8000-000000000001',
+      });
+      const crossTenantUrl = new URL(uploadUrl);
+      crossTenantUrl.searchParams.set('capability', crossTenantCapability);
+      const res = await request(app)
+        .put(`${crossTenantUrl.pathname}${crossTenantUrl.search}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(pdfBody());
+
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/authenticated user and school/i);
+    });
+
+    it('rejects content-type, file-signature, and size mismatches', async () => {
+      const wrongContentType = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'image/png')
+        .send(pdfBody());
+      expect(wrongContentType.status).toBe(400);
+
+      const wrongSignature = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(Buffer.alloc(1048576));
+      expect(wrongSignature.status).toBe(400);
+
+      const oversizedBody = Buffer.alloc(1048577);
+      Buffer.from('%PDF-1.4').copy(oversizedBody);
+      const oversized = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(oversizedBody);
+      expect(oversized.status).toBe(413);
+    });
+
+    it('allows the authorized teacher to upload the bound file once', async () => {
+      const res = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(pdfBody());
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const stored = await pool.query(
+        'SELECT s3_file_key, file_size_bytes FROM academic_materials WHERE id = $1 AND school_id = $2',
+        [materialId, capabilityClaims().schoolId]
+      );
+      expect(stored.rows[0].s3_file_key).toContain('cloudinary.test');
+      expect(Number(stored.rows[0].file_size_bytes)).toBe(1048576);
+
+      const replay = await request(app)
+        .put(uploadPath())
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .set('Content-Type', 'application/pdf')
+        .send(pdfBody());
+      expect(replay.status).toBe(403);
     });
   });
 
@@ -283,6 +427,9 @@ describe('Academic Materials & S3 Pre-signed URL API Tests', () => {
   describe('File storage not configured', () => {
     it('refuses an upload with a clear message instead of pretending to store the file', async () => {
       jest.restoreAllMocks(); // real Cloudinary service, no credentials in tests
+      jest.spyOn(CloudinaryService, 'generatePresignedUploadUrl').mockRejectedValue(
+        new Error('Cloudinary storage credentials are not configured on this server.')
+      );
       const res = await request(app)
         .post('/api/v1/materials/presigned-upload-url')
         .set('Authorization', `Bearer ${teacherToken}`)

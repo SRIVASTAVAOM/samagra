@@ -370,6 +370,64 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
       testStaffId = res.body.data.id;
     });
 
+    it('rejects SUPER_ADMIN staff assignment on create and update while allowing school roles', async () => {
+      const uniqueSuffix = Date.now().toString().slice(-6);
+      const createRes = await request(app)
+        .post('/api/v1/admin/staff')
+        .set('Authorization', `Bearer ${managementToken}`)
+        .send({
+          first_name: 'Blocked',
+          employee_code: `EMP-BLOCKED-${uniqueSuffix}`,
+          identifier: `blocked_staff_${uniqueSuffix}`,
+          role: 'SUPER_ADMIN',
+        });
+
+      expect(createRes.status).toBe(400);
+      expect(createRes.body.success).toBe(false);
+      expect(createRes.body.error).toMatch(/permitted school staff roles/i);
+
+      const validRoleUpdate = await request(app)
+        .patch(`/api/v1/admin/staff/${testStaffId}`)
+        .set('Authorization', `Bearer ${managementToken}`)
+        .send({ role: 'ADMIN' });
+      expect(validRoleUpdate.status).toBe(200);
+
+      const assignedRole = await pool.query(
+        `SELECT r.name
+         FROM staff_profiles sp
+         JOIN user_roles ur ON ur.user_id = sp.user_id
+         JOIN roles r ON r.id = ur.role_id
+         WHERE sp.id = $1`,
+        [testStaffId]
+      );
+      expect(assignedRole.rows.map((row: { name: string }) => row.name)).toEqual(['ADMIN']);
+
+      const updateRes = await request(app)
+        .patch(`/api/v1/admin/staff/${testStaffId}`)
+        .set('Authorization', `Bearer ${managementToken}`)
+        .send({ role: 'SUPER_ADMIN' });
+
+      expect(updateRes.status).toBe(400);
+      expect(updateRes.body.success).toBe(false);
+      expect(updateRes.body.error).toMatch(/permitted school staff roles/i);
+
+      const roleAfterRejectedUpdate = await pool.query(
+        `SELECT r.name
+         FROM staff_profiles sp
+         JOIN user_roles ur ON ur.user_id = sp.user_id
+         JOIN roles r ON r.id = ur.role_id
+         WHERE sp.id = $1`,
+        [testStaffId]
+      );
+      expect(roleAfterRejectedUpdate.rows.map((row: { name: string }) => row.name)).toEqual(['ADMIN']);
+
+      const restoreTeacherRole = await request(app)
+        .patch(`/api/v1/admin/staff/${testStaffId}`)
+        .set('Authorization', `Bearer ${managementToken}`)
+        .send({ role: 'TEACHER' });
+      expect(restoreTeacherRole.status).toBe(200);
+    });
+
     it('DELETE /api/v1/admin/staff/:id - deactivates staff so they appear in inactive list', async () => {
       expect(testStaffId).toBeDefined();
       const delRes = await request(app)

@@ -110,8 +110,9 @@ export class MaterialsService {
     }
 
     // 1. File Type Validation against allowlist
+    const contentType = data.contentType.trim().toLowerCase();
     const allowedMimeTypes = env.ALLOWED_MIME_TYPES.split(',').map((m) => m.trim().toLowerCase());
-    if (!allowedMimeTypes.includes(data.contentType.toLowerCase())) {
+    if (!allowedMimeTypes.includes(contentType)) {
       throw {
         statusCode: 400,
         message: `File type '${data.contentType}' is not permitted. Allowed types: ${env.ALLOWED_MIME_TYPES}`,
@@ -119,8 +120,12 @@ export class MaterialsService {
     }
 
     // 2. File Size Validation against limit
-    const maxSizeBytes = parseInt(env.MAX_UPLOAD_SIZE_BYTES, 10);
-    if (data.fileSizeBytes > maxSizeBytes) {
+    const configuredMaxSizeBytes = Number.parseInt(env.MAX_UPLOAD_SIZE_BYTES, 10);
+    if (!Number.isSafeInteger(configuredMaxSizeBytes) || configuredMaxSizeBytes <= 0) {
+      throw { statusCode: 500, message: 'Maximum upload size configuration is invalid.' };
+    }
+    const maxSizeBytes = Math.min(configuredMaxSizeBytes, 10 * 1024 * 1024);
+    if (!Number.isSafeInteger(data.fileSizeBytes) || data.fileSizeBytes <= 0 || data.fileSizeBytes > maxSizeBytes) {
       throw {
         statusCode: 400,
         message: `File size exceeds the allowed maximum limit of ${(maxSizeBytes / (1024 * 1024)).toFixed(1)} MB.`,
@@ -153,14 +158,27 @@ export class MaterialsService {
       s3FileKey: serverFileKey,
       fileName: data.fileName,
       fileSizeBytes: data.fileSizeBytes,
-      contentType: data.contentType,
+      contentType,
     });
 
-    // 6. Generate Short-Lived Pre-Signed Upload URL (5 minutes)
+    // 6. Issue a five-minute capability bound to this user, tenant, material, and upload limits.
+    const expiresInSeconds = 300;
+    const capabilityToken = CloudinaryService.signMaterialUploadCapability({
+      purpose: 'material-upload',
+      userId: user.userId,
+      schoolId: user.schoolId,
+      materialId: material.id,
+      fileKey: serverFileKey,
+      contentType,
+      maxSizeBytes: data.fileSizeBytes,
+      allowedMethods: ['PUT', 'POST'],
+    }, expiresInSeconds);
+
     const presigned = await CloudinaryService.generatePresignedUploadUrl(
       serverFileKey,
-      data.contentType,
-      300,
+      contentType,
+      capabilityToken,
+      expiresInSeconds,
       requestBaseUrl
     );
 
