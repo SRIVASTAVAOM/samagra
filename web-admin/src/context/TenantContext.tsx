@@ -124,14 +124,38 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       }
 
       const res = await api.admin.getTenantConfig();
-      if (res && res.data) {
+      const tenantPayload = (res as { data?: typeof res })?.data ?? res;
+      if (tenantPayload && typeof tenantPayload === 'object' && tenantPayload.id) {
+        const nextBranding = { ...defaultBranding, ...(tenantPayload.branding || {}) };
         setTenant({
-          id: res.data.id,
-          name: res.data.name || defaultBranding.name,
-          code: res.data.code || defaultBranding.code,
-          branding: { ...defaultBranding, ...(res.data.branding || {}) },
-          features: { ...defaultFeatures, ...(res.data.features || {}) },
+          id: tenantPayload.id,
+          name: tenantPayload.name || defaultBranding.name,
+          code: tenantPayload.code || defaultBranding.code,
+          branding: nextBranding,
+          features: { ...defaultFeatures, ...(tenantPayload.features || {}) },
         });
+        if (typeof window !== 'undefined') {
+          try {
+            const raw = localStorage.getItem('school_erp_user');
+            if (raw) {
+              const parsedUser = JSON.parse(raw);
+              if (parsedUser && typeof parsedUser === 'object') {
+                localStorage.setItem(
+                  'school_erp_user',
+                  JSON.stringify({
+                    ...parsedUser,
+                    school: {
+                      ...(parsedUser.school || {}),
+                      branding: nextBranding,
+                    },
+                  })
+                );
+              }
+            }
+          } catch {
+            // Preserve existing storage on parse/write failure
+          }
+        }
       }
     } catch (_err) {
       // Fallback to local stored user's school if network error
