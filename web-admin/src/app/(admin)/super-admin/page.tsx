@@ -24,10 +24,11 @@ import {
   TrendingUp,
   MessageSquareText,
 } from 'lucide-react';
-import { api, getCurrentUser } from '@/lib/api';
+import { api, apiRequest, getCurrentUser } from '@/lib/api';
 import { SuperAdminMetrics, SchoolRecord, OnboardSchoolPayload } from '@/lib/types';
 import { compressSchoolImage, type SchoolImageKind } from '@/lib/imageUpload';
 import PlatformTicketsPanel from '@/components/super-admin/PlatformTicketsPanel';
+import ModuleTogglesPanel, { type SuperAdminModuleDef } from '@/components/super-admin/ModuleTogglesPanel';
 
 type OnboardSchoolFormData = OnboardSchoolPayload & { campusImageUrl: string };
 
@@ -158,11 +159,18 @@ export default function SuperAdminPage() {
   const [restoring, setRestoring] = useState(false);
   const [restoreSuccessModal, setRestoreSuccessModal] = useState<any[] | null>(null);
 
+  // Canonical Module Registry State
+  const [moduleRegistry, setModuleRegistry] = useState<SuperAdminModuleDef[]>([]);
+  const [moduleDefaults, setModuleDefaults] = useState<Record<string, boolean>>({});
+  const [modulesLoading, setModulesLoading] = useState(true);
+  const [modulesError, setModulesError] = useState<string | null>(null);
+  const [onboardEnabledModules, setOnboardEnabledModules] = useState<Record<string, boolean>>({});
+  const [configEnabledModules, setConfigEnabledModules] = useState<Record<string, boolean>>({});
+
   // SaaS Tenant Customizer State
   const [configModalSchool, setConfigModalSchool] = useState<any | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configFeatures, setConfigFeatures] = useState<Record<string, boolean>>({
-    transport: true,
     extra_fees: true,
     annual_matrix: true,
     cheque_management: true,
@@ -180,16 +188,32 @@ export default function SuperAdminPage() {
     officeHours: '',
   });
 
+  const handleOpenOnboardModal = () => {
+    setFormError(null);
+    setOnboardEnabledModules({ ...moduleDefaults });
+    setOnboardModalOpen(true);
+  };
+
   const handleOpenConfigModal = (school: any) => {
     setConfigModalSchool(school);
     const existingFeatures = school.menu_config?.features || {
-      transport: true,
       extra_fees: true,
       annual_matrix: true,
       cheque_management: true,
       sibling_discount: true,
       defaulters: true,
     };
+    const mergedModules: Record<string, boolean> = {
+      ...moduleDefaults,
+      ...(school.enabledModules || {}),
+    };
+    if (school.enabledModules?.transport === undefined && typeof existingFeatures.transport === 'boolean') {
+      mergedModules.transport = existingFeatures.transport;
+    }
+    if (school.enabledModules?.fees === undefined && typeof existingFeatures.fees === 'boolean') {
+      mergedModules.fees = existingFeatures.fees;
+    }
+    setConfigEnabledModules(mergedModules);
     const existingBranding = school.branding_config || {};
     setConfigFeatures(existingFeatures);
     setConfigBranding({
@@ -211,7 +235,12 @@ export default function SuperAdminPage() {
     setSavingConfig(true);
     try {
       const campusImageUrl = configBranding.campusImageUrl.trim();
-      await api.superAdmin.updateSchoolConfig(configModalSchool.id, {
+      const syncedFeatures = {
+        ...configFeatures,
+        fees: configEnabledModules.fees !== false,
+        transport: configEnabledModules.transport !== false,
+      };
+      const updatedSchool = await api.superAdmin.updateSchoolConfig(configModalSchool.id, {
         name: configBranding.name,
         contactEmail: configBranding.email,
         contactPhone: configBranding.phone,
@@ -221,13 +250,27 @@ export default function SuperAdminPage() {
           logoUrl: configBranding.logoUrl.trim(),
           campusImageUrl,
         },
-        features: configFeatures,
-      });
+        features: syncedFeatures,
+        enabledModules: configEnabledModules,
+      } as Parameters<typeof api.superAdmin.updateSchoolConfig>[1] & { enabledModules: Record<string, boolean> });
+      setSchools((prev) =>
+        prev.map((s) =>
+          s.id === configModalSchool.id
+            ? ({
+                ...s,
+                name: configBranding.name || s.name,
+                address: configBranding.address || s.address,
+                ...(updatedSchool || {}),
+                enabledModules: (updatedSchool as { enabledModules?: Record<string, boolean> } | undefined)?.enabledModules || configEnabledModules,
+              } as SchoolRecord & { enabledModules?: Record<string, boolean> })
+            : s
+        )
+      );
       alert(`Configuration updated for "${configBranding.name}"!`);
       setConfigModalSchool(null);
       await loadData();
-    } catch (err: any) {
-      alert(err.message || 'Failed to save school config');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to save school config');
     } finally {
       setSavingConfig(false);
     }
@@ -278,7 +321,24 @@ export default function SuperAdminPage() {
     const user = getCurrentUser();
     setCurrentUser(user);
     loadData();
+    loadModuleRegistry();
   }, []);
+
+  const loadModuleRegistry = async () => {
+    try {
+      setModulesLoading(true);
+      setModulesError(null);
+      const data = await apiRequest<{ modules: SuperAdminModuleDef[]; defaults: Record<string, boolean> }>(
+        '/super-admin/modules'
+      );
+      setModuleRegistry(data.modules || []);
+      setModuleDefaults(data.defaults || {});
+    } catch (err: unknown) {
+      setModulesError(err instanceof Error ? err.message : 'Unable to load module registry');
+    } finally {
+      setModulesLoading(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -335,6 +395,7 @@ export default function SuperAdminPage() {
         adminPassword: formData.adminPassword,
         address: formData.address,
         logoUrl,
+        enabledModules: onboardEnabledModules,
         branding_config: {
           name: formData.name.trim(),
           code: schoolCode,
@@ -347,7 +408,7 @@ export default function SuperAdminPage() {
           email: formData.adminEmail.trim(),
           officeHours: '',
         },
-      });
+      } as OnboardSchoolPayload & { enabledModules: Record<string, boolean> });
 
       setOnboardModalOpen(false);
       setCredentialsModal({
@@ -462,7 +523,7 @@ export default function SuperAdminPage() {
               Refresh
             </button>
             <button
-              onClick={() => setOnboardModalOpen(true)}
+              onClick={handleOpenOnboardModal}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -734,6 +795,24 @@ export default function SuperAdminPage() {
                           <div className="text-[11px] text-slate-500">
                             Quota: {school.max_students}
                           </div>
+                          {(() => {
+                            const toggleables = moduleRegistry.filter((m) => !m.isCore);
+                            if (toggleables.length === 0) return null;
+                            const mods = ((school as SchoolRecord & { enabledModules?: Record<string, boolean> }).enabledModules || {});
+                            const activeCount = toggleables.filter((m) => mods[m.key] !== false).length;
+                            const allOn = activeCount === toggleables.length;
+                            return (
+                              <span
+                                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                  allOn
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                                }`}
+                              >
+                                {allOn ? 'All Modules' : `${activeCount}/${toggleables.length} Modules`}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </td>
 
@@ -999,6 +1078,25 @@ export default function SuperAdminPage() {
                   kind="campus"
                   value={formData.campusImageUrl}
                   onChange={(campusImageUrl) => setFormData((current) => ({ ...current, campusImageUrl }))}
+                />
+              </div>
+
+              {/* School Module Toggles */}
+              <div className="pt-4 border-t border-slate-100 space-y-2">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    School Modules &amp; Menu Access
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Choose which ERP modules this school can access. Core modules are always included.
+                  </p>
+                </div>
+                <ModuleTogglesPanel
+                  modules={moduleRegistry}
+                  value={onboardEnabledModules}
+                  onChange={setOnboardEnabledModules}
+                  loading={modulesLoading}
+                  error={modulesError}
                 />
               </div>
 
@@ -1364,38 +1462,66 @@ export default function SuperAdminPage() {
             </div>
 
             {/* Section 2: Modular Feature Switchboard */}
-            <div className="space-y-3 pt-2 border-t border-slate-100">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">2. Active Modular Services (Plan Control)</h4>
-              <p className="text-[11px] text-slate-400">
-                Disabled modules will be hidden automatically from this school&apos;s Web Admin and Mobile App.
-              </p>
+            <div className="space-y-4 pt-2 border-t border-slate-100">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  2. Active School Modules (Platform Ceiling)
+                </h4>
+                <p className="text-[11px] text-slate-400">
+                  Disabled modules are blocked on backend APIs and hidden from this school&apos;s Web Admin and Mobile App without deleting any existing data.
+                </p>
+              </div>
 
-              <div className="space-y-2">
-                {[
-                  { key: 'transport', label: 'Transport Fleet & Route Billing', desc: 'Distance slabs, bus routes, and transport fee collection counter' },
-                  { key: 'extra_fees', label: 'Pay Extra & Misc Counter', desc: 'Late fines, uniform kits, book sets, and certificate fees' },
-                  { key: 'annual_matrix', label: 'Annual Fee Calculation Matrix', desc: 'Class-wise batch schedule calculator across all fee heads' },
-                  { key: 'cheque_management', label: 'Cheque Clearance & Dishonour', desc: 'Cheque number logging and 1-click bounce penalty reversals' },
-                  { key: 'sibling_discount', label: 'Automatic Sibling Concession', desc: 'Auto-detect siblings by parent phone and apply scholarship' },
-                  { key: 'defaulters', label: 'Fee Defaulters Directory', desc: 'Real-time overdue alerts and guardian contact directory' },
-                ].map((item) => {
-                  const isEnabled = configFeatures[item.key] !== false;
-                  return (
-                    <div
-                      key={item.key}
-                      onClick={() => setConfigFeatures({ ...configFeatures, [item.key]: !isEnabled })}
-                      className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition"
-                    >
-                      <div>
-                        <strong className="text-xs text-slate-800 block">{item.label}</strong>
-                        <span className="text-[11px] text-slate-400">{item.desc}</span>
+              <ModuleTogglesPanel
+                modules={moduleRegistry}
+                value={configEnabledModules}
+                onChange={setConfigEnabledModules}
+                loading={modulesLoading}
+                error={modulesError}
+              />
+
+              {/* Granular Fee Sub-Features */}
+              <div
+                className={`space-y-2 pt-3 border-t border-slate-100 transition ${
+                  configEnabledModules.fees === false ? 'opacity-50 pointer-events-none' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Advanced Fee Features
+                  </h5>
+                  {configEnabledModules.fees === false && (
+                    <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                      Enable Fee Management above to configure
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {[
+                    { key: 'extra_fees', label: 'Pay Extra & Misc Counter', desc: 'Late fines, uniform kits, book sets, and certificate fees' },
+                    { key: 'annual_matrix', label: 'Annual Fee Calculation Matrix', desc: 'Class-wise batch schedule calculator across all fee heads' },
+                    { key: 'cheque_management', label: 'Cheque Clearance & Dishonour', desc: 'Cheque number logging and 1-click bounce penalty reversals' },
+                    { key: 'sibling_discount', label: 'Automatic Sibling Concession', desc: 'Auto-detect siblings by parent phone and apply scholarship' },
+                    { key: 'defaulters', label: 'Fee Defaulters Directory', desc: 'Real-time overdue alerts and guardian contact directory' },
+                  ].map((item) => {
+                    const isEnabled = configFeatures[item.key] !== false;
+                    return (
+                      <div
+                        key={item.key}
+                        onClick={() => setConfigFeatures({ ...configFeatures, [item.key]: !isEnabled })}
+                        className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition"
+                      >
+                        <div>
+                          <strong className="text-xs text-slate-800 block">{item.label}</strong>
+                          <span className="text-[11px] text-slate-400">{item.desc}</span>
+                        </div>
+                        <div className={`w-11 h-6 flex items-center rounded-full p-1 transition ${isEnabled ? 'bg-[#10B981] justify-end' : 'bg-slate-200 justify-start'}`}>
+                          <div className="bg-white w-4 h-4 rounded-full shadow-xs" />
+                        </div>
                       </div>
-                      <div className={`w-11 h-6 flex items-center rounded-full p-1 transition ${isEnabled ? 'bg-[#10B981] justify-end' : 'bg-slate-200 justify-start'}`}>
-                        <div className="bg-white w-4 h-4 rounded-full shadow-xs" />
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

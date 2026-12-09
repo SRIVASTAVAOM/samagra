@@ -2,6 +2,11 @@ import bcrypt from 'bcrypt';
 import { pool } from '../../config/db.config';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import {
+  getDefaultEnabledModules,
+  normalizeEnabledModules,
+  validateEnabledModulesInput,
+} from '../../config/modules.registry';
+import {
   PlatformTicketFilters,
   SuperAdminRepository,
   UpdatePlatformTicketInput,
@@ -19,6 +24,7 @@ export interface OnboardSchoolInput {
   address?: string;
   logoUrl?: string;
   branding_config?: Record<string, any>;
+  enabledModules?: Record<string, unknown>;
 }
 
 export class SuperAdminService {
@@ -119,6 +125,7 @@ export class SuperAdminService {
         s.admin_email,
         s.admin_phone,
         s.address,
+        s.enabled_modules,
         s.created_at,
         COUNT(DISTINCT stp.id)::int AS student_count,
         COUNT(DISTINCT sp.id)::int AS staff_count
@@ -132,7 +139,10 @@ export class SuperAdminService {
     `;
 
     const { rows } = await pool.query(query, values);
-    return rows;
+    return rows.map((row) => ({
+      ...row,
+      enabledModules: normalizeEnabledModules(row.enabled_modules),
+    }));
   }
 
   /**
@@ -170,6 +180,7 @@ export class SuperAdminService {
 
     return {
       ...school,
+      enabledModules: normalizeEnabledModules(school.enabled_modules),
       ...countsRes.rows[0],
       classes: classesRes.rows,
     };
@@ -180,6 +191,18 @@ export class SuperAdminService {
    * Creates School -> Academic Year -> Wings -> Classes -> Sections -> School Admin User
    */
   static async onboardSchool(data: OnboardSchoolInput) {
+    let initialEnabledModules = getDefaultEnabledModules();
+    if (data.enabledModules !== undefined) {
+      const modValidation = validateEnabledModulesInput(data.enabledModules);
+      if (!modValidation.valid) {
+        const err: any = new Error(modValidation.errors[0] || 'Invalid enabledModules payload');
+        err.statusCode = 400;
+        err.details = modValidation.errors;
+        throw err;
+      }
+      initialEnabledModules = modValidation.normalized;
+    }
+
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -227,11 +250,11 @@ export class SuperAdminService {
         INSERT INTO schools (
           name, code, status, plan, max_students, 
           subscription_expires_at, admin_name, admin_email, admin_phone,
-          contact_email, contact_phone, address, branding_config
+          contact_email, contact_phone, address, branding_config, enabled_modules
         ) VALUES (
           $1, $2, 'ACTIVE', $3, $4,
           CURRENT_TIMESTAMP + INTERVAL '1 year', $5, $6, $7,
-          $8, $9, $10, $11::jsonb
+          $8, $9, $10, $11::jsonb, $12::jsonb
         ) RETURNING *;
       `, [
         data.name.trim(),
@@ -245,6 +268,7 @@ export class SuperAdminService {
         cleanPhone,
         cleanAddress,
         JSON.stringify(initialBranding),
+        JSON.stringify(initialEnabledModules),
       ]);
       const school = schoolRes.rows[0];
 
@@ -344,7 +368,10 @@ export class SuperAdminService {
       await client.query('COMMIT');
 
       return {
-        school,
+        school: {
+          ...school,
+          enabledModules: normalizeEnabledModules(school.enabled_modules),
+        },
         adminCredentials: {
           identifier: adminIdentifier,
           email: data.adminEmail.trim(),
@@ -387,6 +414,7 @@ export class SuperAdminService {
       branding?: any;
       features?: any;
       menuConfig?: any;
+      enabledModules?: Record<string, unknown>;
     }
   ) {
     const cleanOrNull = (val: unknown): string | null => {
@@ -406,8 +434,18 @@ export class SuperAdminService {
       throw err;
     }
 
+    if (data.enabledModules !== undefined) {
+      const modValidation = validateEnabledModulesInput(data.enabledModules);
+      if (!modValidation.valid) {
+        const err: any = new Error(modValidation.errors[0] || 'Invalid enabledModules payload');
+        err.statusCode = 400;
+        err.details = modValidation.errors;
+        throw err;
+      }
+    }
+
     const current = await pool.query(
-      'SELECT name, contact_email, contact_phone, address, menu_config, branding_config FROM schools WHERE id = $1',
+      'SELECT name, contact_email, contact_phone, address, menu_config, branding_config, enabled_modules FROM schools WHERE id = $1',
       [id]
     );
     if (current.rows.length === 0) {
@@ -452,6 +490,14 @@ export class SuperAdminService {
       },
     };
 
+    const nextEnabledModules =
+      data.enabledModules !== undefined
+        ? normalizeEnabledModules({
+            ...normalizeEnabledModules(existing.enabled_modules),
+            ...data.enabledModules,
+          })
+        : existing.enabled_modules;
+
     const query = `
       UPDATE schools
       SET name = $1,
@@ -460,9 +506,10 @@ export class SuperAdminService {
           address = $4,
           branding_config = $5,
           menu_config = $6,
+          enabled_modules = $7,
           updated_at = NOW()
-      WHERE id = $7
-      RETURNING id, name, code, contact_email, contact_phone, address, branding_config, menu_config;
+      WHERE id = $8
+      RETURNING id, name, code, contact_email, contact_phone, address, branding_config, menu_config, enabled_modules;
     `;
     const { rows } = await pool.query(query, [
       resolvedName,
@@ -471,9 +518,13 @@ export class SuperAdminService {
       resolvedAddress,
       JSON.stringify(mergedBranding),
       JSON.stringify(mergedMenu),
+      nextEnabledModules === null ? null : JSON.stringify(nextEnabledModules),
       id,
     ]);
-    return rows[0];
+    return {
+      ...rows[0],
+      enabledModules: normalizeEnabledModules(rows[0].enabled_modules),
+    };
   }
 
   /**

@@ -12,6 +12,9 @@ router.use(requireRole(['SUPER_ADMIN']) as any);
 // 1. Platform-wide aggregated metrics
 router.get('/metrics', SuperAdminController.getMetrics as any);
 
+// 1b. Canonical school module registry metadata
+router.get('/modules', SuperAdminController.getModulesRegistry as any);
+
 // Platform support ticket triage
 router.get('/tickets', SuperAdminController.getPlatformTickets as any);
 router.patch('/tickets/:id', SuperAdminController.updatePlatformTicket as any);

@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { SuperAdminService } from './super_admin.service';
+import { getDefaultEnabledModules, MODULES_REGISTRY } from '../../config/modules.registry';
 
 const MAX_IMAGE_REFERENCE_LENGTH = 1_000_000;
 const imageReferenceSchema = z.string()
@@ -45,6 +46,7 @@ const onboardSchoolSchema = z.object({
   address: z.string().optional(),
   logoUrl: imageReferenceSchema.optional(),
   branding_config: brandingConfigSchema.optional(),
+  enabledModules: z.record(z.unknown()).optional(),
 });
 
 const updateSchoolConfigSchema = z.object({
@@ -55,6 +57,7 @@ const updateSchoolConfigSchema = z.object({
   branding: brandingConfigSchema.optional(),
   features: z.record(z.unknown()).optional(),
   menuConfig: z.record(z.unknown()).optional(),
+  enabledModules: z.record(z.unknown()).optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -84,6 +87,27 @@ const updatePlatformTicketSchema = z.object({
 );
 
 export class SuperAdminController {
+  static async getModulesRegistry(_req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const modules = MODULES_REGISTRY.map(({ key, label, description, category, isCore }) => ({
+        key,
+        label,
+        description,
+        category,
+        isCore,
+      }));
+      res.status(200).json({
+        success: true,
+        data: {
+          modules,
+          defaults: getDefaultEnabledModules(),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getMetrics(_req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const metrics = await SuperAdminService.getPlatformMetrics();
@@ -162,6 +186,15 @@ export class SuperAdminController {
         res.status(409).json({
           success: false,
           error: 'An administrator with this email or username already exists.',
+        });
+        return;
+      }
+
+      if (error.statusCode === 400) {
+        res.status(400).json({
+          success: false,
+          error: error.message,
+          ...(error.details ? { details: error.details } : {}),
         });
         return;
       }
@@ -319,7 +352,11 @@ export class SuperAdminController {
         return;
       }
       if (error.statusCode === 400) {
-        res.status(400).json({ success: false, error: error.message });
+        res.status(400).json({
+          success: false,
+          error: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        });
         return;
       }
       next(error);
