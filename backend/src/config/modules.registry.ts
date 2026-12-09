@@ -235,7 +235,7 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
     description: 'Parent/student complaints and feedback',
     category: 'Communication',
     isCore: false,
-    apiPrefixes: ['/api/v1/admin/complaints'],
+    apiPrefixes: ['/api/v1/admin/complaints', '/api/v1/admin/feedback'],
     webPaths: ['/feedback'],
   },
   {

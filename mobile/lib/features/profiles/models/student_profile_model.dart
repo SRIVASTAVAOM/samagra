@@ -42,6 +42,7 @@ class StudentProfileModel extends Equatable {
   final String? schoolAddress;
   final Map<String, dynamic>? menuConfig;
   final Map<String, dynamic>? brandingConfig;
+  final Map<String, bool> enabledModules;
 
   const StudentProfileModel({
     required this.id,
@@ -85,11 +86,25 @@ class StudentProfileModel extends Equatable {
     this.schoolAddress,
     this.menuConfig,
     this.brandingConfig,
+    this.enabledModules = const {},
   });
 
   String get fullName => '$firstName $lastName'.trim();
 
   bool get canUploadPhoto => !photoSelfEditUsed || canReuploadPhoto;
+
+  bool isModuleEnabled(String moduleKey) => enabledModules[moduleKey] ?? true;
+
+  static Map<String, bool> _parseEnabledModules(dynamic raw) {
+    if (raw is! Map) return const {};
+    final parsed = <String, bool>{};
+    raw.forEach((key, value) {
+      if (key is String && value is bool) {
+        parsed[key] = value;
+      }
+    });
+    return parsed;
+  }
 
   factory StudentProfileModel.fromJson(Map<String, dynamic> json) {
     final extra = json['extra_data'] is Map<String, dynamic>
@@ -158,6 +173,7 @@ class StudentProfileModel extends Equatable {
       schoolAddress: json['school_address'] as String?,
       menuConfig: json['menu_config'] as Map<String, dynamic>?,
       brandingConfig: json['branding_config'] as Map<String, dynamic>?,
+      enabledModules: _parseEnabledModules(json['enabledModules'] ?? json['enabled_modules']),
     );
   }
 
@@ -204,5 +220,6 @@ class StudentProfileModel extends Equatable {
         schoolAddress,
         menuConfig,
         brandingConfig,
+        enabledModules,
       ];
 }

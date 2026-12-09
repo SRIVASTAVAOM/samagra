@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.config';
 import { pool } from '../config/db.config';
+import { normalizeEnabledModules } from '../config/modules.registry';
 import { AuthenticatedRequest, TokenPayload, UserRole } from '../types/auth.types';
 
 interface CachedUserStatus {
@@ -121,7 +122,7 @@ export async function authenticateToken(
 
     try {
       const schoolResult = await pool.query(
-        'SELECT status FROM schools WHERE id = $1',
+        'SELECT status, enabled_modules FROM schools WHERE id = $1',
         [cached.schoolId]
       );
       if (schoolResult.rows.length === 0 || schoolResult.rows[0].status !== 'ACTIVE') {
@@ -131,6 +132,7 @@ export async function authenticateToken(
         });
         return;
       }
+      req.schoolEnabledModules = normalizeEnabledModules(schoolResult.rows[0].enabled_modules);
     } catch (dbErr) {
       console.error('[authenticateToken] School status check failed:', dbErr);
       res.status(503).json({

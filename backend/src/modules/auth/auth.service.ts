@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.config';
+import { normalizeEnabledModules } from '../../config/modules.registry';
 import { AuthRepository } from './auth.repository';
 import { TokenPayload, UserRole } from '../../types/auth.types';
 
@@ -133,6 +134,7 @@ export class AuthService {
           code: user.school_code || 'SCHOOL',
           branding: schoolBranding,
           features: schoolFeatures,
+          enabledModules: normalizeEnabledModules(user.enabled_modules),
         },
         photoUrl: user.photo_url || null,
       },
@@ -188,6 +190,7 @@ export class AuthService {
         code: user.school_code || 'SCHOOL',
         branding: schoolBranding,
         features: schoolFeatures,
+        enabledModules: normalizeEnabledModules(user.enabled_modules),
       },
       photoUrl: user.photo_url || null,
     };

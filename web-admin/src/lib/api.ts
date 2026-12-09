@@ -92,6 +92,13 @@ async function request<T>(
         window.location.href = '/login';
       }
     }
+    if (response.status === 403 && json?.code === 'MODULE_DISABLED') {
+      throw new ApiError(
+        'This module is disabled for your school.',
+        403,
+        json.details
+      );
+    }
     throw new ApiError(
       json.error || json.message || `Request failed with status ${response.status}`,
       response.status,

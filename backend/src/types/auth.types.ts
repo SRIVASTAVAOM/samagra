@@ -1,4 +1,5 @@
 import { Request } from 'express';
+import type { ModuleKey } from '../config/modules.registry';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT';
 
@@ -16,4 +17,13 @@ export interface TokenPayload {
 
 export interface AuthenticatedRequest extends Request {
   user?: TokenPayload;
+  schoolEnabledModules?: Record<ModuleKey, boolean>;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      schoolEnabledModules?: Record<ModuleKey, boolean>;
+    }
+  }
 }

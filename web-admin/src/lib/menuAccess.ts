@@ -8,6 +8,11 @@
  */
 import { API_BASE_URL } from './api';
 import type { NavGroup } from './navConfig';
+import {
+  getStoredSchoolEnabledModules,
+  isSchoolModuleEnabled,
+  isSchoolModuleEnabledForPath,
+} from './schoolModules';
 
 export interface MenuAccess { fullAccess: boolean; menuAccess: string[]; canManageUsers: boolean }
 
@@ -49,17 +54,32 @@ export async function loadMenuAccess(): Promise<MenuAccess> {
   return getMenuAccess();
 }
 
-/** A menu item can be shown. Items without a page ("Soon") show only for full access. */
-export function canOpenHref(href: string | undefined, a: MenuAccess = getMenuAccess()): boolean {
+/** A menu item can be shown. School-level module toggles act as the upper ceiling over user menu access. */
+export function canOpenHref(
+  href: string | undefined,
+  a: MenuAccess = getMenuAccess(),
+  schoolModules: Record<string, boolean> | null | undefined = getStoredSchoolEnabledModules(),
+  section?: string
+): boolean {
+  if (href && !isSchoolModuleEnabledForPath(href, schoolModules)) return false;
+  if (!href && section === 'Exams' && !isSchoolModuleEnabled('exams', schoolModules)) return false;
   if (a.fullAccess) return true;
   if (!href) return false;
   if (href === '/dashboard') return true;
   return a.menuAccess.includes(href);
 }
 
-export function filterNav(groups: NavGroup[], a: MenuAccess = getMenuAccess()): NavGroup[] {
-  if (a.fullAccess) return groups;
-  return groups.map((g) => ({ ...g, items: g.items.filter((i) => canOpenHref(i.href, a)) })).filter((g) => g.items.length > 0);
+export function filterNav(
+  groups: NavGroup[],
+  a: MenuAccess = getMenuAccess(),
+  schoolModules: Record<string, boolean> | null | undefined = getStoredSchoolEnabledModules()
+): NavGroup[] {
+  return groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => canOpenHref(i.href, a, schoolModules, i.section)),
+    }))
+    .filter((g) => g.items.length > 0);
 }
 
 // Pages that are not in the menu but belong to a menu
@@ -71,9 +91,16 @@ const EXTRA: [string, string[]][] = [
   ['/students/reports', ['/students/reports', ATTENDANCE_REPORT]],
 ];
 
-/** The page at `pathname` can be opened. The owner is the longest menu path that matches. */
-export function canOpenPath(pathname: string, groups: NavGroup[], a: MenuAccess = getMenuAccess()): boolean {
-  if (a.fullAccess || pathname === '/dashboard' || pathname === '/profile') return true;
+/** The page at `pathname` can be opened. School-level enabledModules act as upper ceiling above user menu_access. */
+export function canOpenPath(
+  pathname: string,
+  groups: NavGroup[],
+  a: MenuAccess = getMenuAccess(),
+  schoolModules: Record<string, boolean> | null | undefined = getStoredSchoolEnabledModules()
+): boolean {
+  if (pathname === '/dashboard' || pathname === '/profile') return true;
+  if (!isSchoolModuleEnabledForPath(pathname, schoolModules)) return false;
+  if (a.fullAccess) return true;
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
   for (const [base, keys] of EXTRA) if (under(base)) return keys.some((k) => a.menuAccess.includes(k));
   let owner: string | null = null;

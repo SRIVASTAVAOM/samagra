@@ -420,6 +420,7 @@ export interface CurrentUserProfile {
     id: string | null;
     name: string;
     code: string;
+    enabledModules?: Record<string, boolean>;
   };
   photoUrl?: string | null;
 }

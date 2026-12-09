@@ -9,6 +9,13 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.config';
+import { pool as dbPool } from '../../config/db.config';
+import {
+  CORE_MODULE_KEYS,
+  isModuleEnabled,
+  normalizeEnabledModules,
+  resolveModuleForApiPath,
+} from '../../config/modules.registry';
 import { feePool as pool } from '../fees/fee.lib';
 import { TokenPayload } from '../../types/auth.types';
 import { FEE_KEYS } from './menu.catalog';
@@ -94,6 +101,67 @@ export function ruleFor(method: string, path: string): Rule | null {
     return r;
   }
   return null;
+}
+
+export async function schoolModuleGuard(req: Request, res: Response, next: NextFunction) {
+  const moduleKey = resolveModuleForApiPath(req.originalUrl || req.path);
+  if (!moduleKey || CORE_MODULE_KEYS.has(moduleKey)) {
+    return next();
+  }
+
+  // If authenticateToken already ran and attached schoolEnabledModules, use it directly
+  if (req.schoolEnabledModules) {
+    const reqUser = (req as any).user as TokenPayload | undefined;
+    if (reqUser?.roles?.includes('SUPER_ADMIN')) {
+      return next();
+    }
+    if (!isModuleEnabled(req.schoolEnabledModules, moduleKey)) {
+      res.status(403).json({
+        success: false,
+        code: 'MODULE_DISABLED',
+        module: moduleKey,
+        error: 'This module is disabled for your school.',
+      });
+      return;
+    }
+    return next();
+  }
+
+  // When mounted at app level before route-level authenticateToken, verify Bearer token and check live DB state
+  const h = req.headers.authorization;
+  if (!h?.startsWith('Bearer ')) return next();
+  let user: TokenPayload;
+  try {
+    user = jwt.verify(h.slice(7), env.JWT_SECRET) as TokenPayload;
+  } catch {
+    return next();
+  }
+  if (!user || user.roles?.includes('SUPER_ADMIN')) return next();
+
+  try {
+    const r = await dbPool.query(
+      `SELECT s.enabled_modules
+       FROM users u
+       JOIN schools s ON u.school_id = s.id
+       WHERE u.id = $1`,
+      [user.userId]
+    );
+    if (r.rows.length === 0) return next();
+    const enabledModules = normalizeEnabledModules(r.rows[0].enabled_modules);
+    req.schoolEnabledModules = enabledModules;
+    if (!isModuleEnabled(enabledModules, moduleKey)) {
+      res.status(403).json({
+        success: false,
+        code: 'MODULE_DISABLED',
+        module: moduleKey,
+        error: 'This module is disabled for your school.',
+      });
+      return;
+    }
+    return next();
+  } catch (e) {
+    return next(e);
+  }
 }
 
 export async function menuAccessGuard(req: Request, res: Response, next: NextFunction) {

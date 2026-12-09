@@ -45,6 +45,7 @@ class StaffProfileModel extends Equatable {
   final Map<String, dynamic>? menuConfig;
   final Map<String, dynamic>? brandingConfig;
   final List<dynamic>? assignments;
+  final Map<String, bool> enabledModules;
 
   const StaffProfileModel({
     required this.id,
@@ -65,9 +66,23 @@ class StaffProfileModel extends Equatable {
     this.menuConfig,
     this.brandingConfig,
     this.assignments,
+    this.enabledModules = const {},
   });
 
   String get fullName => '$firstName $lastName'.trim();
+
+  bool isModuleEnabled(String moduleKey) => enabledModules[moduleKey] ?? true;
+
+  static Map<String, bool> _parseEnabledModules(dynamic raw) {
+    if (raw is! Map) return const {};
+    final parsed = <String, bool>{};
+    raw.forEach((key, value) {
+      if (key is String && value is bool) {
+        parsed[key] = value;
+      }
+    });
+    return parsed;
+  }
 
   bool get isClassTeacher {
     if (assignments != null) {
@@ -101,6 +116,7 @@ class StaffProfileModel extends Equatable {
       menuConfig: json['menu_config'] as Map<String, dynamic>?,
       brandingConfig: json['branding_config'] as Map<String, dynamic>?,
       assignments: json['assignments'] as List<dynamic>?,
+      enabledModules: _parseEnabledModules(json['enabledModules'] ?? json['enabled_modules']),
     );
   }
 
@@ -124,5 +140,6 @@ class StaffProfileModel extends Equatable {
         menuConfig,
         brandingConfig,
         assignments,
+        enabledModules,
       ];
 }

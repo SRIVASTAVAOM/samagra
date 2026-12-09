@@ -9,6 +9,9 @@ const imageReferenceSchema = z.string()
   .max(MAX_IMAGE_REFERENCE_LENGTH)
   .refine((value) => {
     if (value === '') return true;
+    if (!/\.\./.test(value) && /^\/[a-zA-Z0-9/._-]+$/.test(value)) {
+      return true;
+    }
     if (/^https?:\/\//i.test(value)) {
       try {
         const url = new URL(value);
@@ -18,7 +21,7 @@ const imageReferenceSchema = z.string()
       }
     }
     return /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/i.test(value);
-  }, 'Image must be an HTTP(S) URL or a PNG, JPEG, or WebP data URL');
+  }, 'Image must be an HTTP(S) URL, a root-relative asset path, or a PNG, JPEG, or WebP data URL');
 
 const brandingConfigSchema = z.record(z.unknown()).superRefine((branding, context) => {
   for (const key of ['logoUrl', 'campusImageUrl', 'heroImageUrl']) {

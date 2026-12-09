@@ -270,7 +270,11 @@ export default function SuperAdminPage() {
       setConfigModalSchool(null);
       await loadData();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to save school config');
+      const apiErr = err as { message?: string; details?: unknown };
+      const details = Array.isArray(apiErr?.details) && apiErr.details.length > 0
+        ? `: ${apiErr.details.join('; ')}`
+        : '';
+      alert(`${apiErr?.message || 'Failed to save school config'}${details}`);
     } finally {
       setSavingConfig(false);
     }
@@ -435,7 +439,10 @@ export default function SuperAdminPage() {
 
       await loadData();
     } catch (err: any) {
-      setFormError(err?.message || 'Failed to onboard school. Please verify fields.');
+      const details = Array.isArray(err?.details) && err.details.length > 0
+        ? `: ${err.details.join('; ')}`
+        : '';
+      setFormError(`${err?.message || 'Failed to onboard school. Please verify fields.'}${details}`);
     } finally {
       setSubmitting(false);
     }

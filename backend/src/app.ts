@@ -27,7 +27,7 @@ import examSetupRoutes from './modules/exam_setup/setup.routes';
 import adminUserRoutes from './modules/admin_users/users.routes';
 import classMasterRoutes from './modules/class_master/class.routes';
 import marksRoutes from './modules/marks_entry/marks.routes';
-import { menuAccessGuard } from './modules/admin_users/access.guard';
+import { menuAccessGuard, schoolModuleGuard } from './modules/admin_users/access.guard';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -54,7 +54,8 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 // API Routes
-// Menu access for admin users with limited menus (runs before every API router)
+// School-level module guard (ceiling) and admin sub-role menu guard (runs before every API router)
+app.use(schoolModuleGuard);
 app.use(menuAccessGuard);
 
 app.use('/api/v1/auth', authRoutes);

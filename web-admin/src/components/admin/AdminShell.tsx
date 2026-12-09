@@ -9,6 +9,12 @@ import { Topbar } from '@/components/Topbar';
 import { HeaderNav } from '@/components/HeaderNav';
 import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, normalizePathname, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
 import { canOpenPath, loadMenuAccess } from '@/lib/menuAccess';
+import {
+  getStoredSchoolEnabledModules,
+  isSchoolModuleEnabledForPath,
+  SCHOOL_MODULES_UPDATED_EVENT,
+  syncSchoolEnabledModules,
+} from '@/lib/schoolModules';
 import { getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
 
@@ -21,6 +27,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = normalizePathname(usePathname() ?? '/');
   const [authorized, setAuthorized] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [, setModuleSyncTick] = useState(0);
   // Menu position can be switched at run time (header <-> sidebar) without a reload; the choice is remembered.
   // Safe on the server too (falls back to 'header'); the first render is the auth screen either way.
   const [layout, setLayout] = useState<NavLayout>(readNavLayout);
@@ -72,25 +79,44 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
     // Teachers on the web panel use Marks Entry and their own profile.
     if (isTeacherOnly(user.roles)) {
-      if (pathname !== TEACHER_HOME && pathname !== '/profile') router.replace(TEACHER_HOME);
       let live = true;
-      Promise.resolve().then(() => { if (live) setAuthorized(true); });
+      syncSchoolEnabledModules().then((mods) => {
+        if (!live) return;
+        if (pathname !== TEACHER_HOME && pathname !== '/profile' && isSchoolModuleEnabledForPath(TEACHER_HOME, mods)) {
+          router.replace(TEACHER_HOME);
+        }
+        setAuthorized(true);
+      });
       return () => { live = false; };
     }
 
-    // Admin users can be limited to chosen menus: load that before showing any page
+    // Sync school-level enabledModules + admin user menuAccess before showing any page
     let live = true;
-    (isSuperAdmin ? Promise.resolve() : loadMenuAccess()).finally(() => { if (live) setAuthorized(true); });
+    (isSuperAdmin
+      ? Promise.resolve()
+      : Promise.all([syncSchoolEnabledModules(), loadMenuAccess()])
+    ).finally(() => { if (live) setAuthorized(true); });
     return () => { live = false; };
   }, [pathname, router]);
 
-  // A page outside the user's menus shows a notice instead of the page (the server refuses its data too)
+  useEffect(() => {
+    const onModulesUpdated = () => setModuleSyncTick((v) => v + 1);
+    window.addEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+    return () => window.removeEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+  }, []);
+
+  // A page outside the user's menus or disabled at the school level shows NoAccess (the server refuses its data too)
   const teacher = isTeacherOnly(getCurrentUser()?.roles);
+  const schoolModules = getStoredSchoolEnabledModules();
+  const teacherModuleAllowed = isSchoolModuleEnabledForPath(pathname, schoolModules);
   const blocked = authorized && (teacher
-    ? pathname !== TEACHER_HOME && pathname !== '/profile'
-    : !canOpenPath(pathname, schoolNav) && !pathname.startsWith('/super-admin'));
-  // A teacher on another page is being sent to Marks Entry: show nothing meanwhile
-  const page = blocked ? (teacher ? null : <NoAccess />) : children;
+    ? (!teacherModuleAllowed || (pathname !== TEACHER_HOME && pathname !== '/profile'))
+    : !canOpenPath(pathname, schoolNav, undefined, schoolModules) && !pathname.startsWith('/super-admin'));
+  // A teacher on another page (while exams is enabled) is being sent to Marks Entry: show nothing meanwhile;
+  // if the module itself is disabled for the school, show NoAccess cleanly.
+  const page = blocked
+    ? (teacher && teacherModuleAllowed ? null : <NoAccess />)
+    : children;
 
   if (!authorized) {
     return (

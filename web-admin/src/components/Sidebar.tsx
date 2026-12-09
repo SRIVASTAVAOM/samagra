@@ -9,6 +9,7 @@ import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, activeHref } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
+import { getStoredSchoolEnabledModules, SCHOOL_MODULES_UPDATED_EVENT } from '@/lib/schoolModules';
 
 type SidebarProps = {
   open?: boolean;
@@ -21,9 +22,16 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   const pathname = usePathname();
   const router   = useRouter();
   const [user, setUser] = React.useState<any>(null);
+  const [schoolModules, setSchoolModules] = React.useState<Record<string, boolean> | null>(null);
   const { branding } = useTenant();
 
-  React.useEffect(() => { setUser(getCurrentUser()); }, []);
+  React.useEffect(() => {
+    setUser(getCurrentUser());
+    setSchoolModules(getStoredSchoolEnabledModules());
+    const onModulesUpdated = () => setSchoolModules(getStoredSchoolEnabledModules());
+    window.addEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+    return () => window.removeEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+  }, []);
 
   const isSuperAdmin = user?.roles?.includes('SUPER_ADMIN');
 
@@ -34,8 +42,12 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   };
 
   const sectionsToRender = React.useMemo(() => {
-    return isSuperAdmin ? superAdminNav : isTeacherOnly(user?.roles) ? teacherNav : filterNav(schoolNav);
-  }, [isSuperAdmin, user]);
+    return isSuperAdmin
+      ? superAdminNav
+      : isTeacherOnly(user?.roles)
+      ? teacherNav
+      : filterNav(schoolNav, undefined, schoolModules);
+  }, [isSuperAdmin, user, schoolModules]);
   const currentHref = activeHref(pathname, sectionsToRender);
 
   return (

@@ -1,4 +1,5 @@
 import { pool } from '../../config/db.config';
+import { normalizeEnabledModules } from '../../config/modules.registry';
 
 export class ProfileRepository {
   private static async ensureStudentColumns() {
@@ -102,7 +103,8 @@ export class ProfileRepository {
           NULLIF(TRIM(sch.branding_config->>'address'), '')
         ) AS school_address,
         sch.menu_config,
-        sch.branding_config
+        sch.branding_config,
+        sch.enabled_modules
       FROM student_profiles stp
       LEFT JOIN classes c ON stp.current_class_id = c.id
       LEFT JOIN sections s ON stp.current_section_id = s.id
@@ -113,7 +115,7 @@ export class ProfileRepository {
     `;
     try {
       const { rows } = await pool.query(query, [profileId, schoolId || null]);
-      return rows[0] || null;
+      return rows[0] ? { ...rows[0], enabledModules: normalizeEnabledModules(rows[0].enabled_modules) } : null;
     } catch (err: any) {
       if (
         err.message &&
@@ -126,7 +128,7 @@ export class ProfileRepository {
       ) {
         await this.ensureStudentColumns();
         const { rows } = await pool.query(query, [profileId, schoolId || null]);
-        return rows[0] || null;
+        return rows[0] ? { ...rows[0], enabledModules: normalizeEnabledModules(rows[0].enabled_modules) } : null;
       }
       throw err;
     }
@@ -260,6 +262,7 @@ export class ProfileRepository {
         sch.name AS school_name,
         sch.menu_config,
         sch.branding_config,
+        sch.enabled_modules,
         COALESCE(
           json_agg(
             DISTINCT jsonb_build_object(
@@ -277,16 +280,16 @@ export class ProfileRepository {
       LEFT JOIN staff_assignments sa ON sp.id = sa.staff_id
       WHERE sp.id = $1
         AND ($2::uuid IS NULL OR u.school_id = $2::uuid)
-      GROUP BY sp.id, sch.name, sch.menu_config, sch.branding_config;
+      GROUP BY sp.id, sch.name, sch.menu_config, sch.branding_config, sch.enabled_modules;
     `;
     try {
       const { rows } = await pool.query(query, [profileId, schoolId || null]);
-      return rows[0] || null;
+      return rows[0] ? { ...rows[0], enabledModules: normalizeEnabledModules(rows[0].enabled_modules) } : null;
     } catch (err: any) {
       if (err.message && err.message.includes('photo_url')) {
         await pool.query('ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS photo_url TEXT NULL;').catch(() => {});
         const { rows } = await pool.query(query, [profileId, schoolId || null]);
-        return rows[0] || null;
+        return rows[0] ? { ...rows[0], enabledModules: normalizeEnabledModules(rows[0].enabled_modules) } : null;
       }
       throw err;
     }

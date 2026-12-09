@@ -1427,8 +1427,26 @@ class _TeacherDashboardViewState extends State<TeacherDashboardView> {
         ),
     ];
 
+    const menuToSchoolModule = <String, String>{
+      'mark_attendance': 'attendance',
+      'my_attendance': 'attendance',
+      'homework': 'homework',
+      'my_timetable': 'timetable',
+      'substitutions': 'timetable',
+      'online_classes': 'timetable',
+      'student_leave_requests': 'leaves',
+      'my_leaves': 'leaves',
+      'examinations': 'exams',
+      'study_materials': 'materials',
+    };
+
     final available = <({_TeacherMenuItem item, String label})>[];
     for (final item in allCatalogItems) {
+      final schoolModuleKey = menuToSchoolModule[item.key];
+      if (schoolModuleKey != null &&
+          profile?.isModuleEnabled(schoolModuleKey) == false) {
+        continue;
+      }
       final cfg = teacherMenusConfig[item.key];
       bool enabled = true;
       String label = item.defaultLabel;

@@ -188,4 +188,59 @@ describe('Super Admin school enabledModules APIs', () => {
     expect(patchOffRes.body.data.enabledModules.transport).toBe(false);
     expect(patchOffRes.body.data.enabledModules.attendance).toBe(true);
   });
+
+  test('GET /schools returns branding_config & menu_config and PATCH /config preserves logoUrl/campusImageUrl and relative paths', async () => {
+    const sampleLogoDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const sampleCampusDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
+    const onboardRes = await request(app)
+      .post('/api/v1/super-admin/schools')
+      .set(authHeader())
+      .send({
+        name: `Brand School ${RUN}`,
+        code: `BRD${RUN.toUpperCase()}`,
+        adminName: 'Brand Admin',
+        adminEmail: `brand_${RUN}@samagra.test`,
+        logoUrl: sampleLogoDataUrl,
+        branding_config: {
+          campusImageUrl: sampleCampusDataUrl,
+        },
+      });
+
+    expect(onboardRes.status).toBe(201);
+    const school = onboardRes.body.data.school;
+    createdSchoolIds.push(school.id);
+    expect(school.branding_config.logoUrl).toBe(sampleLogoDataUrl);
+    expect(school.branding_config.campusImageUrl).toBe(sampleCampusDataUrl);
+    expect(school.branding_config.heroImageUrl).toBe(sampleCampusDataUrl);
+
+    // Update with root-relative asset path for logoUrl and data URL for campusImageUrl
+    const patchRes = await request(app)
+      .patch(`/api/v1/super-admin/schools/${school.id}/config`)
+      .set(authHeader())
+      .send({
+        branding: {
+          logoUrl: '/logo-icon.png',
+          campusImageUrl: sampleCampusDataUrl,
+        },
+        features: { sibling_discount: false },
+      });
+
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.branding_config.logoUrl).toBe('/logo-icon.png');
+    expect(patchRes.body.data.branding_config.campusImageUrl).toBe(sampleCampusDataUrl);
+
+    // Verify GET /schools includes branding_config & menu_config
+    const listRes = await request(app)
+      .get('/api/v1/super-admin/schools')
+      .set(authHeader());
+    expect(listRes.status).toBe(200);
+    const listed = listRes.body.data.find((s: any) => s.id === school.id);
+    expect(listed).toBeDefined();
+    expect(listed.branding_config).toBeDefined();
+    expect(listed.branding_config.logoUrl).toBe('/logo-icon.png');
+    expect(listed.branding_config.campusImageUrl).toBe(sampleCampusDataUrl);
+    expect(listed.menu_config).toBeDefined();
+    expect(listed.menu_config.features.sibling_discount).toBe(false);
+  });
 });

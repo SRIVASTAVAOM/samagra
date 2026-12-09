@@ -9,6 +9,7 @@ import { clearSession, getCurrentUser } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, TEACHER_HOME, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
+import { getStoredSchoolEnabledModules, SCHOOL_MODULES_UPDATED_EVENT } from '@/lib/schoolModules';
 import { HeaderActions } from '@/components/Topbar';
 
 type HeaderNavProps = {
@@ -25,6 +26,9 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
   const { branding } = useTenant();
   // The admin shell only renders this after its client-side auth check, so reading the user here is safe.
   const [user] = React.useState<{ roles?: string[] } | null>(() => getCurrentUser());
+  const [schoolModules, setSchoolModules] = React.useState<Record<string, boolean> | null>(() =>
+    getStoredSchoolEnabledModules()
+  );
   // The open dropdown remembers the page it was opened on, so it closes by itself after navigation.
   const [open, setOpen] = React.useState<{ title: string; path: string } | null>(null);
   const openGroup = open && open.path === pathname ? open.title : null;
@@ -36,7 +40,14 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
 
   const isSuperAdmin = !!user?.roles?.includes('SUPER_ADMIN');
   const teacher = isTeacherOnly(user?.roles);
-  const groups: NavGroup[] = React.useMemo(() => (isSuperAdmin ? superAdminNav : teacher ? teacherNav : filterNav(schoolNav)), [isSuperAdmin, teacher]);
+  React.useEffect(() => {
+    const onModulesUpdated = () => setSchoolModules(getStoredSchoolEnabledModules());
+    window.addEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+    return () => window.removeEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+  }, []);
+  const groups: NavGroup[] = React.useMemo(() => {
+    return isSuperAdmin ? superAdminNav : teacher ? teacherNav : filterNav(schoolNav, undefined, schoolModules);
+  }, [isSuperAdmin, teacher, schoolModules]);
   const currentHref = activeHref(pathname, groups);
 
   // Close the open dropdown on outside click and Escape.

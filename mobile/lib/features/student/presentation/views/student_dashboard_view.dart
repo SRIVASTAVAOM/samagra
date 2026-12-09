@@ -1955,9 +1955,29 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
       ),
     ];
 
-    // Filter available catalog by school-level config (if super admin disabled anything)
+    const menuToSchoolModule = <String, String>{
+      'fee': 'fees',
+      'exams': 'exams',
+      'report_card': 'exams',
+      'timetable': 'timetable',
+      'online_classes': 'timetable',
+      'study_materials': 'materials',
+      'leaves': 'leaves',
+      'homework': 'homework',
+      'attendance': 'attendance',
+      'notices': 'notices',
+      'complaints': 'feedback',
+      'feedback': 'feedback',
+    };
+
+    // Filter available catalog by school-level enabledModules (ceiling) and student_menus config
     final availableCatalog = <({_StudentMenuItem item, String label})>[];
     for (final item in allCatalogItems) {
+      final schoolModuleKey = menuToSchoolModule[item.key];
+      if (schoolModuleKey != null &&
+          profile?.isModuleEnabled(schoolModuleKey) == false) {
+        continue;
+      }
       final cfg = studentMenusConfig[item.key];
       bool enabled = true;
       String label = item.defaultLabel;

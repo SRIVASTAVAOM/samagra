@@ -124,7 +124,11 @@ export class SuperAdminService {
         s.admin_name,
         s.admin_email,
         s.admin_phone,
+        s.contact_email,
+        s.contact_phone,
         s.address,
+        s.branding_config,
+        s.menu_config,
         s.enabled_modules,
         s.created_at,
         COUNT(DISTINCT stp.id)::int AS student_count,
@@ -231,6 +235,7 @@ export class SuperAdminService {
       const cleanAddress = data.address ? data.address.trim() : null;
       const brandingConfig = data.branding_config || {};
       const cleanLogoUrl = data.logoUrl?.trim() || String(brandingConfig.logoUrl || '').trim();
+      const cleanCampusImageUrl = String(brandingConfig.campusImageUrl || '').trim();
       const initialBranding = {
         ...brandingConfig,
         name: data.name.trim(),
@@ -238,7 +243,8 @@ export class SuperAdminService {
         platformBrand: String(brandingConfig.platformBrand || 'SAMAGRA').trim(),
         affiliation: String(brandingConfig.affiliation || 'Affiliated to CBSE, New Delhi').trim(),
         logoUrl: cleanLogoUrl,
-        campusImageUrl: String(brandingConfig.campusImageUrl || '').trim(),
+        campusImageUrl: cleanCampusImageUrl,
+        heroImageUrl: String(brandingConfig.heroImageUrl || cleanCampusImageUrl).trim(),
         tagline: String(brandingConfig.tagline || 'The Complete School Platform').trim(),
         address: cleanAddress || String(brandingConfig.address || '').trim(),
         phone: cleanPhone || String(brandingConfig.phone || '').trim(),
