@@ -283,6 +283,13 @@ export class SuperAdminController {
       }
       res.status(200).json({ success: true, data: ticket });
     } catch (error) {
+      if (error instanceof Error && error.message === 'PLATFORM_TICKET_TERMINAL') {
+        res.status(409).json({
+          success: false,
+          error: 'Ticket is resolved or closed and cannot be changed.',
+        });
+        return;
+      }
       next(error);
     }
   }

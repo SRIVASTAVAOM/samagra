@@ -101,10 +101,23 @@ export class SuperAdminRepository {
       `UPDATE platform_support_tickets t
        SET ${assignments.join(', ')}
        FROM schools s
-       WHERE t.id = $${values.length}::uuid AND s.id = t.school_id
+       WHERE t.id = $${values.length}::uuid
+         AND s.id = t.school_id
+         AND t.status NOT IN ('RESOLVED', 'CLOSED')
        RETURNING t.*, s.name AS school_name, s.code AS school_code;`,
       values
     );
-    return rows[0] || null;
+    if (rows[0]) {
+      return rows[0];
+    }
+
+    const { rows: existingRows } = await pool.query(
+      'SELECT status FROM platform_support_tickets WHERE id = $1::uuid;',
+      [ticketId]
+    );
+    if (existingRows[0]?.status === 'RESOLVED' || existingRows[0]?.status === 'CLOSED') {
+      throw new Error('PLATFORM_TICKET_TERMINAL');
+    }
+    return null;
   }
 }

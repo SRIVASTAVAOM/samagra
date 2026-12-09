@@ -168,6 +168,11 @@ function TicketFeedback({
           {ticket.feedback_comment && (
             <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{ticket.feedback_comment}</p>
           )}
+          {ticket.feedback_submitted_at && (
+            <p className="mt-1 text-xs text-slate-500">
+              Submitted: {formatTimestamp(ticket.feedback_submitted_at)}
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -256,6 +261,7 @@ const inputClass =
 
 export default function RaiseComplainModal({ originPath, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<'new' | 'tickets'>('new');
+  const [ticketView, setTicketView] = useState<'active' | 'history'>('active');
   const [moduleName, setModuleName] = useState<ModuleName>(() => moduleForPath(originPath));
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -329,6 +335,13 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
       isSimilarSubject(ticket.subject, subject)
     ) || null;
   }, [moduleName, subject, tickets]);
+
+  const visibleTickets = useMemo(
+    () => tickets.filter((ticket) => ticketView === 'active'
+      ? ticket.status === 'OPEN' || ticket.status === 'IN_PROGRESS'
+      : ticket.status === 'RESOLVED' || ticket.status === 'CLOSED'),
+    [ticketView, tickets]
+  );
 
   const handleScreenshot = async (file: File | null) => {
     if (!file) return;
@@ -678,6 +691,27 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                 Refresh
               </button>
             </div>
+            <div role="tablist" aria-label="School ticket queue" className="flex gap-2 border-b border-slate-200 px-5 sm:px-7">
+              {([
+                { value: 'active', label: 'Active Queue' },
+                { value: 'history', label: 'Resolved / History' },
+              ] as const).map((view) => (
+                <button
+                  key={view.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={ticketView === view.value}
+                  onClick={() => setTicketView(view.value)}
+                  className={`border-b-2 px-3 py-2 text-sm font-semibold ${
+                    ticketView === view.value
+                      ? 'border-amber-500 text-amber-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {view.label}
+                </button>
+              ))}
+            </div>
             <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5 sm:px-7">
               {ticketsLoading ? (
                 <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
@@ -696,13 +730,23 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                     Try again
                   </button>
                 </div>
-              ) : tickets.length === 0 ? (
+              ) : visibleTickets.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 px-5 py-14 text-center">
                   <Ticket className="mx-auto h-8 w-8 text-slate-300" />
-                  <p className="mt-3 text-sm font-semibold text-slate-700">No tickets yet</p>
-                  <p className="mt-1 text-xs text-slate-500">Submitted support tickets will appear here.</p>
+                  <p className="mt-3 text-sm font-semibold text-slate-700">
+                    {tickets.length === 0
+                      ? 'No tickets yet'
+                      : ticketView === 'active'
+                        ? 'No active tickets'
+                        : 'No resolved or closed tickets'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {tickets.length === 0
+                      ? 'Submitted support tickets will appear here.'
+                      : 'Tickets in the other view are not shown here.'}
+                  </p>
                 </div>
-              ) : tickets.map((ticket) => (
+              ) : visibleTickets.map((ticket) => (
                 <article key={ticket.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -736,6 +780,12 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                     <span>Updated: {formatTimestamp(ticket.updated_at)}</span>
                     {ticket.resolved_at && <span>Resolved: {formatTimestamp(ticket.resolved_at)}</span>}
                   </div>
+
+                  {(ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') && (
+                    <div role="status" className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                      Ticket is resolved/closed. Raise a new ticket for a new issue.
+                    </div>
+                  )}
 
                   <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50">
                     <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold text-amber-800">

@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   RefreshCw,
   Search,
+  Star,
   Ticket,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ type Props = {
 
 type StatusFilter = PlatformTicketStatus | 'ALL';
 type PriorityFilter = PlatformTicketPriority | 'ALL';
+type TicketView = 'active' | 'history';
 
 const EMPTY_SUMMARY: PlatformTicketSummary = {
   total_count: 0,
@@ -40,10 +42,14 @@ const EMPTY_SUMMARY: PlatformTicketSummary = {
   critical_priority_count: 0,
 };
 
-const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
-  { value: 'ALL', label: 'All statuses' },
+const ACTIVE_STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'ALL', label: 'All active statuses' },
   { value: 'OPEN', label: 'Open' },
   { value: 'IN_PROGRESS', label: 'In Progress' },
+];
+
+const HISTORY_STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'ALL', label: 'All history' },
   { value: 'RESOLVED', label: 'Resolved' },
   { value: 'CLOSED', label: 'Closed' },
 ];
@@ -120,6 +126,10 @@ function safeScreenshotSource(value: string | null): string | null {
     : null;
 }
 
+function isTerminalTicket(status: PlatformTicketStatus): boolean {
+  return status === 'RESOLVED' || status === 'CLOSED';
+}
+
 function TechnicalMetadata({ ticket }: { ticket: PlatformSupportTicket }) {
   const metadata = asRecord(ticket.technical_meta);
   const browser = asRecord(metadata.browser);
@@ -191,6 +201,10 @@ function TicketDetails({
   }, [onClose]);
 
   const saveTicket = async (nextStatus: PlatformTicketStatus) => {
+    if (isTerminalTicket(ticket.status)) {
+      setError('Ticket is resolved/closed. Raise a new ticket for a new issue.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -212,6 +226,7 @@ function TicketDetails({
 
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isTerminalTicket(ticket.status)) return;
     void saveTicket(status);
   };
 
@@ -307,70 +322,107 @@ function TicketDetails({
             {ticket.resolved_at && <span>Resolved: {formatDate(ticket.resolved_at)}</span>}
           </div>
 
-          <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-slate-200 p-4">
-            <h3 className="text-sm font-bold text-slate-800">Update ticket</h3>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-slate-600">Status</span>
-              <select
-                value={status}
-                onChange={(event) => setStatus(event.target.value as PlatformTicketStatus)}
-                className={selectClass}
-              >
-                {STATUS_OPTIONS.filter((option) => option.value !== 'ALL').map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-slate-600">Super-Admin reply</span>
-              <textarea
-                value={reply}
-                onChange={(event) => setReply(event.target.value)}
-                maxLength={20_000}
-                rows={4}
-                placeholder="Add an update for the school administrator..."
-                className="w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-              />
-            </label>
-            {error && (
-              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                {error}
-              </div>
-            )}
-            {saved && (
-              <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
-                listRefreshed
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-amber-200 bg-amber-50 text-amber-800'
-              }`}>
-                {listRefreshed ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-                {listRefreshed
-                  ? 'Ticket updated and list refreshed.'
-                  : 'Ticket updated, but the list could not be refreshed.'}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
-                {saving ? 'Saving...' : 'Save update'}
-              </button>
-              {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void saveTicket('RESOLVED')}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  {saving ? 'Resolving...' : 'Mark as Resolved'}
-                </button>
-              )}
+          {isTerminalTicket(ticket.status) ? (
+            <div role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+              Ticket is resolved/closed. Raise a new ticket for a new issue.
             </div>
-          </form>
+          ) : (
+            <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-slate-200 p-4">
+              <h3 className="text-sm font-bold text-slate-800">Update ticket</h3>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-slate-600">Status</span>
+                <select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value as PlatformTicketStatus)}
+                  className={selectClass}
+                >
+                  {[
+                    { value: 'OPEN', label: 'Open' },
+                    { value: 'IN_PROGRESS', label: 'In Progress' },
+                    { value: 'RESOLVED', label: 'Resolved' },
+                    { value: 'CLOSED', label: 'Closed' },
+                  ].map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-slate-600">Super-Admin reply</span>
+                <textarea
+                  value={reply}
+                  onChange={(event) => setReply(event.target.value)}
+                  maxLength={20_000}
+                  rows={4}
+                  placeholder="Add an update for the school administrator..."
+                  className="w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                />
+              </label>
+              {error && (
+                <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                  {error}
+                </div>
+              )}
+              {saved && (
+                <div className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+                  listRefreshed
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-amber-200 bg-amber-50 text-amber-800'
+                }`}>
+                  {listRefreshed ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+                  {listRefreshed
+                    ? 'Ticket updated and list refreshed.'
+                    : 'Ticket updated, but the list could not be refreshed.'}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
+                  {saving ? 'Saving...' : 'Save update'}
+                </button>
+                {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveTicket('RESOLVED')}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                    {saving ? 'Resolving...' : 'Mark as Resolved'}
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
+          {ticket.feedback_rating != null && (
+            <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+              <h3 className="text-sm font-bold text-slate-800">School feedback</h3>
+              <div className="flex flex-wrap items-center gap-1" aria-label={`Rated ${ticket.feedback_rating} out of 5 stars`}>
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <Star
+                    key={value}
+                    aria-hidden="true"
+                    className={`h-5 w-5 ${value <= (ticket.feedback_rating ?? 0) ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`}
+                  />
+                ))}
+                <span className="ml-1 text-sm font-semibold text-slate-700">
+                  {ticket.feedback_rating}/5
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap break-words text-sm text-slate-700">
+                {ticket.feedback_comment || 'No comment provided.'}
+              </p>
+              {ticket.feedback_submitted_at && (
+                <p className="text-xs text-slate-500">
+                  Submitted: {formatDate(ticket.feedback_submitted_at)}
+                </p>
+              )}
+            </section>
+          )}
         </div>
       </section>
     </div>
@@ -378,6 +430,7 @@ function TicketDetails({
 }
 
 export default function PlatformTicketsPanel({ schools }: Props) {
+  const [ticketView, setTicketView] = useState<TicketView>('active');
   const [schoolId, setSchoolId] = useState('');
   const [status, setStatus] = useState<StatusFilter>('ALL');
   const [priority, setPriority] = useState<PriorityFilter>('ALL');
@@ -426,6 +479,21 @@ export default function PlatformTicketsPanel({ schools }: Props) {
     if (moduleName !== 'ALL') values.add(moduleName);
     return [...values].sort((a, b) => a.localeCompare(b));
   }, [availableModules, moduleName]);
+
+  const visibleTickets = useMemo(
+    () => tickets.filter((ticket) => ticketView === 'active'
+      ? !isTerminalTicket(ticket.status)
+      : isTerminalTicket(ticket.status)),
+    [ticketView, tickets]
+  );
+
+  const changeTicketView = (view: TicketView) => {
+    setTicketView(view);
+    if (status !== 'ALL') {
+      setLoading(true);
+      setStatus('ALL');
+    }
+  };
 
   const changeSchool = (value: string) => {
     setLoading(true);
@@ -518,6 +586,28 @@ export default function PlatformTicketsPanel({ schools }: Props) {
             </button>
           </div>
 
+          <div role="tablist" aria-label="Ticket queue" className="flex gap-2 border-b border-slate-200">
+            {([
+              { value: 'active', label: 'Active Queue' },
+              { value: 'history', label: 'Resolved / History' },
+            ] as const).map((view) => (
+              <button
+                key={view.value}
+                type="button"
+                role="tab"
+                aria-selected={ticketView === view.value}
+                onClick={() => changeTicketView(view.value)}
+                className={`border-b-2 px-3 py-2 text-sm font-semibold ${
+                  ticketView === view.value
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-slate-500">School</span>
@@ -531,7 +621,8 @@ export default function PlatformTicketsPanel({ schools }: Props) {
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-slate-500">Status</span>
               <select value={status} onChange={(event) => changeStatus(event.target.value as StatusFilter)} className={`${selectClass} w-full`}>
-                {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                {(ticketView === 'active' ? ACTIVE_STATUS_OPTIONS : HISTORY_STATUS_OPTIONS)
+                  .map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
             <label className="block">
@@ -593,14 +684,16 @@ export default function PlatformTicketsPanel({ schools }: Props) {
                     </span>
                   </td>
                 </tr>
-              ) : tickets.length === 0 ? (
+              ) : visibleTickets.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-14 text-center text-slate-500">
                     <Ticket className="mx-auto h-7 w-7 text-slate-300" />
-                    <p className="mt-2 font-semibold text-slate-700">No tickets match these filters.</p>
+                    <p className="mt-2 font-semibold text-slate-700">
+                      No {ticketView === 'active' ? 'active' : 'resolved or closed'} tickets match these filters.
+                    </p>
                   </td>
                 </tr>
-              ) : tickets.map((ticket) => (
+              ) : visibleTickets.map((ticket) => (
                 <tr key={ticket.id} className="align-top transition hover:bg-indigo-50/40">
                   <td className="px-4 py-3.5">
                     <button
@@ -639,6 +732,15 @@ export default function PlatformTicketsPanel({ schools }: Props) {
                     <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${STATUS_STYLES[ticket.status]}`}>
                       {ticket.status.replace('_', ' ')}
                     </span>
+                    {ticket.feedback_rating != null && (
+                      <span
+                        aria-label={`School rating: ${ticket.feedback_rating} out of 5`}
+                        className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3 fill-amber-400 text-amber-500" />
+                        {ticket.feedback_rating}/5
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
                     <span className="inline-flex items-center gap-1.5">
@@ -652,7 +754,7 @@ export default function PlatformTicketsPanel({ schools }: Props) {
           </table>
         </div>
         <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-500">
-          {tickets.length} {tickets.length === 1 ? 'ticket' : 'tickets'} in the current result.
+          {visibleTickets.length} {visibleTickets.length === 1 ? 'ticket' : 'tickets'} in the current view.
         </div>
       </div>
 
