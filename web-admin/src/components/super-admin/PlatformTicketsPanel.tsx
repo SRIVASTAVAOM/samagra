@@ -76,6 +76,25 @@ const PRIORITY_STYLES: Record<PlatformTicketPriority, string> = {
   LOW: 'bg-slate-100 text-slate-700',
 };
 
+const QUICK_REPLIES = [
+  {
+    label: 'Investigating',
+    message: 'We are looking into this and will get back to you shortly.',
+  },
+  {
+    label: 'Checking issue',
+    message: 'Our team is checking this issue and will update you soon.',
+  },
+  {
+    label: 'Need more details',
+    message: 'Please share any additional details or affected IDs if available.',
+  },
+  {
+    label: 'Resolved',
+    message: 'This issue has been resolved. Please verify and share your rating.',
+  },
+] as const;
+
 const selectClass =
   'h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100';
 
@@ -185,7 +204,7 @@ function TicketDetails({
   onClose: () => void;
   onSaved: (ticket: PlatformSupportTicket) => Promise<boolean>;
 }) {
-  const [status, setStatus] = useState<PlatformTicketStatus>(ticket.status);
+  const [selectedStatus, setSelectedStatus] = useState<PlatformTicketStatus>(ticket.status);
   const [reply, setReply] = useState(ticket.super_admin_reply ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +232,7 @@ function TicketDetails({
         status: nextStatus,
         super_admin_reply: reply.trim(),
       });
-      setStatus(updated.status);
+      setSelectedStatus(updated.status);
       setReply(updated.super_admin_reply ?? '');
       setListRefreshed(await onSaved(updated));
       setSaved(true);
@@ -227,7 +246,18 @@ function TicketDetails({
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isTerminalTicket(ticket.status)) return;
-    void saveTicket(status);
+    const formStatus = new FormData(event.currentTarget).get('status');
+    if (
+      formStatus !== 'OPEN' &&
+      formStatus !== 'IN_PROGRESS' &&
+      formStatus !== 'RESOLVED' &&
+      formStatus !== 'CLOSED'
+    ) {
+      setError('Select a valid ticket status before saving.');
+      return;
+    }
+    setSelectedStatus(formStatus);
+    void saveTicket(formStatus);
   };
 
   const screenshotSource = safeScreenshotSource(ticket.screenshot_data);
@@ -332,8 +362,9 @@ function TicketDetails({
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-slate-600">Status</span>
                 <select
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value as PlatformTicketStatus)}
+                  name="status"
+                  value={selectedStatus}
+                  onChange={(event) => setSelectedStatus(event.target.value as PlatformTicketStatus)}
                   className={selectClass}
                 >
                   {[
@@ -348,6 +379,22 @@ function TicketDetails({
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-slate-600">Super-Admin reply</span>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {QUICK_REPLIES.map((prompt) => (
+                    <button
+                      key={prompt.label}
+                      type="button"
+                      onClick={() => setReply((current) =>
+                        current.trim()
+                          ? `${current.trimEnd()}\n\n${prompt.message}`
+                          : prompt.message
+                      )}
+                      className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
+                    >
+                      {prompt.label}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   value={reply}
                   onChange={(event) => setReply(event.target.value)}
