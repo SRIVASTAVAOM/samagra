@@ -111,6 +111,13 @@ function formatTimestamp(value: string | null | undefined): string {
   });
 }
 
+function safeScreenshotSource(value: string | null): string | null {
+  if (!value) return null;
+  return /^data:image\/[a-z0-9.+-]+;base64,/i.test(value) || /^https?:\/\//i.test(value)
+    ? value
+    : null;
+}
+
 async function compressScreenshot(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Choose an image file to attach.');
@@ -630,6 +637,45 @@ export default function RaiseComplainModal({ originPath, onClose }: Props) {
                     <span>Updated: {formatTimestamp(ticket.updated_at)}</span>
                     {ticket.resolved_at && <span>Resolved: {formatTimestamp(ticket.resolved_at)}</span>}
                   </div>
+
+                  <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50">
+                    <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold text-amber-800">
+                      View complaint details
+                    </summary>
+                    <div className="space-y-3 border-t border-slate-200 p-3">
+                      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+                        {ticket.description || 'No complaint details were provided.'}
+                      </p>
+                      {ticket.screenshot_data && (() => {
+                        const screenshotSource = safeScreenshotSource(ticket.screenshot_data);
+                        return (
+                          <div>
+                            <p className="mb-2 text-xs font-semibold text-slate-600">Screenshot attachment</p>
+                            {screenshotSource ? (
+                              <a
+                                href={screenshotSource}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`View screenshot attached to ${ticket.ticket_no}`}
+                                className="inline-block"
+                              >
+                                <NextImage
+                                  src={screenshotSource}
+                                  alt={`Screenshot attached to ${ticket.ticket_no}`}
+                                  width={500}
+                                  height={350}
+                                  unoptimized
+                                  className="max-h-64 max-w-full rounded-lg border border-slate-200 bg-white object-contain"
+                                />
+                              </a>
+                            ) : (
+                              <p className="text-xs text-slate-500">This attachment format cannot be previewed.</p>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </details>
                 </article>
               ))}
             </div>

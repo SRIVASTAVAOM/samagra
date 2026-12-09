@@ -190,16 +190,17 @@ function TicketDetails({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const saveTicket = async (nextStatus: PlatformTicketStatus) => {
     setSaving(true);
     setError(null);
     setSaved(false);
     try {
       const updated = await api.superAdmin.updatePlatformTicket(ticket.id, {
-        status,
+        status: nextStatus,
         super_admin_reply: reply.trim(),
       });
+      setStatus(updated.status);
+      setReply(updated.super_admin_reply ?? '');
       setListRefreshed(await onSaved(updated));
       setSaved(true);
     } catch (saveError) {
@@ -207,6 +208,11 @@ function TicketDetails({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void saveTicket(status);
   };
 
   const screenshotSource = safeScreenshotSource(ticket.screenshot_data);
@@ -270,14 +276,22 @@ function TicketDetails({
               <h3 className="text-sm font-bold text-slate-800">Screenshot attachment</h3>
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
                 {screenshotSource ? (
-                  <Image
-                    src={screenshotSource}
-                    alt={`Screenshot attached to ${ticket.ticket_no}`}
-                    width={1000}
-                    height={700}
-                    unoptimized
-                    className="max-h-80 w-full object-contain"
-                  />
+                  <a
+                    href={screenshotSource}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`View screenshot attached to ${ticket.ticket_no}`}
+                    className="block"
+                  >
+                    <Image
+                      src={screenshotSource}
+                      alt={`Screenshot attached to ${ticket.ticket_no}`}
+                      width={1000}
+                      height={700}
+                      unoptimized
+                      className="max-h-80 w-full object-contain"
+                    />
+                  </a>
                 ) : (
                   <p className="p-3 text-xs text-slate-500">This attachment format cannot be previewed.</p>
                 )}
@@ -335,14 +349,27 @@ function TicketDetails({
                   : 'Ticket updated, but the list could not be refreshed.'}
               </div>
             )}
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
-              {saving ? 'Saving...' : 'Save update'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
+                {saving ? 'Saving...' : 'Save update'}
+              </button>
+              {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveTicket('RESOLVED')}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  {saving ? 'Resolving...' : 'Resolve ticket'}
+                </button>
+              )}
+            </div>
           </form>
         </div>
       </section>
