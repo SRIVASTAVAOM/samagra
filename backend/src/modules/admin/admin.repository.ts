@@ -2318,50 +2318,67 @@ export class AdminRepository {
 
       const empCode = (data.employee_code || '').toString().trim();
       if (!empCode) {
-        throw new Error('Employee Code is required.');
+        const err: any = new Error('Employee Code is required.');
+        err.statusCode = 400;
+        throw err;
       }
-      const identifier = (data.identifier || data.username || empCode).toString().trim();
+      const identifierInput = (data.identifier || data.username || empCode).toString().trim();
       const cleanEmail = (data.email && data.email.trim()) ? data.email.trim().toLowerCase() : null;
       const cleanPhone = (data.phone && data.phone.trim()) ? data.phone.trim() : null;
 
+      const staffSchoolRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
+      if (staffSchoolRes.rows.length === 0) {
+        const err: any = new Error('School not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const staffIdentifier = buildSamagraIdentifier(
+        identifierInput,
+        staffSchoolRes.rows[0].code || 'school',
+        'staff'
+      );
+
       const userCheck = await client.query(
         `SELECT id, identifier, email, phone FROM users 
-         WHERE LOWER(TRIM(identifier)) = LOWER($1) 
-            OR ($2::text IS NOT NULL AND email IS NOT NULL AND LOWER(TRIM(email)) = LOWER($2))
+         WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1)) 
+            OR ($2::text IS NOT NULL AND email IS NOT NULL AND LOWER(TRIM(email)) = LOWER(TRIM($2)))
             OR ($3::text IS NOT NULL AND phone IS NOT NULL AND TRIM(phone) = $3)`,
-        [identifier, cleanEmail, cleanPhone]
+        [staffIdentifier, cleanEmail, cleanPhone]
       );
       if (userCheck.rows.length > 0) {
         const existing = userCheck.rows[0];
-        if (existing.identifier && existing.identifier.toLowerCase() === identifier.toLowerCase()) {
-          throw new Error(`A user with username/identifier "${identifier}" already exists.`);
+        if (existing.identifier && existing.identifier.toLowerCase() === staffIdentifier.toLowerCase()) {
+          const err: any = new Error(`A user with Login ID "${staffIdentifier}" already exists.`);
+          err.statusCode = 400;
+          throw err;
         }
         if (cleanEmail && existing.email && existing.email.toLowerCase() === cleanEmail) {
-          throw new Error(`A user with email "${cleanEmail}" already exists.`);
+          const err: any = new Error(`A user with email "${cleanEmail}" already exists.`);
+          err.statusCode = 400;
+          throw err;
         }
         if (cleanPhone && existing.phone && existing.phone.trim() === cleanPhone) {
-          throw new Error(`A user with phone number "${cleanPhone}" already exists.`);
+          const err: any = new Error(`A user with phone number "${cleanPhone}" already exists.`);
+          err.statusCode = 400;
+          throw err;
         }
-        throw new Error('A user with this username, email, or phone already exists.');
+        const err: any = new Error('A user with this username, email, or phone already exists.');
+        err.statusCode = 400;
+        throw err;
       }
 
       const empCheck = await client.query(
-        'SELECT id FROM staff_profiles WHERE LOWER(TRIM(employee_code)) = LOWER($1)',
-        [empCode]
+        'SELECT id FROM staff_profiles WHERE school_id = $1 AND LOWER(TRIM(employee_code)) = LOWER(TRIM($2))',
+        [schoolId, empCode]
       );
       if (empCheck.rows.length > 0) {
-        throw new Error(`A staff member with Employee Code "${empCode}" already exists.`);
+        const err: any = new Error(`A staff member with Employee Code "${empCode}" already exists in this school.`);
+        err.statusCode = 400;
+        throw err;
       }
 
       const password = (data.password && data.password.trim()) ? data.password.trim() : 'Staff@123';
       const passwordHash = await bcrypt.hash(password, 12);
-
-      const staffSchoolRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
-      const staffIdentifier = buildSamagraIdentifier(
-        identifier,
-        staffSchoolRes.rows[0]?.code || 'school',
-        'staff'
-      );
 
       const userRes = await client.query(
         `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
@@ -2387,14 +2404,15 @@ export class AdminRepository {
 
       const staffRes = await client.query(
         `INSERT INTO staff_profiles (
-          user_id, employee_code, first_name, last_name, gender, date_of_birth,
+          school_id, user_id, employee_code, first_name, last_name, gender, date_of_birth,
           qualification, joining_date, emergency_phone, phone, blood_group,
           department, designation, is_active, login_password
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         RETURNING *`,
         [
+          schoolId,
           userId,
-          data.employee_code.trim(),
+          empCode,
           data.first_name.trim(),
           data.last_name ? data.last_name.trim() : '',
           data.gender || 'MALE',
@@ -2462,7 +2480,10 @@ export class AdminRepository {
       }
 
       await client.query('COMMIT');
-      return staffRes.rows[0];
+      return {
+        ...staffRes.rows[0],
+        identifier: staffIdentifier,
+      };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -2481,15 +2502,53 @@ export class AdminRepository {
       await client.query('BEGIN');
 
       const checkRes = await client.query(
-        `SELECT sp.id, sp.user_id FROM staff_profiles sp 
-         JOIN users u ON sp.user_id = u.id 
+        `SELECT sp.id, sp.user_id, sp.employee_code, s.code AS school_code
+         FROM staff_profiles sp
+         JOIN users u ON sp.user_id = u.id
+         JOIN schools s ON u.school_id = s.id
          WHERE sp.id = $1 AND u.school_id = $2`,
         [staffId, schoolId]
       );
       if (checkRes.rows.length === 0) {
-        throw new Error('Staff member not found.');
+        const err: any = new Error('Staff member not found.');
+        err.statusCode = 404;
+        throw err;
       }
       const userId = checkRes.rows[0].user_id;
+      const schoolCode: string = checkRes.rows[0].school_code || 'school';
+
+      let nextEmpCode: string | null = null;
+      let nextStaffIdentifier: string | null = null;
+      if (data.employee_code !== undefined && data.employee_code !== null) {
+        const trimmedEmp = String(data.employee_code).trim();
+        if (!trimmedEmp) {
+          const err: any = new Error('Employee Code cannot be empty.');
+          err.statusCode = 400;
+          throw err;
+        }
+        if (trimmedEmp.toLowerCase() !== String(checkRes.rows[0].employee_code || '').toLowerCase()) {
+          const dupEmp = await client.query(
+            'SELECT id FROM staff_profiles WHERE school_id = $1 AND LOWER(TRIM(employee_code)) = LOWER(TRIM($2)) AND id != $3',
+            [schoolId, trimmedEmp, staffId]
+          );
+          if (dupEmp.rows.length > 0) {
+            const err: any = new Error(`Employee Code "${trimmedEmp}" is already assigned to another staff member in this school.`);
+            err.statusCode = 400;
+            throw err;
+          }
+          nextStaffIdentifier = buildSamagraIdentifier(trimmedEmp, schoolCode, 'staff');
+          const dupIdent = await client.query(
+            'SELECT id FROM users WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1)) AND id != $2',
+            [nextStaffIdentifier, userId]
+          );
+          if (dupIdent.rows.length > 0) {
+            const err: any = new Error(`Login ID "${nextStaffIdentifier}" is already in use.`);
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+        nextEmpCode = trimmedEmp;
+      }
 
       await client.query(
         `UPDATE staff_profiles SET
@@ -2511,7 +2570,7 @@ export class AdminRepository {
         [
           data.first_name ? data.first_name.trim() : null,
           data.last_name !== undefined ? data.last_name.trim() : null,
-          data.employee_code ? data.employee_code.trim() : null,
+          nextEmpCode,
           data.gender ?? null,
           data.date_of_birth ?? null,
           data.qualification ?? null,
@@ -2528,12 +2587,14 @@ export class AdminRepository {
 
       await client.query(
         `UPDATE users SET
-          email = COALESCE($1, email),
-          phone = COALESCE($2, phone),
-          is_active = COALESCE($3, is_active),
+          identifier = COALESCE($1, identifier),
+          email = COALESCE($2, email),
+          phone = COALESCE($3, phone),
+          is_active = COALESCE($4, is_active),
           updated_at = CURRENT_TIMESTAMP
-        WHERE id = $4`,
+        WHERE id = $5`,
         [
+          nextStaffIdentifier,
           data.email ? data.email.trim().toLowerCase() : null,
           data.phone ?? null,
           data.is_active !== undefined ? data.is_active : null,
@@ -3450,6 +3511,14 @@ export class AdminRepository {
     try {
       await client.query('BEGIN');
 
+      const schoolRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
+      if (schoolRes.rows.length === 0) {
+        const err: any = new Error('School not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const schoolCode: string = schoolRes.rows[0].code || 'school';
+
       const teacherRoleRes = await client.query("SELECT id FROM roles WHERE name = 'TEACHER' LIMIT 1");
       const defaultRoleId = teacherRoleRes.rows[0]?.id;
 
@@ -3457,10 +3526,10 @@ export class AdminRepository {
       let skippedCount = 0;
 
       for (const row of staffList) {
-        const empCode = (row.employee_code || row.emp_code || `EMP${Date.now()}${Math.floor(Math.random() * 1000)}`).trim();
-        const firstName = (row.first_name || row.name || 'Staff').trim();
-        const lastName = (row.last_name || '').trim();
-        const email = row.email ? row.email.trim().toLowerCase() : null;
+        const empCode = (row.employee_code || row.emp_code || `EMP${Date.now()}${Math.floor(Math.random() * 1000)}`).toString().trim();
+        const firstName = (row.first_name || row.name || 'Staff').toString().trim();
+        const lastName = (row.last_name || '').toString().trim();
+        const email = row.email ? row.email.toString().trim().toLowerCase() : null;
         const phone = row.phone ? String(row.phone).trim() : null;
         const qualification = row.qualification || null;
         const department = row.department || 'Academics';
@@ -3469,11 +3538,22 @@ export class AdminRepository {
         const joiningDate = parseSafeDate(row.joining_date) || new Date().toISOString().split('T')[0];
         const rawPassword = row.password || 'Staff@123';
         const roleName = (row.role || 'TEACHER').toUpperCase();
+        const staffIdentifier = buildSamagraIdentifier(empCode, schoolCode, 'staff');
 
-        // Check if employee code or identifier exists
+        // Check if employee code, identifier, or email exists strictly inside THIS school
         const userCheck = await client.query(
-          'SELECT id FROM users WHERE school_id = $1 AND (identifier = $2 OR (email IS NOT NULL AND email = $3))',
-          [schoolId, empCode, email]
+          `SELECT u.id
+           FROM users u
+           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+           WHERE u.school_id = $1
+             AND (
+               LOWER(TRIM(u.identifier)) = LOWER(TRIM($2))
+               OR LOWER(TRIM(u.identifier)) = LOWER(TRIM($3))
+               OR LOWER(TRIM(sp.employee_code)) = LOWER(TRIM($3))
+               OR ($4::text IS NOT NULL AND u.email IS NOT NULL AND LOWER(TRIM(u.email)) = LOWER(TRIM($4)))
+             )
+           LIMIT 1`,
+          [schoolId, staffIdentifier, empCode, email]
         );
 
         if (userCheck.rows.length > 0) {
@@ -3489,11 +3569,19 @@ export class AdminRepository {
           }
         }
 
+        let safeStaffEmail = email;
+        if (safeStaffEmail) {
+          const emailCheck = await client.query('SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))', [safeStaffEmail]);
+          if (emailCheck.rows.length > 0) {
+            safeStaffEmail = null; // Avoid cross-school global email collision during bulk upload
+          }
+        }
+
         const passwordHash = await bcrypt.hash(rawPassword, 10);
         const userRes = await client.query(
           `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
            VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
-          [schoolId, empCode, email, safeStaffPhone, passwordHash]
+          [schoolId, staffIdentifier, safeStaffEmail, safeStaffPhone, passwordHash]
         );
         const userId = userRes.rows[0].id;
 
@@ -3508,12 +3596,13 @@ export class AdminRepository {
 
         const staffRes = await client.query(
           `INSERT INTO staff_profiles (
-            user_id, employee_code, first_name, last_name, gender,
+            school_id, user_id, employee_code, first_name, last_name, gender,
             qualification, joining_date, phone, emergency_phone, department,
             designation, is_active, login_password
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, $12)
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE, $13)
           RETURNING id`,
           [
+            schoolId,
             userId,
             empCode,
             firstName,
