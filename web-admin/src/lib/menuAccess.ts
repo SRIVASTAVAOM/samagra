@@ -89,6 +89,7 @@ const EXTRA: [string, string[]][] = [
   ['/academics/subjects', ['/subjects']],
   ['/academics/uploads', ['/students', '/staff', '/students/admission']],
   ['/students/reports', ['/students/reports', ATTENDANCE_REPORT]],
+  ['/log-diary', ['/log-diary']],
 ];
 
 /** The page at `pathname` can be opened. School-level enabledModules act as upper ceiling above user menu_access. */

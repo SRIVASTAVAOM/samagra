@@ -16,6 +16,7 @@ export type ModuleKey =
   | 'attendance'
   | 'leaves'
   | 'homework'
+  | 'log_diary'
   | 'timetable'
   | 'notices'
   | 'feedback'
@@ -210,6 +211,15 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
     isCore: false,
     apiPrefixes: ['/api/v1/admin/homework', '/api/v1/homework'],
     webPaths: ['/homework'],
+  },
+  {
+    key: 'log_diary',
+    label: 'Log Diary',
+    description: 'Daily class teaching log, classwork, homework, and remarks',
+    category: 'Academics',
+    isCore: false,
+    apiPrefixes: ['/api/v1/log-diary'],
+    webPaths: ['/log-diary'],
   },
   {
     key: 'timetable',

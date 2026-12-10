@@ -42,11 +42,9 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   };
 
   const sectionsToRender = React.useMemo(() => {
-    return isSuperAdmin
-      ? superAdminNav
-      : isTeacherOnly(user?.roles)
-      ? teacherNav
-      : filterNav(schoolNav, undefined, schoolModules);
+    if (isSuperAdmin) return superAdminNav;
+    if (isTeacherOnly(user?.roles)) return teacherNav;
+    return filterNav(schoolNav, undefined, schoolModules);
   }, [isSuperAdmin, user, schoolModules]);
   const currentHref = activeHref(pathname, sectionsToRender);
 

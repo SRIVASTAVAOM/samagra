@@ -36,6 +36,7 @@ import {
   HelpCircle,
   BookUser,
   DoorOpen,
+  NotebookPen,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -102,6 +103,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Class Timetable', href: '/timetable', icon: CalendarDays },
       { name: 'Homework', href: '/homework', icon: BookOpen },
+      { name: 'Log Diary', href: '/log-diary', icon: NotebookPen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
       { name: 'Exam Setup', href: '/academics/exam-setup', icon: ClipboardList, section: 'Exams' },
       { name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine, section: 'Exams' },

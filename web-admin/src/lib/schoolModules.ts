@@ -18,6 +18,7 @@ export type SchoolModuleKey =
   | 'attendance'
   | 'leaves'
   | 'homework'
+  | 'log_diary'
   | 'timetable'
   | 'notices'
   | 'feedback'
@@ -83,6 +84,7 @@ const WEB_PREFIX_PAIRS: Array<[string, SchoolModuleKey]> = [
   ['/notifications', 'notices'],
   ['/notices', 'notices'],
   ['/homework', 'homework'],
+  ['/log-diary', 'log_diary'],
   ['/timetable', 'timetable'],
   ['/feedback', 'feedback'],
   ['/dashboard', 'dashboard'],
