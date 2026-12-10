@@ -130,11 +130,19 @@ export class AuthRepository {
         OR (stp.emergency_phone IS NOT NULL AND TRIM(stp.emergency_phone) = $1)
       )
       GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules
-      LIMIT 1;
+      LIMIT 2;
     `;
 
     const { rows } = await pool.query(query, [raw, cleanId]);
     if (rows.length === 0) return null;
+    if (rows.length > 1) {
+      const err: any = new Error(
+        'Multiple accounts match this ID or phone number. Please sign in using your full School User ID (e.g., adm20260001.schoolcode@samagra.in).'
+      );
+      err.statusCode = 400;
+      err.code = 'AMBIGUOUS_IDENTIFIER';
+      throw err;
+    }
 
     const r = rows[0];
     return {

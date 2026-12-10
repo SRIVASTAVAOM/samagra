@@ -76,12 +76,16 @@ function toStudentPayload(c: Clean) {
 }
 
 export class AdmissionService {
-  /** Admission numbers are unique across the whole database (existing constraint). */
-  static async isNumberTaken(no: string): Promise<boolean> {
+  /** Admission numbers are scoped per school (composite unique on student_profiles(school_id, admission_number)). */
+  static async isNumberTaken(no: string, schoolId: string): Promise<boolean> {
     const r = await pool.query(
-      `SELECT 1 FROM student_profiles WHERE LOWER(TRIM(admission_number)) = LOWER(TRIM($1))
-       UNION ALL SELECT 1 FROM users WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1)) LIMIT 1`,
-      [no]
+      `SELECT 1 FROM student_profiles sp
+        WHERE sp.school_id = $2 AND LOWER(TRIM(sp.admission_number)) = LOWER(TRIM($1))
+       UNION ALL
+       SELECT 1 FROM users u
+        WHERE u.school_id = $2 AND LOWER(TRIM(u.identifier)) = LOWER(TRIM($1))
+       LIMIT 1`,
+      [no, schoolId]
     );
     return r.rows.length > 0;
   }
@@ -92,8 +96,8 @@ export class AdmissionService {
    */
   static async nextNumber(user: TokenPayload, skip: Set<string> = new Set()): Promise<string> {
     const { rows } = await pool.query(
-      `SELECT sp.admission_number FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-        WHERE u.school_id = $1 AND sp.admission_number ~ '[0-9]+$'
+      `SELECT sp.admission_number FROM student_profiles sp
+        WHERE sp.school_id = $1 AND sp.admission_number ~ '[0-9]+$'
         ORDER BY sp.created_at DESC NULLS LAST, sp.admission_number DESC LIMIT 1`,
       [user.schoolId]
     );
@@ -106,7 +110,7 @@ export class AdmissionService {
     else { prefix = `ADM${new Date().getFullYear()}`; num = 1; width = 4; }
     for (let i = 0; i < 5000; i++, num++) {
       const candidate = `${prefix}${String(num).padStart(width, '0')}`;
-      if (!skip.has(candidate.toLowerCase()) && !(await this.isNumberTaken(candidate))) return candidate;
+      if (!skip.has(candidate.toLowerCase()) && !(await this.isNumberTaken(candidate, user.schoolId))) return candidate;
     }
     throw httpError(500, 'Could not find a free admission number');
   }
@@ -157,7 +161,7 @@ export class AdmissionService {
     }
     clean.class_name = placed.cls.name;
     clean.section_name = placed.sec?.name ?? null;
-    if (await this.isNumberTaken(clean.admission_number!)) {
+    if (await this.isNumberTaken(clean.admission_number!, user.schoolId)) {
       throw Object.assign(httpError(409, `Admission No ${clean.admission_number} already exists`), { fields: { admission_number: 'This admission number already exists' } });
     }
 
@@ -406,7 +410,7 @@ export class AdmissionService {
       }
 
       const wanted = clean.admission_number;
-      if (!wanted || usedNumbers.has(wanted.toLowerCase()) || (await this.isNumberTaken(wanted))) {
+      if (!wanted || usedNumbers.has(wanted.toLowerCase()) || (await this.isNumberTaken(wanted, user.schoolId))) {
         clean.admission_number = await this.nextNumber(user, usedNumbers);
         warnings.push({
           row: rowNo, name,

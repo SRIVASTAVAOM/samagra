@@ -257,12 +257,12 @@ export default function SuperAdminPage() {
         prev.map((s) =>
           s.id === configModalSchool.id
             ? ({
-                ...s,
-                name: configBranding.name || s.name,
-                address: configBranding.address || s.address,
-                ...(updatedSchool || {}),
-                enabledModules: (updatedSchool as { enabledModules?: Record<string, boolean> } | undefined)?.enabledModules || configEnabledModules,
-              } as SchoolRecord & { enabledModules?: Record<string, boolean> })
+              ...s,
+              name: configBranding.name || s.name,
+              address: configBranding.address || s.address,
+              ...(updatedSchool || {}),
+              enabledModules: (updatedSchool as { enabledModules?: Record<string, boolean> } | undefined)?.enabledModules || configEnabledModules,
+            } as SchoolRecord & { enabledModules?: Record<string, boolean> })
             : s
         )
       );
@@ -546,11 +546,10 @@ export default function SuperAdminPage() {
           role="tab"
           aria-selected={activePlatformView === 'schools'}
           onClick={() => setActivePlatformView('schools')}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
-            activePlatformView === 'schools'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${activePlatformView === 'schools'
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           <Building2 className="h-4 w-4" />
           School Management
@@ -560,11 +559,10 @@ export default function SuperAdminPage() {
           role="tab"
           aria-selected={activePlatformView === 'tickets'}
           onClick={() => setActivePlatformView('tickets')}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
-            activePlatformView === 'tickets'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition ${activePlatformView === 'tickets'
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           <MessageSquareText className="h-4 w-4" />
           Support Tickets
@@ -584,326 +582,323 @@ export default function SuperAdminPage() {
             </div>
           )}
 
-      {/* KPI Cards Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Schools */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Onboarded Schools
+          {/* KPI Cards Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Total Schools */}
+            <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Onboarded Schools
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {metrics?.schools?.total_schools ?? 0}
+                </div>
+                <div className="flex items-center gap-2 mt-2 text-xs">
+                  <span className="font-semibold text-emerald-600">
+                    {metrics?.schools?.active_schools ?? 0} Active
+                  </span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-500 font-medium">
+                    {metrics?.schools?.suspended_schools ?? 0} Suspended
+                  </span>
+                </div>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <Building2 className="w-6 h-6" />
+              </div>
             </div>
-            <div className="text-2xl font-black text-slate-900 mt-1">
-              {metrics?.schools?.total_schools ?? 0}
+
+            {/* Total Students */}
+            <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Platform Students
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {metrics?.users?.total_students ?? 0}
+                </div>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Enrolled across all tenants</span>
+                </div>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                <GraduationCap className="w-6 h-6" />
+              </div>
             </div>
-            <div className="flex items-center gap-2 mt-2 text-xs">
-              <span className="font-semibold text-emerald-600">
-                {metrics?.schools?.active_schools ?? 0} Active
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="text-slate-500 font-medium">
-                {metrics?.schools?.suspended_schools ?? 0} Suspended
-              </span>
+
+            {/* Total Faculty */}
+            <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Faculty & Staff
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {metrics?.users?.total_staff ?? 0}
+                </div>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
+                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Active teachers & admins</span>
+                </div>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <Users className="w-6 h-6" />
+              </div>
+            </div>
+
+            {/* Subscription Health */}
+            <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Tenant Health
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {metrics?.schools?.total_schools
+                    ? `${Math.round(
+                      ((metrics.schools.active_schools || 0) / (metrics.schools.total_schools || 1)) * 100
+                    )}%`
+                    : '100%'}
+                </div>
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
+                  <span className="font-semibold text-indigo-600">Enterprise Ready</span>
+                  <span>· Multi-tenant</span>
+                </div>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <SlidersHorizontal className="w-6 h-6" />
+              </div>
             </div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <Building2 className="w-6 h-6" />
-          </div>
-        </div>
 
-        {/* Total Students */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Platform Students
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1">
-              {metrics?.users?.total_students ?? 0}
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Enrolled across all tenants</span>
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-        </div>
+          {/* Directory & School Management */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            {/* Controls Toolbar */}
+            <div className="p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <h2 className="font-bold text-slate-900 text-base">School Directory</h2>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  {filteredSchools.length} {filteredSchools.length === 1 ? 'School' : 'Schools'}
+                </span>
+              </div>
 
-        {/* Total Faculty */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Faculty & Staff
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1">
-              {metrics?.users?.total_staff ?? 0}
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Active teachers & admins</span>
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <Users className="w-6 h-6" />
-          </div>
-        </div>
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Search Input */}
+                <div className="relative min-w-[240px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search by school, code, email..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                </div>
 
-        {/* Subscription Health */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-2xs flex items-center justify-between">
-          <div>
-            <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Tenant Health
-            </div>
-            <div className="text-2xl font-black text-slate-900 mt-1">
-              {metrics?.schools?.total_schools
-                ? `${Math.round(
-                    ((metrics.schools.active_schools || 0) / (metrics.schools.total_schools || 1)) * 100
-                  )}%`
-                : '100%'}
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-500">
-              <span className="font-semibold text-indigo-600">Enterprise Ready</span>
-              <span>· Multi-tenant</span>
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <SlidersHorizontal className="w-6 h-6" />
-          </div>
-        </div>
-      </div>
+                {/* Status Filter */}
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="text-xs py-1.5 px-3 rounded-lg border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACTIVE">Active Only</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
 
-      {/* Directory & School Management */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        {/* Controls Toolbar */}
-        <div className="p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <h2 className="font-bold text-slate-900 text-base">School Directory</h2>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-              {filteredSchools.length} {filteredSchools.length === 1 ? 'School' : 'Schools'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Search Input */}
-            <div className="relative min-w-[240px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Search by school, code, email..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              />
+                {/* Plan Filter */}
+                <select
+                  value={planFilter}
+                  onChange={(e) => setPlanFilter(e.target.value as any)}
+                  className="text-xs py-1.5 px-3 rounded-lg border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Plans</option>
+                  <option value="FREE">Free</option>
+                  <option value="PRO">Pro</option>
+                  <option value="ENTERPRISE">Enterprise</option>
+                </select>
+              </div>
             </div>
 
-            {/* Status Filter */}
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="text-xs py-1.5 px-3 rounded-lg border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">Active Only</option>
-              <option value="SUSPENDED">Suspended</option>
-            </select>
-
-            {/* Plan Filter */}
-            <select
-              value={planFilter}
-              onChange={(e) => setPlanFilter(e.target.value as any)}
-              className="text-xs py-1.5 px-3 rounded-lg border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="ALL">All Plans</option>
-              <option value="FREE">Free</option>
-              <option value="PRO">Pro</option>
-              <option value="ENTERPRISE">Enterprise</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Schools Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
-              <tr>
-                <th className="py-3 px-4">School & Code</th>
-                <th className="py-3 px-4">Plan & Quota</th>
-                <th className="py-3 px-4">Students</th>
-                <th className="py-3 px-4">Faculty</th>
-                <th className="py-3 px-4">Administrator</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    Loading school directory...
-                  </td>
-                </tr>
-              ) : filteredSchools.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No schools matching your search or filters.
-                  </td>
-                </tr>
-              ) : (
-                filteredSchools.map((school) => {
-                  const studentPercent = Math.min(
-                    100,
-                    Math.round(((school.student_count || 0) / (school.max_students || 1000)) * 100)
-                  );
-
-                  return (
-                    <tr key={school.id} className="hover:bg-slate-50/80 transition-colors">
-                      {/* Name & Code */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                            {school.name.slice(0, 2)}
-                          </div>
-                          <div>
-                            <div className="font-bold text-slate-900 text-sm">{school.name}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="font-mono text-[11px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                                {school.code}
-                              </span>
-                              <button
-                                onClick={() => handleCopy(school.code, `code_${school.id}`)}
-                                title="Copy School Code"
-                                className="text-slate-400 hover:text-indigo-600 transition cursor-pointer"
-                              >
-                                {copiedKey === `code_${school.id}` ? (
-                                  <Check className="w-3 h-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Plan & Quota */}
-                      <td className="py-3.5 px-4">
-                        <div className="space-y-1">
-                          <span
-                            className={`inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider ${
-                              school.plan === 'ENTERPRISE'
-                                ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                                : school.plan === 'PRO'
-                                ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
-                          >
-                            {school.plan}
-                          </span>
-                          <div className="text-[11px] text-slate-500">
-                            Quota: {school.max_students}
-                          </div>
-                          {(() => {
-                            const toggleables = moduleRegistry.filter((m) => !m.isCore);
-                            if (toggleables.length === 0) return null;
-                            const mods = ((school as SchoolRecord & { enabledModules?: Record<string, boolean> }).enabledModules || {});
-                            const activeCount = toggleables.filter((m) => mods[m.key] !== false).length;
-                            const allOn = activeCount === toggleables.length;
-                            return (
-                              <span
-                                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                  allOn
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                                }`}
-                              >
-                                {allOn ? 'All Modules' : `${activeCount}/${toggleables.length} Modules`}
-                              </span>
-                            );
-                          })()}
-                        </div>
-                      </td>
-
-                      {/* Students count */}
-                      <td className="py-3.5 px-4">
-                        <div className="space-y-1">
-                          <div className="font-bold text-slate-900">
-                            {school.student_count || 0}
-                          </div>
-                          <div className="w-20 bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                            <div
-                              className="bg-indigo-600 h-full rounded-full"
-                              style={{ width: `${studentPercent}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Faculty count */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">{school.staff_count || 0}</div>
-                        <div className="text-[11px] text-slate-400">Faculty & staff</div>
-                      </td>
-
-                      {/* Admin Contact */}
-                      <td className="py-3.5 px-4">
-                        <div className="text-slate-900 font-semibold">{school.admin_name || 'Admin'}</div>
-                        <div className="text-[11px] text-slate-500">{school.admin_email}</div>
-                        {school.admin_phone && (
-                          <div className="text-[11px] text-slate-400">{school.admin_phone}</div>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4">
-                        {school.status === 'ACTIVE' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/60">
-                            <Ban className="w-3 h-3" />
-                            Suspended
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => handleOpenConfigModal(school)}
-                            className="px-2.5 py-1 rounded text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition cursor-pointer"
-                          >
-                            🎨 Brand & Modules
-                          </button>
-                          <button
-                            onClick={() => setSelectedSchool(school)}
-                            className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                          >
-                            Details
-                          </button>
-                          <button
-                            onClick={() => handleStatusToggle(school)}
-                            title={school.status === 'ACTIVE' ? 'Suspend School' : 'Reactivate School'}
-                            className={`px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer ${
-                              school.status === 'ACTIVE'
-                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/60'
-                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/60'
-                            }`}
-                          >
-                            {school.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                          </button>
-                        </div>
+            {/* Schools Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">School & Code</th>
+                    <th className="py-3 px-4">Plan & Quota</th>
+                    <th className="py-3 px-4">Students</th>
+                    <th className="py-3 px-4">Faculty</th>
+                    <th className="py-3 px-4">Administrator</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                        Loading school directory...
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  ) : filteredSchools.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                        No schools matching your search or filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSchools.map((school) => {
+                      const studentPercent = Math.min(
+                        100,
+                        Math.round(((school.student_count || 0) / (school.max_students || 1000)) * 100)
+                      );
+
+                      return (
+                        <tr key={school.id} className="hover:bg-slate-50/80 transition-colors">
+                          {/* Name & Code */}
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                                {school.name.slice(0, 2)}
+                              </div>
+                              <div>
+                                <div className="font-bold text-slate-900 text-sm">{school.name}</div>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span className="font-mono text-[11px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                    {school.code}
+                                  </span>
+                                  <button
+                                    onClick={() => handleCopy(school.code, `code_${school.id}`)}
+                                    title="Copy School Code"
+                                    className="text-slate-400 hover:text-indigo-600 transition cursor-pointer"
+                                  >
+                                    {copiedKey === `code_${school.id}` ? (
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Plan & Quota */}
+                          <td className="py-3.5 px-4">
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider ${school.plan === 'ENTERPRISE'
+                                  ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                                  : school.plan === 'PRO'
+                                    ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  }`}
+                              >
+                                {school.plan}
+                              </span>
+                              <div className="text-[11px] text-slate-500">
+                                Quota: {school.max_students}
+                              </div>
+                              {(() => {
+                                const toggleables = moduleRegistry.filter((m) => !m.isCore);
+                                if (toggleables.length === 0) return null;
+                                const mods = ((school as SchoolRecord & { enabledModules?: Record<string, boolean> }).enabledModules || {});
+                                const activeCount = toggleables.filter((m) => mods[m.key] !== false).length;
+                                const allOn = activeCount === toggleables.length;
+                                return (
+                                  <span
+                                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${allOn
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                                      }`}
+                                  >
+                                    {allOn ? 'All Modules' : `${activeCount}/${toggleables.length} Modules`}
+                                  </span>
+                                );
+                              })()}
+                            </div>
+                          </td>
+
+                          {/* Students count */}
+                          <td className="py-3.5 px-4">
+                            <div className="space-y-1">
+                              <div className="font-bold text-slate-900">
+                                {school.student_count || 0}
+                              </div>
+                              <div className="w-20 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className="bg-indigo-600 h-full rounded-full"
+                                  style={{ width: `${studentPercent}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Faculty count */}
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-slate-900">{school.staff_count || 0}</div>
+                            <div className="text-[11px] text-slate-400">Faculty & staff</div>
+                          </td>
+
+                          {/* Admin Contact */}
+                          <td className="py-3.5 px-4">
+                            <div className="text-slate-900 font-semibold">{school.admin_name || 'Admin'}</div>
+                            <div className="text-[11px] text-slate-500">{school.admin_email}</div>
+                            {school.admin_phone && (
+                              <div className="text-[11px] text-slate-400">{school.admin_phone}</div>
+                            )}
+                          </td>
+
+                          {/* Status */}
+                          <td className="py-3.5 px-4">
+                            {school.status === 'ACTIVE' ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                Active
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/60">
+                                <Ban className="w-3 h-3" />
+                                Suspended
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Actions */}
+                          <td className="py-3.5 px-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                onClick={() => handleOpenConfigModal(school)}
+                                className="px-2.5 py-1 rounded text-xs font-bold bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition cursor-pointer"
+                              >
+                                🎨 Brand & Modules
+                              </button>
+                              <button
+                                onClick={() => setSelectedSchool(school)}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+                              >
+                                Details
+                              </button>
+                              <button
+                                onClick={() => handleStatusToggle(school)}
+                                title={school.status === 'ACTIVE' ? 'Suspend School' : 'Reactivate School'}
+                                className={`px-2.5 py-1 rounded text-xs font-semibold transition cursor-pointer ${school.status === 'ACTIVE'
+                                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/60'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/60'
+                                  }`}
+                              >
+                                {school.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </>
       )}
 
@@ -1291,11 +1286,10 @@ export default function SuperAdminPage() {
                     handleStatusToggle(selectedSchool);
                     setSelectedSchool(null);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    selectedSchool.status === 'ACTIVE'
-                      ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${selectedSchool.status === 'ACTIVE'
+                    ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    }`}
                 >
                   {selectedSchool.status === 'ACTIVE' ? 'Suspend School Access' : 'Reactivate School Access'}
                 </button>
@@ -1489,9 +1483,8 @@ export default function SuperAdminPage() {
 
               {/* Granular Fee Sub-Features */}
               <div
-                className={`space-y-2 pt-3 border-t border-slate-100 transition ${
-                  configEnabledModules.fees === false ? 'opacity-50 pointer-events-none' : ''
-                }`}
+                className={`space-y-2 pt-3 border-t border-slate-100 transition ${configEnabledModules.fees === false ? 'opacity-50 pointer-events-none' : ''
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">

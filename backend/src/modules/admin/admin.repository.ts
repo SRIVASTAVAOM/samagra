@@ -1732,8 +1732,8 @@ export class AdminRepository {
       }
       if (trimmedAdm.toLowerCase() !== String(checkRes.rows[0].admission_number || '').toLowerCase()) {
         const dupAdm = await pool.query(
-          'SELECT id FROM student_profiles WHERE LOWER(TRIM(admission_number)) = LOWER(TRIM($1)) AND id != $2',
-          [trimmedAdm, studentId]
+          'SELECT id FROM student_profiles WHERE school_id = $1 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($2)) AND id != $3',
+          [schoolId, trimmedAdm, studentId]
         );
         if (dupAdm.rows.length > 0) {
           const err: any = new Error(`Admission number '${trimmedAdm}' is already assigned to another student`);
@@ -1869,8 +1869,14 @@ export class AdminRepository {
       userVals.push(updates.email ? updates.email.trim().toLowerCase() : null);
     }
     if (updates.admission_number !== undefined && updates.admission_number !== null) {
+      const schoolCodeRes = await pool.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
+      const nextIdentifier = buildSamagraIdentifier(
+        updates.admission_number.trim(),
+        schoolCodeRes.rows[0]?.code || 'school',
+        'student'
+      );
       userFields.push(`identifier = $${uIdx++}`);
-      userVals.push(updates.admission_number.trim());
+      userVals.push(nextIdentifier);
     }
     if (updates.is_active !== undefined) {
       userFields.push(`is_active = $${uIdx++}`);
@@ -2047,20 +2053,33 @@ export class AdminRepository {
         throw err;
       }
 
-      // Check collision in users and student_profiles
+      const schoolCodeRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
+      if (schoolCodeRes.rows.length === 0) {
+        const err: any = new Error('School not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const rawClientIdent = (data.identifier || data.username || '').toString().trim();
+      const studentIdentifier = buildSamagraIdentifier(
+        rawClientIdent.includes('@') ? rawClientIdent : admissionNumber,
+        schoolCodeRes.rows[0].code || 'school',
+        'student'
+      );
+
+      // Check collision in users (global identifier) and student_profiles (scoped per school)
       const userCheck = await client.query(
         'SELECT id FROM users WHERE LOWER(TRIM(identifier)) = LOWER(TRIM($1))',
-        [admissionNumber]
+        [studentIdentifier]
       );
       if (userCheck.rows.length > 0) {
-        const err: any = new Error(`A student or user with Admission Number '${admissionNumber}' already exists.`);
+        const err: any = new Error(`A student or user with Login ID '${studentIdentifier}' already exists.`);
         err.statusCode = 400;
         throw err;
       }
 
       const profCheck = await client.query(
-        'SELECT id FROM student_profiles WHERE LOWER(TRIM(admission_number)) = LOWER(TRIM($1))',
-        [admissionNumber]
+        'SELECT id FROM student_profiles WHERE school_id = $1 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($2))',
+        [schoolId, admissionNumber]
       );
       if (profCheck.rows.length > 0) {
         const err: any = new Error(`A student profile with Admission Number '${admissionNumber}' already exists.`);
@@ -2142,14 +2161,6 @@ export class AdminRepository {
           ? String(data.email || data.stu_email).trim().toLowerCase()
           : null;
 
-      const schoolCodeRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
-      const rawClientIdent = (data.identifier || data.username || '').toString().trim();
-      const studentIdentifier = buildSamagraIdentifier(
-        rawClientIdent.includes('@') ? rawClientIdent : admissionNumber,
-        schoolCodeRes.rows[0]?.code || 'school',
-        'student'
-      );
-
       const userRes = await client.query(
         `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
          VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
@@ -2175,13 +2186,14 @@ export class AdminRepository {
       }
 
       const insertCols = `
-          user_id, admission_number, roll_number, first_name, last_name,
+          school_id, user_id, admission_number, roll_number, first_name, last_name,
           current_class_id, current_section_id, gender, date_of_birth, admission_date,
           emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes,
           photo_url, photo_updated_at, is_active, login_password,
           address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
           father_pan, pan_mother, extra_data`;
       const insertVals = [
+        schoolId,
         userId,
         admissionNumber,
         rollNumber,
@@ -2213,10 +2225,10 @@ export class AdminRepository {
         JSON.stringify(extraData),
       ];
       const insertSql = `INSERT INTO student_profiles (${insertCols}) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18, TRUE, $19,
-        $20, $21, $22, $23, $24, $25, $26,
-        $27, $28, $29::jsonb
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+        $12, $13, $14, $15, $16, $17, $18, $19, TRUE, $20,
+        $21, $22, $23, $24, $25, $26, $27,
+        $28, $29, $30::jsonb
       ) RETURNING id`;
       let profileRes;
       try {
@@ -2951,6 +2963,15 @@ export class AdminRepository {
     try {
       await client.query('BEGIN');
 
+      // Fetch target school code so generated login identifiers are school-scoped
+      const schoolRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
+      if (schoolRes.rows.length === 0) {
+        const err: any = new Error('School not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const schoolCode: string = schoolRes.rows[0].code || 'school';
+
       // Fetch or create default wing
       let wingRes = await client.query(
         'SELECT id FROM wings WHERE school_id = $1 ORDER BY created_at ASC LIMIT 1',
@@ -3080,17 +3101,28 @@ export class AdminRepository {
         const classId: string = placed.cls.id;
         const sectionId: string | null = placed.sec?.id ?? null;
 
-        // 3. User Credentials & Profile: Case-insensitive check across users table
+        // 3. User Credentials & Profile: Strictly scoped to THIS school (prevents cross-tenant hijacking)
+        const studentIdentifier = buildSamagraIdentifier(admissionNumber, schoolCode, 'student');
+
         const existingUserRes = await client.query(
-          'SELECT u.id AS user_id, sp.id AS profile_id FROM users u LEFT JOIN student_profiles sp ON sp.user_id = u.id WHERE LOWER(TRIM(u.identifier)) = LOWER(TRIM($1)) LIMIT 1',
-          [admissionNumber]
+          `SELECT u.id AS user_id, sp.id AS profile_id
+           FROM users u
+           LEFT JOIN student_profiles sp ON sp.user_id = u.id
+           WHERE u.school_id = $1
+             AND (
+               LOWER(TRIM(u.identifier)) = LOWER(TRIM($2))
+               OR LOWER(TRIM(u.identifier)) = LOWER(TRIM($3))
+               OR LOWER(TRIM(sp.admission_number)) = LOWER(TRIM($3))
+             )
+           LIMIT 1`,
+          [schoolId, studentIdentifier, admissionNumber]
         );
 
         let safeUserPhone = phone;
         if (safeUserPhone) {
           const phoneCheck = await client.query(
-            'SELECT id FROM users WHERE phone = $1 AND LOWER(TRIM(identifier)) != LOWER(TRIM($2))',
-            [safeUserPhone, admissionNumber]
+            'SELECT id FROM users WHERE phone = $1 AND NOT (school_id = $2 AND (LOWER(TRIM(identifier)) = LOWER(TRIM($3)) OR LOWER(TRIM(identifier)) = LOWER(TRIM($4))))',
+            [safeUserPhone, schoolId, studentIdentifier, admissionNumber]
           );
           if (phoneCheck.rows.length > 0) {
             safeUserPhone = null; // Avoid users_phone_key collision; stored in emergency_phone
@@ -3100,8 +3132,8 @@ export class AdminRepository {
         let safeUserEmail = email;
         if (safeUserEmail) {
           const emailCheck = await client.query(
-            'SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) AND LOWER(TRIM(identifier)) != LOWER(TRIM($2))',
-            [safeUserEmail, admissionNumber]
+            'SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) AND NOT (school_id = $2 AND (LOWER(TRIM(identifier)) = LOWER(TRIM($3)) OR LOWER(TRIM(identifier)) = LOWER(TRIM($4))))',
+            [safeUserEmail, schoolId, studentIdentifier, admissionNumber]
           );
           if (emailCheck.rows.length > 0) {
             safeUserEmail = null; // Avoid unique email collision during bulk upload
@@ -3112,17 +3144,17 @@ export class AdminRepository {
           const userId = existingUserRes.rows[0].user_id;
           let profileId = existingUserRes.rows[0].profile_id;
 
-          // Keep user account active and attached to this school
+          // Update contact fields for this school's user only
           await client.query(
-            'UPDATE users SET school_id = $1, phone = COALESCE($2, phone), email = COALESCE($3, email), is_active = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $4',
-            [schoolId, safeUserPhone, safeUserEmail, userId]
+            'UPDATE users SET phone = COALESCE($1, phone), email = COALESCE($2, email), is_active = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND school_id = $4',
+            [safeUserPhone, safeUserEmail, userId, schoolId]
           );
 
           if (!profileId) {
-            // Check if profile exists by admission_number
+            // Check if profile exists in THIS school by admission_number
             const profCheck = await client.query(
-              'SELECT id FROM student_profiles WHERE LOWER(TRIM(admission_number)) = LOWER(TRIM($1)) LIMIT 1',
-              [admissionNumber]
+              'SELECT id FROM student_profiles WHERE school_id = $1 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($2)) LIMIT 1',
+              [schoolId, admissionNumber]
             );
             if (profCheck.rows.length > 0) {
               profileId = profCheck.rows[0].id;
@@ -3194,19 +3226,20 @@ export class AdminRepository {
           } else {
             await client.query(
               `INSERT INTO student_profiles (
-                user_id, admission_number, roll_number, first_name, last_name,
+                school_id, user_id, admission_number, roll_number, first_name, last_name,
                 current_class_id, current_section_id, gender, date_of_birth, admission_date,
                 emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
                 is_active, login_password,
                 address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
                 father_pan, pan_mother, extra_data
               ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                $11, $12, $13, $26, $14, $27, $28, TRUE, $15,
-                $16, $17, $18, $19, $20, $21, $22,
-                $23, $24, $25::jsonb
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                $12, $13, $14, $27, $15, $28, $29, TRUE, $16,
+                $17, $18, $19, $20, $21, $22, $23,
+                $24, $25, $26::jsonb
               )`,
               [
+                schoolId,
                 userId,
                 admissionNumber,
                 rollNumber,
@@ -3248,13 +3281,8 @@ export class AdminRepository {
           const userInsert = await client.query(
             `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
              VALUES ($1, $2, $3, $4, $5, TRUE)
-             ON CONFLICT (identifier) DO UPDATE SET
-               school_id = EXCLUDED.school_id,
-               email = COALESCE(EXCLUDED.email, users.email),
-               phone = COALESCE(EXCLUDED.phone, users.phone),
-               updated_at = CURRENT_TIMESTAMP
              RETURNING id`,
-            [schoolId, admissionNumber, safeUserEmail, safeUserPhone, passwordHash]
+            [schoolId, studentIdentifier, safeUserEmail, safeUserPhone, passwordHash]
           );
           const newUserId = userInsert.rows[0].id;
 
@@ -3265,10 +3293,10 @@ export class AdminRepository {
             );
           }
 
-          // Check if profile exists by user_id OR admission_number to prevent student_profiles duplicates
+          // Check if profile exists in THIS school by user_id OR (school_id, admission_number)
           const profCheck = await client.query(
-            'SELECT id FROM student_profiles WHERE user_id = $1 OR LOWER(TRIM(admission_number)) = LOWER(TRIM($2)) LIMIT 1',
-            [newUserId, admissionNumber]
+            'SELECT id FROM student_profiles WHERE user_id = $1 OR (school_id = $2 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($3))) LIMIT 1',
+            [newUserId, schoolId, admissionNumber]
           );
 
           if (profCheck.rows.length > 0) {
@@ -3337,19 +3365,20 @@ export class AdminRepository {
           } else {
             await client.query(
               `INSERT INTO student_profiles (
-                user_id, admission_number, roll_number, first_name, last_name,
+                school_id, user_id, admission_number, roll_number, first_name, last_name,
                 current_class_id, current_section_id, gender, date_of_birth, admission_date,
                 emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
                 is_active, login_password,
                 address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
                 father_pan, pan_mother, extra_data
               ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                $11, $12, $13, $26, $14, $27, $28, TRUE, $15,
-                $16, $17, $18, $19, $20, $21, $22,
-                $23, $24, $25::jsonb
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                $12, $13, $14, $27, $15, $28, $29, TRUE, $16,
+                $17, $18, $19, $20, $21, $22, $23,
+                $24, $25, $26::jsonb
               )`,
               [
+                schoolId,
                 newUserId,
                 admissionNumber,
                 rollNumber,

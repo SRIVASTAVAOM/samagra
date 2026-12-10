@@ -84,6 +84,15 @@ export class AuthController {
         return;
       }
 
+      if (error?.statusCode === 400 || error?.code === 'AMBIGUOUS_IDENTIFIER') {
+        res.status(400).json({
+          success: false,
+          code: error.code || 'AMBIGUOUS_IDENTIFIER',
+          error: error.message,
+        });
+        return;
+      }
+
       next(error);
     }
   }

@@ -39,7 +39,7 @@ router.get('/check-number', async (req: AuthenticatedRequest, res, next) => {
   try {
     const no = typeof req.query.no === 'string' ? req.query.no.trim() : '';
     if (!no) { res.status(400).json({ success: false, error: 'Admission No is required' }); return; }
-    res.status(200).json({ success: true, data: { available: !(await AdmissionService.isNumberTaken(no)) } });
+    res.status(200).json({ success: true, data: { available: !(await AdmissionService.isNumberTaken(no, req.user!.schoolId)) } });
   } catch (e) { fail(res, next, e); }
 });
 
