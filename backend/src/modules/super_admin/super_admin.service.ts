@@ -207,14 +207,22 @@ export class SuperAdminService {
       initialEnabledModules = modValidation.normalized;
     }
 
+    const cleanCode = data.code.trim();
+    if (!/^[a-zA-Z0-9]{4,32}$/.test(cleanCode)) {
+      const err: any = new Error('School code must be at least 4 alphanumeric characters.');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
-      const cleanCode = data.code.trim().toUpperCase();
-
-      // Check if code exists
-      const existingCode = await client.query('SELECT id FROM schools WHERE code = $1', [cleanCode]);
+      // Check if code exists (case-insensitive so 'srps' and 'SRPS' cannot both be registered)
+      const existingCode = await client.query(
+        'SELECT id FROM schools WHERE UPPER(code) = UPPER($1)',
+        [cleanCode]
+      );
       if (existingCode.rows.length > 0) {
         throw new Error('SCHOOL_CODE_EXISTS');
       }
@@ -414,6 +422,7 @@ export class SuperAdminService {
     id: string,
     data: {
       name?: string;
+      code?: string;
       contactEmail?: string;
       contactPhone?: string;
       address?: string;
@@ -430,9 +439,16 @@ export class SuperAdminService {
     };
 
     const nextName = cleanOrNull(data.name ?? data.branding?.name);
+    const nextCode = data.code !== undefined ? data.code.trim() : undefined;
     const nextEmail = cleanOrNull(data.contactEmail ?? data.branding?.email);
     const nextPhone = cleanOrNull(data.contactPhone ?? data.branding?.phone);
     const nextAddress = cleanOrNull(data.address ?? data.branding?.address);
+
+    if (nextCode !== undefined && !/^[a-zA-Z0-9]{4,32}$/.test(nextCode)) {
+      const err: any = new Error('School code must be at least 4 alphanumeric characters.');
+      err.statusCode = 400;
+      throw err;
+    }
 
     if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
       const err: any = new Error('Invalid contact email format');
@@ -451,13 +467,25 @@ export class SuperAdminService {
     }
 
     const current = await pool.query(
-      'SELECT name, contact_email, contact_phone, address, menu_config, branding_config, enabled_modules FROM schools WHERE id = $1',
+      'SELECT name, code, contact_email, contact_phone, address, menu_config, branding_config, enabled_modules FROM schools WHERE id = $1',
       [id]
     );
     if (current.rows.length === 0) {
       throw new Error('SCHOOL_NOT_FOUND');
     }
     const existing = current.rows[0];
+
+    if (nextCode !== undefined && nextCode.toUpperCase() !== String(existing.code || '').toUpperCase()) {
+      const dupCode = await pool.query(
+        'SELECT id FROM schools WHERE UPPER(code) = UPPER($1) AND id <> $2',
+        [nextCode, id]
+      );
+      if (dupCode.rows.length > 0) {
+        throw new Error('SCHOOL_CODE_EXISTS');
+      }
+    }
+
+    const resolvedCode = nextCode ?? existing.code;
     const currentBranding = existing.branding_config || {};
     const currentMenu = existing.menu_config || {};
     const brandingUpdates = { ...(data.branding || {}) };
@@ -482,6 +510,7 @@ export class SuperAdminService {
       ...currentBranding,
       ...brandingUpdates,
       ...(resolvedName ? { name: resolvedName } : {}),
+      ...(nextCode !== undefined ? { code: resolvedCode } : {}),
       ...(resolvedAddress ? { address: resolvedAddress } : {}),
       ...(resolvedPhone ? { phone: resolvedPhone } : {}),
       ...(resolvedEmail ? { email: resolvedEmail } : {}),
@@ -507,18 +536,20 @@ export class SuperAdminService {
     const query = `
       UPDATE schools
       SET name = $1,
-          contact_email = $2,
-          contact_phone = $3,
-          address = $4,
-          branding_config = $5,
-          menu_config = $6,
-          enabled_modules = $7,
+          code = $2,
+          contact_email = $3,
+          contact_phone = $4,
+          address = $5,
+          branding_config = $6,
+          menu_config = $7,
+          enabled_modules = $8,
           updated_at = NOW()
-      WHERE id = $8
+      WHERE id = $9
       RETURNING id, name, code, contact_email, contact_phone, address, branding_config, menu_config, enabled_modules;
     `;
     const { rows } = await pool.query(query, [
       resolvedName,
+      resolvedCode,
       resolvedEmail,
       resolvedPhone,
       resolvedAddress,

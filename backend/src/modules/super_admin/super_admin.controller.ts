@@ -37,9 +37,15 @@ const brandingConfigSchema = z.record(z.unknown()).superRefine((branding, contex
   }
 });
 
+const SCHOOL_CODE_REGEX = /^[a-zA-Z0-9]{4,32}$/;
+const schoolCodeSchema = z
+  .string()
+  .trim()
+  .regex(SCHOOL_CODE_REGEX, 'School code must be at least 4 alphanumeric characters.');
+
 const onboardSchoolSchema = z.object({
   name: z.string().min(2, 'School name must be at least 2 characters'),
-  code: z.string().min(2, 'School code must be at least 2 characters').max(15, 'Code too long'),
+  code: schoolCodeSchema,
   plan: z.enum(['FREE', 'PRO', 'ENTERPRISE']).optional(),
   maxStudents: z.number().int().positive().optional(),
   adminName: z.string().min(2, 'Admin full name is required'),
@@ -54,6 +60,7 @@ const onboardSchoolSchema = z.object({
 
 const updateSchoolConfigSchema = z.object({
   name: z.string().optional(),
+  code: schoolCodeSchema.optional(),
   contactEmail: z.string().optional(),
   contactPhone: z.string().optional(),
   address: z.string().optional(),
@@ -352,6 +359,13 @@ export class SuperAdminController {
     } catch (error: any) {
       if (error.message === 'SCHOOL_NOT_FOUND') {
         res.status(404).json({ success: false, error: 'School not found' });
+        return;
+      }
+      if (error.message === 'SCHOOL_CODE_EXISTS') {
+        res.status(409).json({
+          success: false,
+          error: 'A school with this unique code already exists. Please choose a different code.',
+        });
         return;
       }
       if (error.statusCode === 400) {

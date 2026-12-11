@@ -385,7 +385,12 @@ export default function SuperAdminPage() {
     setSubmitting(true);
 
     try {
-      const schoolCode = formData.code.trim().toUpperCase();
+      const schoolCode = formData.code.trim();
+      if (!/^[a-zA-Z0-9]{4,32}$/.test(schoolCode)) {
+        setFormError('School code must be at least 4 alphanumeric characters (letters and numbers).');
+        setSubmitting(false);
+        return;
+      }
       const logoUrl = formData.logoUrl?.trim() || '';
       const campusImageUrl = formData.campusImageUrl?.trim() || '';
       const res = await api.superAdmin.onboardSchool({
@@ -960,11 +965,19 @@ export default function SuperAdminPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. STXAVIER"
+                    minLength={4}
+                    maxLength={32}
+                    pattern="[a-zA-Z0-9]{4,32}"
+                    title="School code must be at least 4 alphanumeric characters (letters and numbers)."
+                    placeholder="e.g. srps or SRPS"
                     value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 font-mono uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-200 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    School code must be at least 4 alphanumeric characters (letters and numbers), e.g.{' '}
+                    <code>srps</code> or <code>SRPS</code>.
+                  </p>
                 </div>
 
                 {/* Subscription Plan */}
