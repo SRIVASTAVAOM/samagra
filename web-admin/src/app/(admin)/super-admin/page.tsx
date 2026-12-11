@@ -904,11 +904,11 @@ export default function SuperAdminPage() {
 
       {/* 1-Click Onboard School Modal */}
       {onboardModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4 flex items-start sm:items-center justify-center">
+          <div className="my-auto w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
@@ -919,14 +919,17 @@ export default function SuperAdminPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setOnboardModalOpen(false)}
                 className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleOnboardSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleOnboardSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               {formError && (
                 <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                   {formError}
@@ -1101,8 +1104,9 @@ export default function SuperAdminPage() {
                   error={modulesError}
                 />
               </div>
+              </div>
 
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+              <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setOnboardModalOpen(false)}
@@ -1367,9 +1371,9 @@ export default function SuperAdminPage() {
       {/* MODAL: BRANDING STUDIO & MODULAR FEATURE SWITCHBOARD                 */}
       {/* =================================================================== */}
       {configModalSchool && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4 flex items-start sm:items-center justify-center">
+          <div className="my-auto w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200">
+            <div className="shrink-0 px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-white">
               <div>
                 <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
                   <span>🎨</span> Customise School SaaS Portal
@@ -1378,12 +1382,18 @@ export default function SuperAdminPage() {
                   Control branding & active service modules for <strong className="text-slate-800">{configModalSchool.name}</strong> ({configModalSchool.code})
                 </p>
               </div>
-              <button onClick={() => setConfigModalSchool(null)} className="p-1 text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setConfigModalSchool(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Close modal"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Section 1: Visual Branding Studio */}
+            <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-6">
+              {/* Section 1: Visual Branding Studio */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">1. School Identity & Receipts</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1524,8 +1534,9 @@ export default function SuperAdminPage() {
                 </div>
               </div>
             </div>
+            </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+            <div className="shrink-0 px-6 py-4 flex items-center justify-end gap-3 border-t border-slate-100 bg-white">
               <button
                 type="button"
                 onClick={() => setConfigModalSchool(null)}
