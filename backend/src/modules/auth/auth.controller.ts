@@ -8,6 +8,10 @@ const loginSchema = z
     identifier: z.string().optional(),
     username: z.string().optional(),
     password: z.string().min(1, 'Password is required'),
+    school_code: z.string().trim().min(1).max(64).optional(),
+    schoolCode: z.string().trim().min(1).max(64).optional(),
+    school_id: z.string().trim().min(1).max(64).optional(),
+    schoolId: z.string().trim().min(1).max(64).optional(),
   })
   .refine((data) => Boolean(data.identifier || data.username), {
     message: 'Identifier (Email, Phone or ID) is required',
@@ -52,7 +56,12 @@ export class AuthController {
 
       const identifier = (validation.data.identifier || validation.data.username)!;
       const { password } = validation.data;
-      const result = await AuthService.login(identifier, password);
+      const schoolCode = validation.data.school_code || validation.data.schoolCode;
+      const schoolId = validation.data.school_id || validation.data.schoolId;
+      const result = await AuthService.login(identifier, password, {
+        schoolCode,
+        schoolId,
+      });
 
       res.status(200).json({
         success: true,

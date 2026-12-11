@@ -1,7 +1,20 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
-import { api, getCurrentUser } from '@/lib/api';
+import { api, clearSession, getCurrentUser } from '@/lib/api';
+
+const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'hq', 'superadmin']);
+
+function getSubdomainSchoolCode(): string | null {
+  if (typeof window === 'undefined') return null;
+  const host = window.location.hostname.toLowerCase();
+  const match = host.match(/^([a-z0-9-]+)\.samagraerp\.in$/i);
+  if (match) {
+    const sub = match[1].toLowerCase();
+    return RESERVED_SUBDOMAINS.has(sub) ? null : sub;
+  }
+  return null;
+}
 
 export interface TenantFeatures {
   fees: boolean;
@@ -99,6 +112,23 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
         return;
       }
+
+      const expectedSubdomainCode = getSubdomainSchoolCode();
+      if (expectedSubdomainCode) {
+        const userSchoolCode = user.school?.code?.toUpperCase();
+        if (
+          user?.roles?.includes('SUPER_ADMIN') ||
+          (userSchoolCode && userSchoolCode !== expectedSubdomainCode.toUpperCase())
+        ) {
+          clearSession();
+          setTenant(null);
+          setLoading(false);
+          if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+            window.location.href = '/login';
+          }
+          return;
+        }
+      }
       
       // If logged in user is Super-Admin, configure dedicated Platform HQ tenant
       if (user?.roles?.includes('SUPER_ADMIN')) {
@@ -126,6 +156,19 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const res = await api.admin.getTenantConfig();
       const tenantPayload = (res as { data?: typeof res })?.data ?? res;
       if (tenantPayload && typeof tenantPayload === 'object' && tenantPayload.id) {
+        if (
+          expectedSubdomainCode &&
+          tenantPayload.code &&
+          tenantPayload.code.toUpperCase() !== expectedSubdomainCode.toUpperCase()
+        ) {
+          clearSession();
+          setTenant(null);
+          setLoading(false);
+          if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+            window.location.href = '/login';
+          }
+          return;
+        }
         const nextBranding = { ...defaultBranding, ...(tenantPayload.branding || {}) };
         setTenant({
           id: tenantPayload.id,

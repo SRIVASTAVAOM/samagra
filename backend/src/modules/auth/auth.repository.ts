@@ -40,6 +40,7 @@ export class AuthRepository {
       `SELECT name, code, NULLIF(TRIM(branding_config->>'logoUrl'), '') AS logo_url
        FROM schools
        WHERE UPPER(code) = UPPER($1)
+         AND COALESCE(status, 'ACTIVE') = 'ACTIVE'
        LIMIT 1`,
       [code.trim()]
     );
@@ -53,6 +54,40 @@ export class AuthRepository {
     };
   }
 
+  static async findSchoolScope(scope: {
+    schoolCode?: string;
+    schoolId?: string;
+  }): Promise<{ id: string; code: string; status: string | null } | null> {
+    const conditions: string[] = [];
+    const params: string[] = [];
+
+    if (scope.schoolCode?.trim()) {
+      params.push(scope.schoolCode.trim());
+      conditions.push(`UPPER(code) = UPPER($${params.length})`);
+    }
+    if (scope.schoolId?.trim()) {
+      params.push(scope.schoolId.trim());
+      conditions.push(`id::text = $${params.length}`);
+    }
+
+    if (conditions.length === 0) return null;
+
+    const { rows } = await pool.query(
+      `SELECT id, code, status
+       FROM schools
+       WHERE ${conditions.join(' AND ')}
+       LIMIT 1`,
+      params
+    );
+
+    if (rows.length === 0) return null;
+    return {
+      id: rows[0].id,
+      code: rows[0].code,
+      status: rows[0].status,
+    };
+  }
+
   /**
    * Finds a user by flexible identifier:
    * - Username/identifier (case-insensitive, trims '@')
@@ -62,9 +97,18 @@ export class AuthRepository {
    * - Phone / Emergency phone
    * along with assigned roles (with fallback for staff/students) and profile details.
    */
-  static async findByIdentifier(identifier: string): Promise<UserAuthRecord | null> {
+  static async findByIdentifier(
+    identifier: string,
+    scopedSchoolId?: string
+  ): Promise<UserAuthRecord | null> {
     const raw = identifier.trim();
     const cleanId = raw.replace(/^@/, '');
+    const params: string[] = [raw, cleanId];
+    let schoolScopeClause = '';
+    if (scopedSchoolId) {
+      params.push(scopedSchoolId);
+      schoolScopeClause = `AND u.school_id::text = $${params.length}`;
+    }
 
     const query = `
       SELECT 
@@ -129,11 +173,12 @@ export class AuthRepository {
         OR (stp.admission_number IS NOT NULL AND (LOWER(TRIM(stp.admission_number)) = LOWER($1) OR LOWER(TRIM(stp.admission_number)) = LOWER($2)))
         OR (stp.emergency_phone IS NOT NULL AND TRIM(stp.emergency_phone) = $1)
       )
+      ${schoolScopeClause}
       GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules
       LIMIT 2;
     `;
 
-    const { rows } = await pool.query(query, [raw, cleanId]);
+    const { rows } = await pool.query(query, params);
     if (rows.length === 0) return null;
     if (rows.length > 1) {
       const err: any = new Error(

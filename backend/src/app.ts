@@ -37,7 +37,47 @@ app.set('trust proxy', 1);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
-app.use(cors({ origin: '*' }));
+const EXTRA_CORS_ORIGINS = new Set(
+  (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
+
+const ALLOWED_EXACT_ORIGINS = new Set([
+  'https://samagraerp.in',
+  'https://admin.samagraerp.in',
+  'https://www.samagraerp.in',
+]);
+
+const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
+  /^https:\/\/[a-z0-9-]+\.samagraerp\.in$/i,
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+  /^http:\/\/([a-z0-9-]+\.)?localhost(:\d+)?$/i,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/i,
+];
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  if (ALLOWED_EXACT_ORIGINS.has(origin) || EXTRA_CORS_ORIGINS.has(origin)) {
+    return true;
+  }
+  return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
+}
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || isAllowedCorsOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 // Every API answer is live data: browsers and proxies must not keep a copy, so opening or
 // refreshing a page always shows the data of that moment. A route may still set its own header.
 app.use('/api', (_req, res, next) => {

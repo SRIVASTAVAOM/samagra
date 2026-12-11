@@ -12,7 +12,8 @@ import {
   School,
   ArrowRight,
 } from 'lucide-react';
-import { api, setSession } from '@/lib/api';
+import { api, apiRequest, setSession } from '@/lib/api';
+import type { LoginResponse } from '@/lib/types';
 import { TEACHER_HOME } from '@/lib/navConfig';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import './AdminLogin.css';
@@ -51,6 +52,7 @@ const DEFAULT_SCHOOL_BRANDING: SchoolLoginBranding = {
 
 const REMEMBER_KEY = 'samagra_admin_remember_id';
 const CONTACT_EMAIL = 'samagra0782@gmail.com';
+const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'hq', 'superadmin']);
 
 interface AdminLoginProps {
   isSuperAdminOnly?: boolean;
@@ -111,6 +113,9 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
   const [info,          setInfo]          = useState<string | null>(null);
   const [isForgotOpen,  setIsForgotOpen]  = useState(false);
   const [failedLogoUrl, setFailedLogoUrl] = useState('');
+  const [portalStatus,  setPortalStatus]  = useState<'idle' | 'resolving' | 'found' | 'not_found'>('idle');
+  const [portalSlug,    setPortalSlug]    = useState<string | null>(null);
+  const [resolvedSchoolCode, setResolvedSchoolCode] = useState<string | null>(null);
   const [branding,      setBranding]      = useState<SchoolLoginBranding>(
     isSuperAdminOnly ? SUPER_ADMIN_BRANDING : DEFAULT_SCHOOL_BRANDING
   );
@@ -133,6 +138,9 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
     if (typeof window === 'undefined') return () => { isCurrent = false; };
 
     if (isSuperAdminOnly) {
+      setPortalStatus('idle');
+      setPortalSlug(null);
+      setResolvedSchoolCode(null);
       setBranding(SUPER_ADMIN_BRANDING);
       return () => { isCurrent = false; };
     }
@@ -149,39 +157,54 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
                         hostname === '127.0.0.1';
 
     let subdomain = '';
-    if (!isCloudHost) {
+    const samagraSubMatch = hostname.match(/^([a-z0-9-]+)\.samagraerp\.in$/i);
+    if (samagraSubMatch) {
+      const sub = samagraSubMatch[1].toLowerCase();
+      if (!RESERVED_SUBDOMAINS.has(sub)) {
+        subdomain = sub;
+      }
+    } else if (!isCloudHost) {
       const hostParts = hostname.split('.');
-      if (hostParts.length > 2 && hostParts[0] !== 'www') {
+      if (hostParts.length > 2 && !RESERVED_SUBDOMAINS.has(hostParts[0])) {
         subdomain = hostParts[0];
       }
     }
 
-    const targetKey = querySchool?.toLowerCase() || subdomain;
+    const targetKey = querySchool?.trim().toLowerCase() || subdomain;
 
-    if (targetKey && targetKey !== 'admin' && targetKey !== 'hq' && targetKey !== 'superadmin') {
-      const formattedName = targetKey.charAt(0).toUpperCase() + targetKey.slice(1) + ' School';
-      setBranding({
-        isSuperAdminPortal: false,
-        name: formattedName,
-        tagline: 'Learn • Grow • Lead',
-        abbr: targetKey.slice(0, 2).toUpperCase(),
-        heroTitle: formattedName,
-        heroSubtitle: 'Integrated School ERP platform powered by SAMAGRA SaaS Engine.',
-        logoUrl: '',
-      });
+    if (targetKey && !RESERVED_SUBDOMAINS.has(targetKey)) {
+      setPortalSlug(targetKey);
+      setPortalStatus('resolving');
+      setResolvedSchoolCode(null);
+      setBranding(DEFAULT_SCHOOL_BRANDING);
+
       void api.auth.getSchoolBranding(targetKey).then((school) => {
-        if (!isCurrent || !school) return;
-        setBranding((current) => current.isSuperAdminPortal ? current : {
-          ...current,
+        if (!isCurrent) return;
+        if (!school) {
+          setPortalStatus('not_found');
+          setResolvedSchoolCode(null);
+          return;
+        }
+        setPortalStatus('found');
+        setResolvedSchoolCode(school.code);
+        setBranding({
+          isSuperAdminPortal: false,
           name: school.name,
+          tagline: 'Learn • Grow • Lead',
           abbr: school.code.slice(0, 2).toUpperCase(),
           heroTitle: school.name,
+          heroSubtitle: 'Integrated School ERP platform powered by SAMAGRA SaaS Engine.',
           logoUrl: school.logoUrl?.trim() || '',
         });
       }).catch(() => {
-        // Keep the derived school label when public branding is unavailable.
+        if (!isCurrent) return;
+        setPortalStatus('not_found');
+        setResolvedSchoolCode(null);
       });
     } else {
+      setPortalSlug(null);
+      setPortalStatus('idle');
+      setResolvedSchoolCode(null);
       setBranding(DEFAULT_SCHOOL_BRANDING);
     }
 
@@ -204,8 +227,36 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
     setInfo(null);
     setLoading(true);
 
+    if (portalSlug && portalStatus !== 'found') {
+      setError('School portal could not be verified. Please refresh and try again.');
+      setLoading(false);
+      return;
+    }
+
     try {
-      const data      = await api.auth.login(identifier.trim(), password);
+      const data = resolvedSchoolCode
+        ? await apiRequest<LoginResponse['data']>('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({
+              identifier: identifier.trim(),
+              password,
+              school_code: resolvedSchoolCode,
+            }),
+          })
+        : await api.auth.login(identifier.trim(), password);
+
+      const returnedSchoolCode = (
+        data.user as { school?: { code?: string | null } } | undefined
+      )?.school?.code;
+      if (
+        resolvedSchoolCode &&
+        (!returnedSchoolCode || returnedSchoolCode.toUpperCase() !== resolvedSchoolCode.toUpperCase())
+      ) {
+        setError('Invalid credentials. Please verify your identifier and password.');
+        setLoading(false);
+        return;
+      }
+
       const userRoles    = data.user.roles || [];
       const isSuperAdmin = userRoles.includes('SUPER_ADMIN');
       const isAdmin      = userRoles.includes('ADMIN');
@@ -293,104 +344,131 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
           <div className="aln-card">
             <div className="aln-card-top" aria-hidden="true" />
 
-            <div className="aln-avatar" aria-hidden="true">
-              {isHQ
-                ? <ShieldCheck size={34} />
-                : branding.logoUrl && failedLogoUrl !== branding.logoUrl
-                  ? <img
-                    src={branding.logoUrl}
-                    alt=""
-                    className="aln-avatar-logo"
-                    onError={() => setFailedLogoUrl(branding.logoUrl)}
-                  />
-                  : <School size={34} />}
-            </div>
-            <h1 className="aln-role">
-              {isHQ ? 'Platform HQ Login' : showSchoolName ? `${branding.name} Admin` : 'School Admin Login'}
-            </h1>
-            <p className="aln-role-sub">
-              {showSchoolName ? branding.tagline : isHQ ? 'SAMAGRA SaaS Management' : 'Sign in to your school dashboard'}
-            </p>
-
-            {error && (
-              <div className="aln-alert" role="alert">
-                <AlertCircle size={15} className="aln-alert-icon" aria-hidden="true" />
-                <span>{error}</span>
-              </div>
-            )}
-            {info && <div className="aln-info" role="status">{info}</div>}
-
-            <form onSubmit={handleSubmit} className="aln-form" noValidate>
-              <div className="aln-field">
-                <label htmlFor="aln-identifier" className="aln-sr-only">Login ID</label>
-                <User size={18} className="aln-field-icon" aria-hidden="true" />
-                <input
-                  id="aln-identifier"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Enter your Login ID"
-                  className="aln-input"
-                />
-              </div>
-
-              <div className="aln-field">
-                <label htmlFor="aln-password" className="aln-sr-only">Password</label>
-                <Lock size={18} className="aln-field-icon" aria-hidden="true" />
-                <input
-                  id="aln-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
-                  className="aln-input aln-input-pw"
-                />
-                <button
-                  type="button"
-                  className="aln-eye-btn"
-                  onClick={() => setShowPassword(p => !p)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
+            {portalStatus === 'not_found' ? (
+              <>
+                <div className="aln-avatar" aria-hidden="true">
+                  <School size={34} />
+                </div>
+                <h1 className="aln-role">School portal not found</h1>
+                <p className="aln-role-sub">
+                  No active school portal matches <strong>{portalSlug}</strong>. Please check the URL or contact your school administrator.
+                </p>
+                <a
+                  href="https://samagraerp.in"
+                  className="aln-submit"
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', marginTop: '12px' }}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-
-              <div className="aln-row">
-                <label className="aln-remember">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                  />
-                  <span>Remember me</span>
-                </label>
-                <button
-                  type="button"
-                  className="aln-link"
-                  onClick={() => { setError(null); setInfo(null); setIsForgotOpen(true); }}
-                >
-                  Forgot Password?
-                </button>
-              </div>
-
-              <button type="submit" disabled={loading} className="aln-submit">
-                {loading && <span className="aln-spinner" aria-hidden="true" />}
-                {loading ? 'Signing in…' : 'Sign in'}
-              </button>
-            </form>
-
-            {!isHQ && (
-              <p className="aln-help">
-                New school?{' '}
-                <a href={`mailto:${CONTACT_EMAIL}?subject=SAMAGRA%20Demo%20Request`} className="aln-link">
-                  Request a free demo
+                  Go to SAMAGRA Home
                 </a>
-              </p>
+              </>
+            ) : (
+              <>
+                <div className="aln-avatar" aria-hidden="true">
+                  {isHQ
+                    ? <ShieldCheck size={34} />
+                    : branding.logoUrl && failedLogoUrl !== branding.logoUrl
+                      ? <img
+                        src={branding.logoUrl}
+                        alt=""
+                        className="aln-avatar-logo"
+                        onError={() => setFailedLogoUrl(branding.logoUrl)}
+                      />
+                      : <School size={34} />}
+                </div>
+                <h1 className="aln-role">
+                  {isHQ ? 'Platform HQ Login' : showSchoolName ? `${branding.name} Admin` : 'School Admin Login'}
+                </h1>
+                <p className="aln-role-sub">
+                  {portalStatus === 'resolving'
+                    ? 'Verifying school portal…'
+                    : showSchoolName
+                      ? branding.tagline
+                      : isHQ
+                        ? 'SAMAGRA SaaS Management'
+                        : 'Sign in to your school dashboard'}
+                </p>
+
+                {error && (
+                  <div className="aln-alert" role="alert">
+                    <AlertCircle size={15} className="aln-alert-icon" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+                {info && <div className="aln-info" role="status">{info}</div>}
+
+                <form onSubmit={handleSubmit} className="aln-form" noValidate>
+                  <div className="aln-field">
+                    <label htmlFor="aln-identifier" className="aln-sr-only">Login ID</label>
+                    <User size={18} className="aln-field-icon" aria-hidden="true" />
+                    <input
+                      id="aln-identifier"
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="Enter your Login ID"
+                      className="aln-input"
+                    />
+                  </div>
+
+                  <div className="aln-field">
+                    <label htmlFor="aln-password" className="aln-sr-only">Password</label>
+                    <Lock size={18} className="aln-field-icon" aria-hidden="true" />
+                    <input
+                      id="aln-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Password"
+                      className="aln-input aln-input-pw"
+                    />
+                    <button
+                      type="button"
+                      className="aln-eye-btn"
+                      onClick={() => setShowPassword(p => !p)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+
+                  <div className="aln-row">
+                    <label className="aln-remember">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                      />
+                      <span>Remember me</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="aln-link"
+                      onClick={() => { setError(null); setInfo(null); setIsForgotOpen(true); }}
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+
+                  <button type="submit" disabled={loading || portalStatus === 'resolving'} className="aln-submit">
+                    {loading && <span className="aln-spinner" aria-hidden="true" />}
+                    {loading ? 'Signing in…' : portalStatus === 'resolving' ? 'Loading portal…' : 'Sign in'}
+                  </button>
+                </form>
+
+                {!isHQ && (
+                  <p className="aln-help">
+                    New school?{' '}
+                    <a href={`mailto:${CONTACT_EMAIL}?subject=SAMAGRA%20Demo%20Request`} className="aln-link">
+                      Request a free demo
+                    </a>
+                  </p>
+                )}
+              </>
             )}
           </div>
 

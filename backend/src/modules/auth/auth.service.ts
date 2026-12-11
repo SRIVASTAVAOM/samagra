@@ -35,10 +35,29 @@ export class AuthService {
     return AuthRepository.findSchoolBrandingByCode(code);
   }
 
-  static async login(identifier: string, rawPassword: string): Promise<LoginResult> {
-    const user = await AuthRepository.findByIdentifier(identifier.trim());
+  static async login(
+    identifier: string,
+    rawPassword: string,
+    scope?: { schoolCode?: string; schoolId?: string }
+  ): Promise<LoginResult> {
+    const schoolCode = scope?.schoolCode?.trim() || undefined;
+    const schoolId = scope?.schoolId?.trim() || undefined;
+
+    let targetSchool: { id: string; code: string; status: string | null } | null = null;
+    if (schoolCode || schoolId) {
+      targetSchool = await AuthRepository.findSchoolScope({ schoolCode, schoolId });
+      if (!targetSchool) {
+        throw new Error('INVALID_CREDENTIALS');
+      }
+    }
+
+    const user = await AuthRepository.findByIdentifier(identifier.trim(), targetSchool?.id);
 
     if (!user) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+
+    if (targetSchool && (!user.school_id || user.school_id !== targetSchool.id)) {
       throw new Error('INVALID_CREDENTIALS');
     }
 
