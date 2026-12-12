@@ -116,6 +116,41 @@ export class ProfileService {
     return updated;
   }
 
+  static async uploadStaffPhoto(
+    user: TokenPayload,
+    file: { buffer: Buffer; fileName: string; mimeType: string }
+  ) {
+    const profileId = await this.resolveStaffId(user);
+    const existing = await ProfileRepository.getStaffProfile(profileId, user.schoolId);
+    if (!existing) throw new Error('PROFILE_NOT_FOUND');
+
+    const uploadResult = await CloudinaryService.uploadPhoto(file.buffer, {
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      userId: user.userId,
+      role: user.roles?.join(','),
+      subfolder: 'photos/staff',
+    });
+
+    const updated = await ProfileRepository.updateStaffPhoto(
+      user.userId,
+      user.schoolId,
+      uploadResult.secureUrl
+    );
+    if (!updated) throw new Error('PROFILE_NOT_FOUND');
+
+    if (
+      existing.photo_url &&
+      existing.photo_url !== uploadResult.secureUrl &&
+      existing.photo_url.includes('cloudinary') &&
+      existing.photo_url.includes('/photos/staff/')
+    ) {
+      CloudinaryService.deletePhoto(existing.photo_url).catch(() => {});
+    }
+
+    return updated;
+  }
+
   static async updateStudentProfileByTeacher(
     user: TokenPayload,
     studentId: string,

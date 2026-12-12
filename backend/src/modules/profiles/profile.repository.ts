@@ -344,6 +344,52 @@ export class ProfileRepository {
     return await this.getStaffProfile(profileId, schoolId);
   }
 
+  static async updateStaffPhoto(
+    userId: string,
+    schoolId: string | undefined,
+    photoUrl: string
+  ) {
+    const query = `
+      UPDATE staff_profiles sp
+      SET photo_url = $1, updated_at = CURRENT_TIMESTAMP
+      FROM users u
+      WHERE sp.user_id = u.id
+        AND sp.user_id = $2
+        AND ($3::uuid IS NULL OR u.school_id = $3::uuid)
+      RETURNING sp.id, sp.photo_url, sp.photo_url AS avatar_url;
+    `;
+    let rows: any[];
+    try {
+      ({ rows } = await pool.query(query, [photoUrl.trim(), userId, schoolId || null]));
+    } catch (err: any) {
+      if (err.message && err.message.includes('photo_url')) {
+        await pool.query('ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS photo_url TEXT NULL;').catch(() => {});
+        ({ rows } = await pool.query(query, [photoUrl.trim(), userId, schoolId || null]));
+      } else {
+        throw err;
+      }
+    }
+
+    if (!rows[0]?.id) {
+      return null;
+    }
+
+    const updatedProfile = await this.getStaffProfile(rows[0].id, schoolId);
+    if (!updatedProfile) {
+      return {
+        id: rows[0].id,
+        photo_url: rows[0].photo_url,
+        avatar_url: rows[0].avatar_url,
+      };
+    }
+
+    return {
+      ...updatedProfile,
+      photo_url: updatedProfile.photo_url ?? rows[0].photo_url,
+      avatar_url: updatedProfile.avatar_url ?? rows[0].avatar_url,
+    };
+  }
+
   static async getStudentWithSchool(studentId: string) {
     const query = `
       SELECT stp.id, stp.current_class_id, stp.current_section_id, u.school_id

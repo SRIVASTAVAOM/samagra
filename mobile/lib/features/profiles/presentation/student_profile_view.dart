@@ -277,21 +277,33 @@ class StudentProfileView extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    GestureDetector(
-                      onTap: () => _handlePhotoPick(context, p),
-                      child: Stack(
-                        children: [
-                          UserAvatar(
-                            name: p.fullName.isNotEmpty
-                                ? p.fullName
-                                : p.admissionNumber,
-                            avatarUrl: p.avatarUrl,
-                            radius: 26,
-                            fontSize: 21,
-                          ),
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
+                    Stack(
+                      children: [
+                        UserAvatar(
+                          name: p.fullName.isNotEmpty
+                              ? p.fullName
+                              : p.admissionNumber,
+                          avatarUrl: p.avatarUrl,
+                          radius: 26,
+                          fontSize: 21,
+                          enablePreview: true,
+                          previewSubtitle: [
+                            if (p.className != null &&
+                                p.className!.trim().isNotEmpty)
+                              (p.sectionName != null &&
+                                      p.sectionName!.trim().isNotEmpty)
+                                  ? '${p.className!.trim()} - ${p.sectionName!.trim()}'
+                                  : p.className!.trim(),
+                            if (p.rollNumber != null &&
+                                p.rollNumber!.trim().isNotEmpty)
+                              'Roll ${p.rollNumber!.trim()}',
+                          ].join(' • '),
+                        ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: GestureDetector(
+                            onTap: () => _handlePhotoPick(context, p),
                             child: Container(
                               padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
@@ -313,8 +325,8 @@ class StudentProfileView extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                     const SizedBox(width: 16),
                     Expanded(

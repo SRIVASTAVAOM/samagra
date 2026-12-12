@@ -10,6 +10,7 @@ import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, activeHref } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
 import { getStoredSchoolEnabledModules, SCHOOL_MODULES_UPDATED_EVENT } from '@/lib/schoolModules';
+import { UserAvatar } from '@/components/UserAvatar';
 
 type SidebarProps = {
   open?: boolean;
@@ -29,8 +30,15 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
     setUser(getCurrentUser());
     setSchoolModules(getStoredSchoolEnabledModules());
     const onModulesUpdated = () => setSchoolModules(getStoredSchoolEnabledModules());
+    const onUserUpdated = () => setUser(getCurrentUser());
     window.addEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
-    return () => window.removeEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+    window.addEventListener('samagra-user-updated', onUserUpdated);
+    window.addEventListener('storage', onUserUpdated);
+    return () => {
+      window.removeEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
+      window.removeEventListener('samagra-user-updated', onUserUpdated);
+      window.removeEventListener('storage', onUserUpdated);
+    };
   }, []);
 
   const isSuperAdmin = user?.roles?.includes('SUPER_ADMIN');
@@ -212,15 +220,18 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
               {/* Avatar */}
-              <div style={{
-                width: 32, height: 32, borderRadius: '50%',
-                background: isSuperAdmin ? '#f7920c' : '#023e8a',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexShrink: 0,
-                fontSize: 11, fontWeight: 700, color: '#fff', letterSpacing: '0.03em',
-              }}>
-                {isSuperAdmin ? 'HQ' : 'SA'}
-              </div>
+              <UserAvatar
+                src={user?.photoUrl || user?.photo_url || user?.avatar_url}
+                name={
+                  user?.name?.trim() ||
+                  user?.displayName?.trim() ||
+                  [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() ||
+                  (isSuperAdmin ? 'Head Quarters' : 'School Admin')
+                }
+                sizeClass="w-8 h-8"
+                textClass="text-[11px] font-bold text-white tracking-[0.03em]"
+                bgClass={isSuperAdmin ? 'bg-[#f7920c]' : 'bg-[#023e8a]'}
+              />
               <div style={{ minWidth: 0 }}>
                 <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {isSuperAdmin ? 'Platform Owner' : 'School Administrator'}

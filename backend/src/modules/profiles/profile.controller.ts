@@ -7,13 +7,13 @@ import { ProfileService } from './profile.service';
 
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
-const studentPhotoMulter = multer({
+const photoUploadMulter = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_PHOTO_SIZE },
   fileFilter: (_req, file, cb) => {
-    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (allowedMimes.includes(file.mimetype)) {
+    if (ALLOWED_IMAGE_MIMES.includes(file.mimetype)) {
       cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, and WebP images are allowed.'));
@@ -216,10 +216,19 @@ export class ProfileController {
     }
   }
 
-  static async uploadStudentPhoto(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  private static async handlePhotoUploadRequest(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+    options: {
+      defaultPrefix: string;
+      notFoundMessage: string;
+      onUpload: (file: { buffer: Buffer; fileName: string; mimeType: string }) => Promise<any>;
+    }
+  ): Promise<void> {
     const contentType = req.headers['content-type'] || '';
 
-    const handleUpload = async (buffer: Buffer, fileName: string, detectedMime?: string) => {
+    const processBuffer = async (buffer: Buffer, fileName: string, detectedMime?: string) => {
       if (!buffer || buffer.length === 0) {
         res.status(400).json({ success: false, error: 'No photo data received' });
         return;
@@ -229,7 +238,9 @@ export class ProfileController {
         return;
       }
 
-      const safeName = path.basename(fileName || `student_photo_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const safeName = path
+        .basename(fileName || `${options.defaultPrefix}_${Date.now()}.jpg`)
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
       const ext = path.extname(safeName).toLowerCase();
       if (ext && !ALLOWED_IMAGE_EXTS.includes(ext)) {
         res.status(400).json({
@@ -239,7 +250,10 @@ export class ProfileController {
         return;
       }
 
-      const validMime = validateImageSignature(buffer, ext) || (detectedMime?.startsWith('image/') ? detectedMime : null);
+      const normalizedDetectedMime = detectedMime ? detectedMime.split(';')[0].trim().toLowerCase() : '';
+      const validMime =
+        validateImageSignature(buffer, ext) ||
+        (ALLOWED_IMAGE_MIMES.includes(normalizedDetectedMime) ? normalizedDetectedMime : null);
       if (!validMime) {
         res.status(400).json({
           success: false,
@@ -248,7 +262,7 @@ export class ProfileController {
         return;
       }
 
-      const updated = await ProfileService.uploadStudentPhoto(req.user!, {
+      const updated = await options.onUpload({
         buffer,
         fileName: safeName,
         mimeType: validMime,
@@ -261,53 +275,13 @@ export class ProfileController {
       });
     };
 
-    if (contentType.includes('multipart/form-data')) {
-      studentPhotoMulter(req as any, res as any, async (err: any) => {
-        if (err) {
-          res.status(400).json({ success: false, error: err.message || 'Photo upload error' });
-          return;
-        }
-        const file = (req as any).file as Express.Multer.File | undefined;
-        if (!file) {
-          res.status(400).json({ success: false, error: 'No photo file provided' });
-          return;
-        }
-        try {
-          await handleUpload(file.buffer, file.originalname, file.mimetype);
-        } catch (error: any) {
-          if (error.message === 'PROFILE_NOT_FOUND') {
-            res.status(404).json({ success: false, error: 'Student profile not found' });
-            return;
-          }
-          if (error.message === 'PHOTO_CHANGE_LIMIT_REACHED') {
-            res.status(403).json({
-              success: false,
-              error:
-                'One-time profile photo upload has already been used. Ask your School Admin to allow photo re-upload.',
-            });
-            return;
-          }
-          next(error);
-        }
-      });
-      return;
-    }
-
-    try {
-      const buffer = await readRawRequestBuffer(req);
-      const rawName =
-        (req.query.fileName as string) ||
-        (req.query.filename as string) ||
-        (req.headers['x-file-name'] as string) ||
-        `student_photo_${Date.now()}.jpg`;
-      await handleUpload(buffer, rawName, contentType);
-    } catch (error: any) {
+    const handleServiceError = (error: any) => {
       if (error.statusCode === 400) {
         res.status(400).json({ success: false, error: error.message });
         return;
       }
       if (error.message === 'PROFILE_NOT_FOUND') {
-        res.status(404).json({ success: false, error: 'Student profile not found' });
+        res.status(404).json({ success: false, error: options.notFoundMessage });
         return;
       }
       if (error.message === 'PHOTO_CHANGE_LIMIT_REACHED') {
@@ -319,7 +293,55 @@ export class ProfileController {
         return;
       }
       next(error);
+    };
+
+    if (contentType.includes('multipart/form-data')) {
+      photoUploadMulter(req as any, res as any, async (err: any) => {
+        if (err) {
+          res.status(400).json({ success: false, error: err.message || 'Photo upload error' });
+          return;
+        }
+        const file = (req as any).file as Express.Multer.File | undefined;
+        if (!file) {
+          res.status(400).json({ success: false, error: 'No photo file provided' });
+          return;
+        }
+        try {
+          await processBuffer(file.buffer, file.originalname, file.mimetype);
+        } catch (error: any) {
+          handleServiceError(error);
+        }
+      });
+      return;
     }
+
+    try {
+      const buffer = await readRawRequestBuffer(req);
+      const rawName =
+        (req.query.fileName as string) ||
+        (req.query.filename as string) ||
+        (req.headers['x-file-name'] as string) ||
+        `${options.defaultPrefix}_${Date.now()}.jpg`;
+      await processBuffer(buffer, rawName, contentType);
+    } catch (error: any) {
+      handleServiceError(error);
+    }
+  }
+
+  static async uploadStudentPhoto(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    await ProfileController.handlePhotoUploadRequest(req, res, next, {
+      defaultPrefix: 'student_photo',
+      notFoundMessage: 'Student profile not found',
+      onUpload: (file) => ProfileService.uploadStudentPhoto(req.user!, file),
+    });
+  }
+
+  static async uploadStaffPhoto(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    await ProfileController.handlePhotoUploadRequest(req, res, next, {
+      defaultPrefix: 'staff_photo',
+      notFoundMessage: 'Staff profile not found',
+      onUpload: (file) => ProfileService.uploadStaffPhoto(req.user!, file),
+    });
   }
 
   static async getStaffProfile(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

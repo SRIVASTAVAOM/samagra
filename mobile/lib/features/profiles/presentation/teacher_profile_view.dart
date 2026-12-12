@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/document_picker_bottom_sheet.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../bloc/profile_bloc.dart';
 import '../bloc/profile_event.dart';
 import '../bloc/profile_state.dart';
@@ -10,6 +12,36 @@ import '../../auth/repositories/auth_repository.dart';
 
 class TeacherProfileView extends StatelessWidget {
   const TeacherProfileView({super.key});
+
+  Future<void> _handlePhotoPick(
+    BuildContext context,
+    StaffProfileModel profile,
+  ) async {
+    final doc = await DocumentPickerBottomSheet.show(
+      context,
+      title: 'Upload Profile Photo',
+      subtitle: 'Choose a JPG, PNG, or WebP photo (max 5 MB) from gallery or camera.',
+      categoryPrefix: 'staff_photo',
+    );
+
+    if (doc != null &&
+        doc.bytes != null &&
+        doc.bytes!.isNotEmpty &&
+        context.mounted) {
+      if (doc.bytes!.length > 5 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Photo size must be 5 MB or smaller.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+      context.read<ProfileBloc>().add(
+        UploadStaffPhotoEvent(bytes: doc.bytes!, fileName: doc.name),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,17 +138,46 @@ class TeacherProfileView extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: const Color(0xFF00B4D8),
-                child: Text(
-                  p.firstName.isNotEmpty ? p.firstName[0].toUpperCase() : 'T',
-                  style: const TextStyle(
+              Stack(
+                children: [
+                  UserAvatar(
+                    name: p.fullName.isNotEmpty ? p.fullName : p.employeeCode,
+                    avatarUrl: p.avatarUrl,
+                    radius: 26,
                     fontSize: 21,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    backgroundColor: const Color(0xFF00B4D8),
+                    foregroundColor: Colors.white,
+                    enablePreview: true,
+                    previewSubtitle: (p.designation?.trim().isNotEmpty ?? false)
+                        ? p.designation!.trim()
+                        : ((p.qualification?.trim().isNotEmpty ?? false)
+                            ? p.qualification!.trim()
+                            : null),
                   ),
-                ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: () => _handlePhotoPick(context, p),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0875E8),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt,
+                          size: 11,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -180,6 +241,17 @@ class TeacherProfileView extends StatelessWidget {
                       ),
                     ],
                   ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => _handlePhotoPick(context, p),
+                tooltip: (p.avatarUrl != null && p.avatarUrl!.isNotEmpty)
+                    ? 'Change Photo'
+                    : 'Upload Photo',
+                icon: const Icon(
+                  Icons.add_a_photo_outlined,
+                  color: Colors.white,
+                  size: 20,
                 ),
               ),
             ],

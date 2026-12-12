@@ -67,6 +67,7 @@ class ApiEndpoints {
   static String get studentProfile => '$baseUrl/profiles/student';
   static String get studentProfilePhoto => '$baseUrl/profiles/student/photo';
   static String get staffProfile => '$baseUrl/profiles/staff';
+  static String get staffProfilePhoto => '$baseUrl/profiles/staff/photo';
 
   // Attendance Endpoints
   static String get markStudentAttendance => '$baseUrl/attendance/student';

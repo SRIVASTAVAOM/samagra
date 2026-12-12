@@ -162,4 +162,33 @@ class ProfileRepository {
       throw Exception(message);
     }
   }
+
+  Future<StaffProfileModel> uploadStaffPhoto(
+    List<int> bytes,
+    String fileName,
+  ) async {
+    try {
+      final lower = fileName.toLowerCase();
+      final mimeType = lower.endsWith('.png')
+          ? 'image/png'
+          : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+
+      final response = await dioClient.dio.post(
+        '${ApiEndpoints.staffProfilePhoto}?fileName=${Uri.encodeComponent(fileName)}',
+        data: Uint8List.fromList(bytes),
+        options: Options(
+          headers: {
+            'Content-Type': mimeType,
+            'x-file-name': fileName,
+          },
+        ),
+      );
+      return StaffProfileModel.fromJson(
+          response.data['data'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      final message = e.response?.data?['error']?.toString() ??
+          'Failed to upload profile photo';
+      throw Exception(message);
+    }
+  }
 }

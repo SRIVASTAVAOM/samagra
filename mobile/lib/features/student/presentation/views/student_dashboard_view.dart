@@ -1237,6 +1237,10 @@ class _StudentDashboardViewState extends State<StudentDashboardView>
                   avatarUrl: resolvedAvatarUrl,
                   radius: 32,
                   fontSize: 16,
+                  enablePreview: true,
+                  previewSubtitle: classSubtitle.trim().isNotEmpty
+                      ? classSubtitle.trim()
+                      : null,
                   backgroundGradient: AppColors.indigoGradient,
                   border: Border.all(
                     color: Colors.white.withValues(alpha: 0.35),

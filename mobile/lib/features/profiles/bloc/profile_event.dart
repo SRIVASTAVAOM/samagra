@@ -59,3 +59,16 @@ class UpdateStaffProfileEvent extends ProfileEvent {
   List<Object?> get props =>
       [phone, emergencyPhone, qualification, bloodGroup];
 }
+
+class UploadStaffPhotoEvent extends ProfileEvent {
+  final List<int> bytes;
+  final String fileName;
+
+  const UploadStaffPhotoEvent({
+    required this.bytes,
+    required this.fileName,
+  });
+
+  @override
+  List<Object?> get props => [bytes, fileName];
+}

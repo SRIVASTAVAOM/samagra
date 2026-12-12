@@ -16,6 +16,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<UploadStudentPhotoEvent>(_onUploadStudentPhoto);
     on<LoadStaffProfileEvent>(_onLoadStaffProfile);
     on<UpdateStaffProfileEvent>(_onUpdateStaffProfile);
+    on<UploadStaffPhotoEvent>(_onUploadStaffPhoto);
   }
 
   Future<void> _onLoadStudentProfile(
@@ -102,6 +103,25 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       );
       _lastStaffProfile = updated;
       emit(ProfileUpdateSuccess('Profile updated successfully', updated));
+      emit(StaffProfileLoaded(updated));
+    } catch (e) {
+      emit(ProfileError(e.toString().replaceAll('Exception: ', '')));
+      if (_lastStaffProfile != null) {
+        emit(StaffProfileLoaded(_lastStaffProfile!));
+      }
+    }
+  }
+
+  Future<void> _onUploadStaffPhoto(
+    UploadStaffPhotoEvent event,
+    Emitter<ProfileState> emit,
+  ) async {
+    emit(ProfileUpdating());
+    try {
+      final updated =
+          await repository.uploadStaffPhoto(event.bytes, event.fileName);
+      _lastStaffProfile = updated;
+      emit(ProfileUpdateSuccess('Profile photo uploaded successfully', updated));
       emit(StaffProfileLoaded(updated));
     } catch (e) {
       emit(ProfileError(e.toString().replaceAll('Exception: ', '')));

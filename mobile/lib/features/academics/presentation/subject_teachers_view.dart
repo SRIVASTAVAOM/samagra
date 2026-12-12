@@ -91,6 +91,10 @@ class SubjectTeachersView extends StatelessWidget {
                     : item.subjectName,
                 avatarUrl: item.avatarUrl,
                 radius: 20,
+                enablePreview: true,
+                previewSubtitle: item.isClassTeacher
+                    ? '${item.subjectName} • Class Teacher'
+                    : item.subjectName,
               ),
               const SizedBox(width: 12),
               Expanded(

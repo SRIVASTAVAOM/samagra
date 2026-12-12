@@ -434,6 +434,19 @@ export const api = {
       });
     },
 
+    updateStaffPhoto: async (id: string, photoUrl: string): Promise<any> => {
+      return request<any>(`/admin/staff/${encodeURIComponent(id)}/photo`, {
+        method: 'PATCH',
+        body: JSON.stringify({ photo_url: photoUrl }),
+      });
+    },
+
+    deleteStaffPhoto: async (id: string): Promise<any> => {
+      return request<any>(`/admin/staff/${encodeURIComponent(id)}/photo`, {
+        method: 'DELETE',
+      });
+    },
+
     resetStudentPassword: async (id: string, password?: string): Promise<any> => {
       return request<any>(`/admin/students/${encodeURIComponent(id)}/reset-password`, {
         method: 'POST',

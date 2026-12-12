@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../models/student_roster_item.dart';
 
 class StudentRosterView extends StatefulWidget {
@@ -148,19 +149,25 @@ class _StudentRosterViewState extends State<StudentRosterView> {
                   padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
-                      CircleAvatar(
+                      UserAvatar(
+                        name: student.fullName.isNotEmpty
+                            ? student.fullName
+                            : 'Student',
+                        avatarUrl: student.avatarUrl,
                         radius: 18,
+                        fontSize: 13,
                         backgroundColor: AppColors.scaffoldBackground,
-                        child: Text(
-                          student.firstName.isNotEmpty
-                              ? student.firstName[0].toUpperCase()
-                              : 'S',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.primaryText,
-                          ),
-                        ),
+                        foregroundColor: AppColors.primaryText,
+                        enablePreview: true,
+                        previewSubtitle: [
+                          if (student.classSectionLabel.isNotEmpty)
+                            student.classSectionLabel,
+                          if (student.rollNumber != null &&
+                              student.rollNumber!.trim().isNotEmpty)
+                            'Roll ${student.rollNumber}',
+                          if (student.admissionNumber.trim().isNotEmpty)
+                            'Adm: ${student.admissionNumber}',
+                        ].join(' • '),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

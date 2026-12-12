@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/user_avatar.dart';
 import '../../../academics/bloc/academics_bloc.dart';
 import '../../../academics/bloc/academics_event.dart';
 import '../../../academics/bloc/academics_state.dart';
@@ -151,13 +152,18 @@ class _StudentBirthdaysViewState extends State<StudentBirthdaysView> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.scaffoldBackground,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Icon(Icons.cake_outlined, size: 20, color: AppColors.primaryText),
+          UserAvatar(
+            name: b.fullName.isNotEmpty ? b.fullName : 'Student',
+            avatarUrl: b.avatarUrl,
+            radius: 22,
+            fontSize: 15,
+            enablePreview: true,
+            previewSubtitle: [
+              if (b.birthdayFormatted.trim().isNotEmpty)
+                'Birthday: ${b.birthdayFormatted.trim()}',
+              if (b.rollNumber != null && b.rollNumber!.trim().isNotEmpty)
+                'Roll ${b.rollNumber!.trim()}',
+            ].join(' • '),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -187,13 +193,24 @@ class _StudentBirthdaysViewState extends State<StudentBirthdaysView> {
               borderRadius: BorderRadius.circular(4),
               border: Border.all(color: AppColors.border),
             ),
-            child: Text(
-              b.birthdayFormatted,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primaryAccent,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.cake_outlined,
+                  size: 13,
+                  color: AppColors.primaryAccent,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  b.birthdayFormatted,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryAccent,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

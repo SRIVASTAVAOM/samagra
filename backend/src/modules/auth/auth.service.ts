@@ -57,7 +57,7 @@ export class AuthService {
       throw new Error('INVALID_CREDENTIALS');
     }
 
-    if (targetSchool && (!user.school_id || user.school_id !== targetSchool.id)) {
+    if (targetSchool && (user.roles.includes('SUPER_ADMIN') || !user.school_id || user.school_id !== targetSchool.id)) {
       throw new Error('INVALID_CREDENTIALS');
     }
 
@@ -65,7 +65,10 @@ export class AuthService {
       throw new Error('ACCOUNT_INACTIVE');
     }
 
-    if (user.school_status === 'SUSPENDED' && !user.roles.includes('SUPER_ADMIN')) {
+    if (
+      (targetSchool?.status && targetSchool.status !== 'ACTIVE') ||
+      (user.school_status && user.school_status !== 'ACTIVE' && !user.roles.includes('SUPER_ADMIN'))
+    ) {
       throw new Error('SCHOOL_SUSPENDED');
     }
 

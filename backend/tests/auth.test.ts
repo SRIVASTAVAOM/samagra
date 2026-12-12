@@ -1,6 +1,8 @@
 import request from 'supertest';
+import bcrypt from 'bcrypt';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { SuperAdminService } from '../src/modules/super_admin/super_admin.service';
 
 describe('Authentication API Tests', () => {
   afterAll(async () => {
@@ -208,6 +210,212 @@ describe('Authentication API Tests', () => {
         .post('/api/v1/auth/login')
         .send({ identifier: `@${made.rows[0].identifier}`, password: 'Teacher@123' });
       expect(atLogin.status).toBe(200);
+    });
+  });
+
+  describe('Module 1 QA: Subdomain Isolation, CORS, and School Code Validation', () => {
+    describe('CORS Origin & Preflight Policy', () => {
+      it.each([
+        'https://srps.samagraerp.in',
+        'https://admin.samagraerp.in',
+        'https://samagraerp.in',
+        'https://samagra-preview.vercel.app',
+        'http://localhost:3000',
+      ])('allows trusted origin %s with credentials', async (origin) => {
+        const res = await request(app).get('/health').set('Origin', origin);
+        expect(res.status).toBe(200);
+        expect(res.headers['access-control-allow-origin']).toBe(origin);
+        expect(res.headers['access-control-allow-credentials']).toBe('true');
+      });
+
+      it('blocks untrusted origin https://evil-samagraerp.in', async () => {
+        const res = await request(app)
+          .get('/health')
+          .set('Origin', 'https://evil-samagraerp.in');
+        expect(res.headers['access-control-allow-origin']).toBeUndefined();
+      });
+
+      it('returns expected CORS methods and headers on preflight OPTIONS', async () => {
+        const res = await request(app)
+          .options('/api/v1/auth/login')
+          .set('Origin', 'https://srps.samagraerp.in')
+          .set('Access-Control-Request-Method', 'POST')
+          .set('Access-Control-Request-Headers', 'Content-Type,Authorization');
+        expect(res.status).toBe(204);
+        expect(res.headers['access-control-allow-origin']).toBe('https://srps.samagraerp.in');
+        expect(res.headers['access-control-allow-methods']).toContain('POST');
+        expect(res.headers['access-control-allow-headers']).toContain('Authorization');
+      });
+    });
+
+    describe('School-Scoped Login Isolation', () => {
+      it('rejects non-existent school_code with 401', async () => {
+        const res = await request(app)
+          .post('/api/v1/auth/login')
+          .send({
+            identifier: 'student1',
+            password: 'Password@123',
+            school_code: 'NOEXIST999',
+          });
+        expect(res.status).toBe(401);
+      });
+
+      it.each(['SUSPENDED', 'INACTIVE'])(
+        'rejects login when target school is %s',
+        async (status) => {
+          const code = `QaSt${Math.floor(1000 + Math.random() * 9000)}`;
+          const onboarded = await SuperAdminService.onboardSchool({
+            name: 'QA Status School',
+            code,
+            adminName: 'QA Admin',
+            adminEmail: `qa_status_${code.toLowerCase()}@example.com`,
+            adminPassword: 'Password@123',
+          });
+          const schoolId = onboarded.school.id;
+
+          try {
+            await pool.query('UPDATE schools SET status = $1 WHERE id = $2', [status, schoolId]);
+            const res = await request(app)
+              .post('/api/v1/auth/login')
+              .send({
+                identifier: onboarded.adminCredentials.identifier,
+                password: 'Password@123',
+                school_code: code,
+              });
+            expect(res.status).toBe(403);
+            expect(res.body.error).toMatch(/suspended/i);
+          } finally {
+            await pool.query('DELETE FROM schools WHERE id = $1', [schoolId]);
+          }
+        }
+      );
+
+      it('rejects valid School A credentials when logging into School B school_code', async () => {
+        const suffix = Math.floor(1000 + Math.random() * 9000);
+        const schoolA = await SuperAdminService.onboardSchool({
+          name: 'QA School A',
+          code: `SchA${suffix}`,
+          adminName: 'Admin A',
+          adminEmail: `qa_a_${suffix}@example.com`,
+          adminPassword: 'Password@123',
+        });
+        const schoolB = await SuperAdminService.onboardSchool({
+          name: 'QA School B',
+          code: `SchB${suffix}`,
+          adminName: 'Admin B',
+          adminEmail: `qa_b_${suffix}@example.com`,
+          adminPassword: 'Password@123',
+        });
+
+        try {
+          const crossRes = await request(app)
+            .post('/api/v1/auth/login')
+            .send({
+              identifier: schoolA.adminCredentials.identifier,
+              password: 'Password@123',
+              school_code: schoolB.school.code,
+            });
+          expect(crossRes.status).toBe(401);
+        } finally {
+          await pool.query('DELETE FROM schools WHERE id = ANY($1::uuid[])', [
+            [schoolA.school.id, schoolB.school.id],
+          ]);
+        }
+      });
+
+      it('rejects SUPER_ADMIN attempting to log into a school-scoped portal', async () => {
+        const suffix = Math.floor(1000 + Math.random() * 9000);
+        const school = await SuperAdminService.onboardSchool({
+          name: 'QA SuperGuard School',
+          code: `SupG${suffix}`,
+          adminName: 'Admin Guard',
+          adminEmail: `qa_supg_${suffix}@example.com`,
+          adminPassword: 'Password@123',
+        });
+        const superIdent = `qa_super_${suffix}`;
+        const passwordHash = await bcrypt.hash('SuperPass@123', 10);
+        const userRes = await pool.query(
+          `INSERT INTO users (school_id, identifier, email, password_hash, is_active)
+           VALUES ($1, $2, $3, $4, TRUE) RETURNING id`,
+          [school.school.id, superIdent, `${superIdent}@example.com`, passwordHash]
+        );
+        const superUserId = userRes.rows[0].id;
+        await pool.query(
+          `INSERT INTO user_roles (user_id, role_id)
+           SELECT $1, id FROM roles WHERE name = 'SUPER_ADMIN' LIMIT 1`,
+          [superUserId]
+        );
+
+        try {
+          const res = await request(app)
+            .post('/api/v1/auth/login')
+            .send({
+              identifier: superIdent,
+              password: 'SuperPass@123',
+              school_code: school.school.code,
+            });
+          expect(res.status).toBe(401);
+        } finally {
+          await pool.query('DELETE FROM users WHERE id = $1', [superUserId]);
+          await pool.query('DELETE FROM schools WHERE id = $1', [school.school.id]);
+        }
+      });
+    });
+
+    describe('SuperAdmin School Code Rules (4+ Alphanumeric, Mixed-Case, Duplicate Guard)', () => {
+      it('accepts mixed-case 4+ char alphanumeric codes and rejects <4 chars, symbols, spaces, and case-insensitive duplicates', async () => {
+        const suffix = Math.floor(10 + Math.random() * 89);
+        const mixedCode = `srps${suffix}`; // 6 chars lowercase
+        const upperDupCode = `SRPS${suffix}`; // case-insensitive duplicate
+        const altMixedCode = `Apex${suffix}`; // mixed-case 6 chars
+
+        const createdIds: string[] = [];
+        try {
+          const created = await SuperAdminService.onboardSchool({
+            name: 'QA Mixed Case School',
+            code: mixedCode,
+            adminName: 'QA Mixed Admin',
+            adminEmail: `qa_mixed_${suffix}@example.com`,
+          });
+          createdIds.push(created.school.id);
+          expect(created.school.code).toBe(mixedCode);
+
+          await expect(
+            SuperAdminService.onboardSchool({
+              name: 'QA Dup School',
+              code: upperDupCode,
+              adminName: 'QA Dup Admin',
+              adminEmail: `qa_dup_${suffix}@example.com`,
+            })
+          ).rejects.toThrow('SCHOOL_CODE_EXISTS');
+
+          for (const badCode of ['srp', 'sr-ps', 'sr ps']) {
+            await expect(
+              SuperAdminService.onboardSchool({
+                name: 'QA Bad Code School',
+                code: badCode,
+                adminName: 'QA Bad Admin',
+                adminEmail: `qa_bad_${suffix}_${badCode.replace(/\W/g, '')}@example.com`,
+              })
+            ).rejects.toThrow(/at least 4 alphanumeric/i);
+          }
+
+          const updated = await SuperAdminService.updateSchoolConfig(created.school.id, {
+            code: altMixedCode,
+          });
+          expect(updated.code).toBe(altMixedCode);
+
+          for (const badCode of ['srp', 'sr-ps', 'sr ps']) {
+            await expect(
+              SuperAdminService.updateSchoolConfig(created.school.id, { code: badCode })
+            ).rejects.toThrow(/at least 4 alphanumeric/i);
+          }
+        } finally {
+          if (createdIds.length > 0) {
+            await pool.query('DELETE FROM schools WHERE id = ANY($1::uuid[])', [createdIds]);
+          }
+        }
+      });
     });
   });
 });

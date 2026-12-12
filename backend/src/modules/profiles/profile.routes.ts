@@ -28,5 +28,10 @@ router.patch(
   requireRole(['TEACHER', 'ADMIN', 'SUPER_ADMIN']),
   ProfileController.updateStaffProfile
 );
+router.post(
+  '/staff/photo',
+  requireRole(['TEACHER', 'ADMIN', 'SUPER_ADMIN']),
+  ProfileController.uploadStaffPhoto
+);
 
 export default router;

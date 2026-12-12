@@ -1,14 +1,26 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, UserRound } from 'lucide-react';
-import { api, getCurrentUser } from '@/lib/api';
+import { Camera, KeyRound, Loader2 } from 'lucide-react';
+import { API_BASE_URL, api, getCurrentUser } from '@/lib/api';
 import type { CurrentUserProfile } from '@/lib/types';
+import { UserAvatar } from '@/components/UserAvatar';
+
+type ExtendedProfile = CurrentUserProfile & {
+  profileId?: string | null;
+  staffId?: string | null;
+  staffProfileId?: string | null;
+  photo_url?: string | null;
+  avatar_url?: string | null;
+};
 
 export default function ProfilePage() {
-  const [profile, setProfile] = useState<CurrentUserProfile | null>(null);
+  const [profile, setProfile] = useState<ExtendedProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoSuccess, setPhotoSuccess] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -23,7 +35,13 @@ export default function ProfilePage() {
 
     api.auth.me()
       .then((currentProfile) => {
-        if (active) setProfile(currentProfile);
+        if (!active) return;
+        setProfile(currentProfile as ExtendedProfile);
+        if (typeof window !== 'undefined') {
+          const existing = getCurrentUser() || {};
+          localStorage.setItem('school_erp_user', JSON.stringify({ ...existing, ...currentProfile }));
+          window.dispatchEvent(new Event('samagra-user-updated'));
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -41,6 +59,88 @@ export default function ProfilePage() {
   const isSuperAdmin = profile?.roles?.includes('SUPER_ADMIN') ?? false;
   const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
   const displayName = profile?.displayName?.trim() || fullName || profile?.identifier || 'Account';
+  const linkedStaffId =
+    profile?.staffProfileId ||
+    profile?.staffId ||
+    (!isSuperAdmin && !profile?.roles?.includes('STUDENT') ? profile?.profileId : null) ||
+    null;
+  const isAdminRole =
+    profile?.roles?.some((role) => role === 'ADMIN' || role === 'SUPER_ADMIN') ?? false;
+  const isTeacherRole = profile?.roles?.includes('TEACHER') ?? false;
+  const canEditStaffPhoto = Boolean(isTeacherRole || (linkedStaffId && isAdminRole));
+
+  const handlePhotoUpload = async (file: File) => {
+    if (!canEditStaffPhoto) return;
+    setPhotoError(null);
+    setPhotoSuccess(null);
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const maxBytes = 5 * 1024 * 1024;
+    if (!allowedTypes.includes(file.type)) {
+      setPhotoError('Only JPEG, PNG, and WebP images are allowed.');
+      return;
+    }
+    if (file.size > maxBytes) {
+      setPhotoError('Photo size must be 5 MB or smaller.');
+      return;
+    }
+
+    setPhotoUploading(true);
+    try {
+      let nextUrl: string | undefined;
+      if (isAdminRole && linkedStaffId) {
+        const uploaded = await api.admin.uploadPhoto(file);
+        const updated = await api.admin.updateStaffPhoto(linkedStaffId, uploaded.photoUrl);
+        nextUrl = updated?.photo_url || uploaded.photoUrl;
+      } else {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
+        const formData = new FormData();
+        formData.append('photo', file);
+        const response = await fetch(`${API_BASE_URL}/profiles/staff/photo`, {
+          method: 'POST',
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: formData,
+        });
+        const json = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(json.error || json.message || 'Unable to upload profile photo.');
+        }
+        nextUrl = json?.data?.photo_url || json?.data?.avatar_url;
+      }
+
+      if (nextUrl) {
+        setProfile((prev) => (prev ? { ...prev, photoUrl: nextUrl, photo_url: nextUrl } : prev));
+        if (typeof window !== 'undefined') {
+          const existing = getCurrentUser() || {};
+          localStorage.setItem(
+            'school_erp_user',
+            JSON.stringify({ ...existing, photoUrl: nextUrl })
+          );
+          window.dispatchEvent(new Event('samagra-user-updated'));
+        }
+      }
+
+      const freshProfile = await api.auth.me().catch(() => null);
+      if (freshProfile) {
+        setProfile(freshProfile as ExtendedProfile);
+        if (typeof window !== 'undefined') {
+          const existing = getCurrentUser() || {};
+          localStorage.setItem(
+            'school_erp_user',
+            JSON.stringify({ ...existing, ...freshProfile })
+          );
+          window.dispatchEvent(new Event('samagra-user-updated'));
+        }
+      }
+      setPhotoSuccess('Profile photo updated successfully.');
+    } catch (error: unknown) {
+      setPhotoError(error instanceof Error ? error.message : 'Unable to upload profile photo.');
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
 
   const handlePasswordChange = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -92,18 +192,68 @@ export default function ProfilePage() {
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex items-center gap-4">
-          <div className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${isSuperAdmin ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-700'}`}>
-            {isSuperAdmin ? <ShieldCheck className="h-7 w-7" /> : <UserRound className="h-7 w-7" />}
+        {photoError && (
+          <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {photoError}
           </div>
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold text-slate-900">
-              {profileLoading && !profile ? 'Loading profile…' : displayName}
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              {isSuperAdmin ? 'Platform Super Admin' : profile?.roles?.join(', ') || 'Signed-in user'}
-            </p>
+        )}
+        {photoSuccess && (
+          <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            {photoSuccess}
           </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <UserAvatar
+              src={profile?.photoUrl || profile?.photo_url || profile?.avatar_url}
+              name={displayName}
+              sizeClass="h-14 w-14"
+              roundedClass="rounded-2xl"
+              textClass="text-lg font-bold"
+              bgClass={isSuperAdmin ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-700'}
+              enablePreview
+              subtitle={isSuperAdmin ? 'Platform Super Admin' : profile?.roles?.join(', ') || 'Signed-in user'}
+            />
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-bold text-slate-900">
+                {profileLoading && !profile ? 'Loading profile…' : displayName}
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                {isSuperAdmin ? 'Platform Super Admin' : profile?.roles?.join(', ') || 'Signed-in user'}
+              </p>
+            </div>
+          </div>
+
+          {canEditStaffPhoto && (
+            <div className="flex flex-col items-start sm:items-end gap-1">
+              <label className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 cursor-pointer">
+                {photoUploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Camera className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {photoUploading
+                    ? 'Uploading…'
+                    : profile?.photoUrl
+                    ? 'Change Photo'
+                    : 'Upload Photo'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={photoUploading}
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) handlePhotoUpload(file);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              <span className="text-[11px] text-slate-400">JPG, PNG, or WebP up to 5 MB</span>
+            </div>
+          )}
         </div>
 
         <dl className="mt-6 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">

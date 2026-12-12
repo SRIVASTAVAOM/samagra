@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/samagra_back_button.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../academics/bloc/academics_bloc.dart';
 import '../../academics/bloc/academics_event.dart';
 import '../../academics/bloc/academics_state.dart';
@@ -1877,19 +1878,24 @@ class _TeacherShellState extends State<TeacherShell> {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
+                              UserAvatar(
+                                name: student.fullName.isNotEmpty
+                                    ? student.fullName
+                                    : 'Student',
+                                avatarUrl: student.avatarUrl,
                                 radius: 16,
+                                fontSize: 12,
                                 backgroundColor: AppColors.scaffoldBackground,
-                                child: Text(
-                                  student.fullName.isNotEmpty
-                                      ? student.fullName[0].toUpperCase()
-                                      : 'S',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.primaryText,
-                                  ),
-                                ),
+                                foregroundColor: AppColors.primaryText,
+                                enablePreview: true,
+                                previewSubtitle: [
+                                  if (csLabel.isNotEmpty) csLabel,
+                                  if (student.rollNumber != null &&
+                                      student.rollNumber!.trim().isNotEmpty)
+                                    'Roll ${student.rollNumber}',
+                                  if (student.admissionNumber.isNotEmpty)
+                                    'Adm: ${student.admissionNumber}',
+                                ].join(' • '),
                               ),
                               const SizedBox(width: 10),
                               Expanded(

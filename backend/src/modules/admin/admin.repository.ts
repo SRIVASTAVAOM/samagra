@@ -1990,6 +1990,8 @@ export class AdminRepository {
         sp.blood_group,
         sp.department,
         sp.designation,
+        sp.photo_url,
+        sp.photo_url AS avatar_url,
         TO_CHAR(sp.joining_date, 'YYYY-MM-DD') AS joining_date,
         TO_CHAR(sp.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
         sp.is_active,
@@ -3966,6 +3968,8 @@ export class AdminRepository {
         sp.mother_name,
         sp.emergency_phone,
         sp.blood_group,
+        sp.photo_url,
+        sp.photo_url AS avatar_url,
         u.identifier AS username,
         u.phone,
         c.id AS class_id,
@@ -4095,6 +4099,8 @@ export class AdminRepository {
         sp.designation,
         sp.joining_date,
         sp.phone,
+        sp.photo_url,
+        sp.photo_url AS avatar_url,
         u.identifier AS username,
         u.email
       FROM staff_profiles sp

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../academics/models/student_roster_item.dart';
 import '../../academics/repository/academics_repository.dart';
 import '../bloc/attendance_bloc.dart';
@@ -503,12 +504,6 @@ class _TeacherAttendanceMarkingViewState
   Widget _buildStudentCard(StudentRosterItem student, int index) {
     final status = _attendanceMap[student.id] ?? 'PRESENT';
     final isPresent = status == 'PRESENT';
-    final initials = [
-      if (student.firstName.trim().isNotEmpty)
-        student.firstName.trim().substring(0, 1),
-      if (student.lastName.trim().isNotEmpty)
-        student.lastName.trim().substring(0, 1),
-    ].join().toUpperCase();
 
     return Container(
       key: Key('student_attendance_${student.id}'),
@@ -528,19 +523,22 @@ class _TeacherAttendanceMarkingViewState
       ),
       child: Row(
         children: [
-          CircleAvatar(
+          UserAvatar(
+            name: student.fullName.isNotEmpty ? student.fullName : 'Student',
+            avatarUrl: student.avatarUrl,
             radius: 16,
+            fontSize: 11,
             backgroundColor: index.isEven
                 ? const Color(0xFFE5F0FF)
                 : const Color(0xFFF1EAFE),
-            child: Text(
-              initials.isEmpty ? '?' : initials,
-              style: const TextStyle(
-                color: _AttendanceColors.navy,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            foregroundColor: _AttendanceColors.navy,
+            enablePreview: true,
+            previewSubtitle: [
+              '${widget.className} - ${widget.sectionName}',
+              if (student.rollNumber != null &&
+                  student.rollNumber!.trim().isNotEmpty)
+                'Roll ${student.rollNumber}',
+            ].join(' • '),
           ),
           const SizedBox(width: 8),
           Expanded(

@@ -37,6 +37,7 @@ import {
 import { api } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { DashboardSummaryResponse, AcademicMonthFeeSummary } from '@/lib/types';
+import { UserAvatar } from '@/components/UserAvatar';
 
 // Local YYYY-MM-DD (toISOString would give yesterday in IST before 05:30).
 const todayISO = () => {
@@ -1217,6 +1218,7 @@ export default function DashboardPage() {
                 <ProfileStrip
                   color={SKY.lightBlue}
                   initial={studentInspection.student?.first_name?.[0] || 'S'}
+                  photoUrl={studentInspection.student?.photo_url || studentInspection.student?.avatar_url}
                   name={studentInspection.student?.full_name}
                   tag={`${studentInspection.student?.class_name ?? ''}-${studentInspection.student?.section_name ?? ''}`}
                   meta={[
@@ -1321,6 +1323,7 @@ export default function DashboardPage() {
               <ProfileStrip
                 color={SKY.purple}
                 initial={teacherInspection.teacher?.first_name?.[0] || 'T'}
+                photoUrl={teacherInspection.teacher?.photo_url || teacherInspection.teacher?.avatar_url}
                 name={teacherInspection.teacher?.full_name}
                 tag={teacherInspection.teacher?.designation || 'Teacher'}
                 meta={[
@@ -1534,6 +1537,7 @@ function LookupEmpty({ icon: Icon, title, hint }: { icon: React.ElementType; tit
 function ProfileStrip({
   color,
   initial,
+  photoUrl,
   name,
   tag,
   meta,
@@ -1541,6 +1545,7 @@ function ProfileStrip({
 }: {
   color: string;
   initial: string;
+  photoUrl?: string | null;
   name?: string;
   tag?: string;
   meta: [string, string | undefined | null][];
@@ -1549,9 +1554,13 @@ function ProfileStrip({
   return (
     <div className="p-4 rounded-2xl bg-[#F5F7FF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-center gap-3.5 min-w-0">
-        <span className="w-12 h-12 rounded-full text-white flex items-center justify-center font-bold text-lg shrink-0" style={{ background: color }}>
-          {initial}
-        </span>
+        <UserAvatar
+          src={photoUrl}
+          name={name || initial}
+          sizeClass="w-12 h-12"
+          textClass="font-bold text-lg text-white"
+          style={{ background: color }}
+        />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="font-semibold text-base truncate">{name || '—'}</h4>

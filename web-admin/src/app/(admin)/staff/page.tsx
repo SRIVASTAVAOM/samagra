@@ -34,8 +34,10 @@ import {
   FileSpreadsheet,
   RefreshCw,
   BookOpen,
+  Camera,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { UserAvatar } from '@/components/UserAvatar';
 
 interface StaffItem {
   id: string;
@@ -61,6 +63,8 @@ interface StaffItem {
   role: string;
   wing_name: string | null;
   assignment_type: string | null;
+  photo_url?: string | null;
+  avatar_url?: string | null;
 }
 
 export default function StaffListPage() {
@@ -113,6 +117,8 @@ export default function StaffListPage() {
   }, [formData.class_id, classesList]);
 
   const [saving, setSaving] = useState(false);
+  const [editPhotoUrl, setEditPhotoUrl] = useState('');
+  const [editPhotoUploading, setEditPhotoUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -386,9 +392,67 @@ export default function StaffListPage() {
       subject_id: '',
       is_class_teacher: false,
     });
+    setEditPhotoUrl(staff.photo_url || staff.avatar_url || '');
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsEditModalOpen(true);
+  };
+
+  const handleEditStaffPhotoUpload = async (file: File) => {
+    if (!selectedStaff) return;
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const maxBytes = 5 * 1024 * 1024;
+    if (!allowedTypes.includes(file.type)) {
+      setErrorMessage('Only JPEG, PNG, and WebP images are allowed.');
+      return;
+    }
+    if (file.size > maxBytes) {
+      setErrorMessage('Photo size must be 5 MB or smaller.');
+      return;
+    }
+
+    try {
+      setEditPhotoUploading(true);
+      setErrorMessage(null);
+      const uploaded = await api.admin.uploadPhoto(file);
+      const updated = await api.admin.updateStaffPhoto(selectedStaff.id, uploaded.photoUrl);
+      const newUrl = updated?.photo_url || uploaded.photoUrl;
+      setEditPhotoUrl(newUrl);
+      setStaffList((prev) =>
+        prev.map((s) => (s.id === selectedStaff.id ? { ...s, photo_url: newUrl, avatar_url: newUrl } : s))
+      );
+      setSelectedStaff((prev) => (prev ? { ...prev, photo_url: newUrl, avatar_url: newUrl } : prev));
+      setViewingStaff((prev) =>
+        prev && prev.id === selectedStaff.id ? { ...prev, photo_url: newUrl, avatar_url: newUrl } : prev
+      );
+      setSuccessMessage('Staff photo uploaded and saved!');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to upload staff photo');
+    } finally {
+      setEditPhotoUploading(false);
+    }
+  };
+
+  const handleRemoveStaffPhoto = async () => {
+    if (!selectedStaff) return;
+    try {
+      setEditPhotoUploading(true);
+      setErrorMessage(null);
+      await api.admin.deleteStaffPhoto(selectedStaff.id);
+      setEditPhotoUrl('');
+      setStaffList((prev) =>
+        prev.map((s) => (s.id === selectedStaff.id ? { ...s, photo_url: null, avatar_url: null } : s))
+      );
+      setSelectedStaff((prev) => (prev ? { ...prev, photo_url: null, avatar_url: null } : prev));
+      setViewingStaff((prev) =>
+        prev && prev.id === selectedStaff.id ? { ...prev, photo_url: null, avatar_url: null } : prev
+      );
+      setSuccessMessage('Staff photo removed.');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to remove staff photo');
+    } finally {
+      setEditPhotoUploading(false);
+    }
   };
 
   // Submit Add Staff
@@ -821,15 +885,17 @@ export default function StaffListPage() {
                       {/* Name & Avatar */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            className={`w-9 h-9 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs ${
+                          <UserAvatar
+                            src={staff.photo_url || staff.avatar_url}
+                            name={staff.staff_name}
+                            sizeClass="w-9 h-9"
+                            textClass="font-bold text-xs text-white"
+                            bgClass={
                               staff.is_active
-                                ? 'bg-gradient-to-tr from-indigo-600 to-slate-800'
-                                : 'bg-gradient-to-tr from-rose-500 to-slate-600'
-                            }`}
-                          >
-                            {staff.staff_name.charAt(0).toUpperCase()}
-                          </div>
+                                ? 'bg-gradient-to-tr from-indigo-600 to-slate-800 shadow-xs'
+                                : 'bg-gradient-to-tr from-rose-500 to-slate-600 shadow-xs'
+                            }
+                          />
                           <div>
                             <p className="font-semibold text-slate-800 text-sm">{staff.staff_name}</p>
                             <p className="text-xs text-slate-400">
@@ -997,9 +1063,13 @@ export default function StaffListPage() {
             {/* Modal Header */}
             <div className="px-6 py-4 samagra-hero text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
-                  {viewingStaff.staff_name.charAt(0).toUpperCase()}
-                </div>
+                <UserAvatar
+                  src={viewingStaff.photo_url || viewingStaff.avatar_url}
+                  name={viewingStaff.staff_name}
+                  sizeClass="w-11 h-11"
+                  textClass="font-bold text-base text-white"
+                  bgClass="bg-indigo-600 shadow-sm"
+                />
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-lg text-white">{viewingStaff.staff_name}</h3>
@@ -1656,6 +1726,53 @@ export default function StaffListPage() {
                   </button>
                 </div>
               )}
+
+              {/* Staff Profile Photo Management */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <UserAvatar
+                    src={editPhotoUrl}
+                    name={selectedStaff.staff_name || `${formData.first_name} ${formData.last_name}`.trim()}
+                    sizeClass="w-12 h-12"
+                    textClass="font-bold text-base text-indigo-700"
+                    bgClass="bg-indigo-100 border border-indigo-200"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">Staff Profile Photo</div>
+                    <div className="text-[11px] text-slate-500">
+                      JPG, PNG, or WebP up to 5 MB.
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer transition">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{editPhotoUploading ? 'Uploading...' : editPhotoUrl ? 'Replace Photo' : 'Upload Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={editPhotoUploading}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleEditStaffPhotoUpload(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {editPhotoUrl && (
+                    <button
+                      type="button"
+                      disabled={editPhotoUploading}
+                      onClick={handleRemoveStaffPhoto}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer transition disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* First Name */}
