@@ -53,6 +53,9 @@ const DEFAULT_SCHOOL_BRANDING: SchoolLoginBranding = {
 const REMEMBER_KEY = 'samagra_admin_remember_id';
 const CONTACT_EMAIL = 'samagra0782@gmail.com';
 const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'hq', 'superadmin']);
+const CUSTOM_DOMAIN_SCHOOL_CODES: Record<string, string> = {
+  'dlsc.dlintschool.info': 'DLSC',
+};
 
 interface AdminLoginProps {
   isSuperAdminOnly?: boolean;
@@ -137,7 +140,14 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
     let isCurrent = true;
     if (typeof window === 'undefined') return () => { isCurrent = false; };
 
+    const hostname = window.location.hostname.toLowerCase();
+    const customDomainCode = CUSTOM_DOMAIN_SCHOOL_CODES[hostname];
+
     if (isSuperAdminOnly) {
+      if (customDomainCode) {
+        router.replace('/login');
+        return () => { isCurrent = false; };
+      }
       setPortalStatus('idle');
       setPortalSlug(null);
       setResolvedSchoolCode(null);
@@ -145,7 +155,6 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
       return () => { isCurrent = false; };
     }
 
-    const hostname = window.location.hostname.toLowerCase();
     const searchParams = new URLSearchParams(window.location.search);
     const querySchool = searchParams.get('school') || searchParams.get('portal');
 
@@ -157,20 +166,24 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
                         hostname === '127.0.0.1';
 
     let subdomain = '';
-    const samagraSubMatch = hostname.match(/^([a-z0-9-]+)\.samagraerp\.in$/i);
-    if (samagraSubMatch) {
-      const sub = samagraSubMatch[1].toLowerCase();
-      if (!RESERVED_SUBDOMAINS.has(sub)) {
-        subdomain = sub;
-      }
-    } else if (!isCloudHost) {
-      const hostParts = hostname.split('.');
-      if (hostParts.length > 2 && !RESERVED_SUBDOMAINS.has(hostParts[0])) {
-        subdomain = hostParts[0];
+    if (customDomainCode) {
+      subdomain = customDomainCode;
+    } else {
+      const samagraSubMatch = hostname.match(/^([a-z0-9-]+)\.samagraerp\.in$/i);
+      if (samagraSubMatch) {
+        const sub = samagraSubMatch[1].toLowerCase();
+        if (!RESERVED_SUBDOMAINS.has(sub)) {
+          subdomain = sub;
+        }
+      } else if (!isCloudHost) {
+        const hostParts = hostname.split('.');
+        if (hostParts.length > 2 && !RESERVED_SUBDOMAINS.has(hostParts[0])) {
+          subdomain = hostParts[0];
+        }
       }
     }
 
-    const targetKey = querySchool?.trim().toLowerCase() || subdomain;
+    const targetKey = subdomain || querySchool?.trim().toLowerCase();
 
     if (targetKey && !RESERVED_SUBDOMAINS.has(targetKey)) {
       setPortalSlug(targetKey);
@@ -209,7 +222,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
     }
 
     return () => { isCurrent = false; };
-  }, [isSuperAdminOnly]);
+  }, [isSuperAdminOnly, router]);
 
   const persistRememberMe = (id: string) => {
     try {

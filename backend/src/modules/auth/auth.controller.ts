@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { AuthService } from './auth.service';
 import { AuthenticatedRequest } from '../../types/auth.types';
+import { resolveRequestSchoolCode } from '../../middlewares/auth.middleware';
 
 const loginSchema = z
   .object({
@@ -56,10 +57,24 @@ export class AuthController {
 
       const identifier = (validation.data.identifier || validation.data.username)!;
       const { password } = validation.data;
-      const schoolCode = validation.data.school_code || validation.data.schoolCode;
+      const enforcedSchoolCode = resolveRequestSchoolCode(req);
+      const requestedSchoolCode = validation.data.school_code || validation.data.schoolCode;
       const schoolId = validation.data.school_id || validation.data.schoolId;
+
+      if (
+        enforcedSchoolCode &&
+        requestedSchoolCode &&
+        requestedSchoolCode.toUpperCase() !== enforcedSchoolCode.toUpperCase()
+      ) {
+        res.status(401).json({
+          success: false,
+          error: 'Invalid credentials. Please verify your identifier and password.',
+        });
+        return;
+      }
+
       const result = await AuthService.login(identifier, password, {
-        schoolCode,
+        schoolCode: enforcedSchoolCode || requestedSchoolCode,
         schoolId,
       });
 

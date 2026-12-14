@@ -4,10 +4,16 @@ import React, { createContext, useContext, useEffect, useState, useMemo } from '
 import { api, clearSession, getCurrentUser } from '@/lib/api';
 
 const RESERVED_SUBDOMAINS = new Set(['www', 'admin', 'hq', 'superadmin']);
+const CUSTOM_DOMAIN_SCHOOL_CODES: Record<string, string> = {
+  'dlsc.dlintschool.info': 'DLSC',
+};
 
 function getSubdomainSchoolCode(): string | null {
   if (typeof window === 'undefined') return null;
   const host = window.location.hostname.toLowerCase();
+  if (CUSTOM_DOMAIN_SCHOOL_CODES[host]) {
+    return CUSTOM_DOMAIN_SCHOOL_CODES[host];
+  }
   const match = host.match(/^([a-z0-9-]+)\.samagraerp\.in$/i);
   if (match) {
     const sub = match[1].toLowerCase();
@@ -91,7 +97,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   const [tenant, setTenant] = useState<TenantData | null>(() => {
     if (typeof window === 'undefined') return null;
     const user = getCurrentUser();
-    if (user?.school) {
+    const expectedSubdomainCode = getSubdomainSchoolCode();
+    if (
+      user?.school &&
+      (!expectedSubdomainCode ||
+        (!user?.roles?.includes('SUPER_ADMIN') &&
+          user.school.code?.toUpperCase() === expectedSubdomainCode.toUpperCase()))
+    ) {
       return {
         id: user.school.id,
         name: user.school.name || '',

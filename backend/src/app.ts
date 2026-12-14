@@ -48,6 +48,7 @@ const ALLOWED_EXACT_ORIGINS = new Set([
   'https://samagraerp.in',
   'https://admin.samagraerp.in',
   'https://www.samagraerp.in',
+  'https://dlsc.dlintschool.info',
 ]);
 
 const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [

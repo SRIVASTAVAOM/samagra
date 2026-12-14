@@ -1,9 +1,31 @@
-import { Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.config';
 import { pool } from '../config/db.config';
 import { normalizeEnabledModules } from '../config/modules.registry';
 import { AuthenticatedRequest, TokenPayload, UserRole } from '../types/auth.types';
+
+const CUSTOM_DOMAIN_SCHOOL_CODES: Record<string, string> = {
+  'dlsc.dlintschool.info': 'DLSC',
+};
+
+function extractHostname(rawUrl?: string): string | null {
+  if (!rawUrl || rawUrl === 'null') return null;
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves a pinned school code when the request originates from a dedicated school custom domain. */
+export function resolveRequestSchoolCode(req: Request): string | null {
+  const originHost = extractHostname(typeof req.headers.origin === 'string' ? req.headers.origin : undefined);
+  const refererHost = extractHostname(typeof req.headers.referer === 'string' ? req.headers.referer : undefined);
+  const host = originHost || refererHost;
+  if (!host) return null;
+  return CUSTOM_DOMAIN_SCHOOL_CODES[host] || null;
+}
 
 interface CachedUserStatus {
   isActive: boolean;
@@ -102,8 +124,18 @@ export async function authenticateToken(
     return;
   }
 
+  const enforcedSchoolCode = resolveRequestSchoolCode(req);
+
   // 2. Enforce school/tenant validity and current school status (unless SUPER_ADMIN)
-  if (!cached.roles.includes('SUPER_ADMIN')) {
+  if (cached.roles.includes('SUPER_ADMIN')) {
+    if (enforcedSchoolCode) {
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: Platform Super-Administrators cannot access this school domain.',
+      });
+      return;
+    }
+  } else {
     if (!cached.schoolId) {
       res.status(403).json({
         success: false,
@@ -122,13 +154,23 @@ export async function authenticateToken(
 
     try {
       const schoolResult = await pool.query(
-        'SELECT status, enabled_modules FROM schools WHERE id = $1',
+        'SELECT code, status, enabled_modules FROM schools WHERE id = $1',
         [cached.schoolId]
       );
       if (schoolResult.rows.length === 0 || schoolResult.rows[0].status !== 'ACTIVE') {
         res.status(403).json({
           success: false,
           error: 'Forbidden: School is suspended or inactive.',
+        });
+        return;
+      }
+      if (
+        enforcedSchoolCode &&
+        String(schoolResult.rows[0].code || '').toUpperCase() !== enforcedSchoolCode.toUpperCase()
+      ) {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden: Access denied for this school domain.',
         });
         return;
       }
