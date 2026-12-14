@@ -2,7 +2,6 @@
 
 import React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
@@ -42,6 +41,13 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   }, []);
 
   const isSuperAdmin = user?.roles?.includes('SUPER_ADMIN');
+  const rawLogoUrl = branding?.logoUrl?.trim() || '';
+  const customLogoUrl = rawLogoUrl && rawLogoUrl !== '/logo-icon.png' ? rawLogoUrl : '';
+  const [logoFailed, setLogoFailed] = React.useState(false);
+  React.useEffect(() => {
+    setLogoFailed(false);
+  }, [customLogoUrl]);
+  const logoSrc = !isSuperAdmin && !logoFailed && customLogoUrl ? customLogoUrl : '/samagra-mark.png';
 
   const handleLogout = () => {
     const wasSuper = isSuperAdmin;
@@ -84,7 +90,7 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
           borderBottom: '1px solid rgba(255,255,255,0.08)',
           flexShrink: 0,
         }}>
-          {/* Samagra logo badge */}
+          {/* School / Samagra logo badge */}
           <div style={{
             width: 36, height: 36, borderRadius: 10,
             background: '#fff',
@@ -92,7 +98,14 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
             flexShrink: 0, overflow: 'hidden',
             boxShadow: '0 0 0 1px rgba(255,255,255,0.12)',
           }}>
-            <Image src="/samagra-mark.png" alt="Samagra" width={32} height={32} priority />
+            <img
+              src={logoSrc}
+              alt={branding?.name || 'Samagra'}
+              onError={() => {
+                if (logoSrc !== '/samagra-mark.png') setLogoFailed(true);
+              }}
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
+            />
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ color: '#fff', fontWeight: 700, fontSize: 14, letterSpacing: '-0.01em', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

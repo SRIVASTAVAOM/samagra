@@ -2,7 +2,6 @@
 
 import React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Menu } from 'lucide-react';
 import { clearSession, getCurrentUser } from '@/lib/api';
@@ -40,6 +39,13 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
 
   const isSuperAdmin = !!user?.roles?.includes('SUPER_ADMIN');
   const teacher = isTeacherOnly(user?.roles);
+  const rawLogoUrl = branding?.logoUrl?.trim() || '';
+  const customLogoUrl = rawLogoUrl && rawLogoUrl !== '/logo-icon.png' ? rawLogoUrl : '';
+  const [logoFailed, setLogoFailed] = React.useState(false);
+  React.useEffect(() => {
+    setLogoFailed(false);
+  }, [customLogoUrl]);
+  const logoSrc = !isSuperAdmin && !logoFailed && customLogoUrl ? customLogoUrl : '/samagra-mark.png';
   React.useEffect(() => {
     const onModulesUpdated = () => setSchoolModules(getStoredSchoolEnabledModules());
     window.addEventListener(SCHOOL_MODULES_UPDATED_EVENT, onModulesUpdated);
@@ -93,7 +99,14 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
         className="flex items-center gap-2 min-w-0 shrink-0 mr-2 rounded-xl"
       >
         <span className="w-11 h-11 rounded-xl bg-white ring-1 ring-[#cfe3fb] flex items-center justify-center overflow-hidden shrink-0">
-          <Image src="/samagra-mark.png" alt="Samagra" width={38} height={38} priority />
+          <img
+            src={logoSrc}
+            alt={branding?.name || 'Samagra'}
+            onError={() => {
+              if (logoSrc !== '/samagra-mark.png') setLogoFailed(true);
+            }}
+            className="h-[38px] w-[38px] shrink-0 rounded-lg object-contain"
+          />
         </span>
         <span className="min-w-0 hidden sm:block">
           <span className="block text-[#0f1d3a] font-bold text-base leading-tight truncate max-w-[170px]">
