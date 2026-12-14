@@ -127,6 +127,136 @@ function formatSectionName(name?: string | null): string {
   return clean.toLowerCase().startsWith('section') ? clean : `Section ${clean}`;
 }
 
+type MasterSectionItem = { id: string; name: string };
+type MasterClassItem = { id: string; name: string; sections: MasterSectionItem[] };
+
+const MASTER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MASTER_SECTION_PREFIX_RE = /^(?:section|sec)\.?\s*[-:_]?\s*/i;
+const MASTER_NUMERIC_CLASS_RE = /^(?:(?:class|cls|std|standard|grade|grd)\.?\s*[-_]?\s*)?0*(\d{1,2})(?:\s*(?:st|nd|rd|th))?$/i;
+
+const cleanMasterVal = (v: unknown) => String(v ?? '').trim().replace(/\s+/g, ' ');
+const normMasterVal = (v: unknown) => cleanMasterVal(v).toLowerCase();
+const normMasterSecKey = (v: string) => normMasterVal(cleanMasterVal(v).replace(MASTER_SECTION_PREFIX_RE, ''));
+const compactMasterClassKey = (v: string) => cleanMasterVal(v).toLowerCase().replace(/[.\-_\s]+/g, '');
+const numericMasterClassKey = (v: string): string | null => {
+  const m = cleanMasterVal(v).match(MASTER_NUMERIC_CLASS_RE);
+  return m ? `num:${Number(m[1])}` : null;
+};
+
+function findMasterSection(cls: MasterClassItem, rawSection: unknown): { ok: true; sec: MasterSectionItem | null } | { ok: false } {
+  const s = cleanMasterVal(rawSection);
+  if (!s) return { ok: true, sec: null };
+  const exact = MASTER_UUID_RE.test(s)
+    ? cls.sections.find((x) => x.id === s)
+    : cls.sections.find((x) => normMasterVal(x.name) === normMasterVal(s));
+  if (exact) return { ok: true, sec: exact };
+  const key = normMasterSecKey(s);
+  if (key) {
+    const matches = cls.sections.filter((x) => normMasterSecKey(x.name) === key);
+    if (matches.length === 1) return { ok: true, sec: matches[0] };
+  }
+  return { ok: false };
+}
+
+function findMasterClass(activeList: MasterClassItem[], rawToken: string): MasterClassItem | null {
+  const c = cleanMasterVal(rawToken);
+  if (!c) return null;
+  if (MASTER_UUID_RE.test(c)) return activeList.find((x) => x.id === c) ?? null;
+
+  const norm = normMasterVal(c);
+  const exact = activeList.filter((x) => normMasterVal(x.name) === norm);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+
+  const ck = compactMasterClassKey(c);
+  if (ck) {
+    const compactMatches = activeList.filter((x) => compactMasterClassKey(x.name) === ck);
+    if (compactMatches.length === 1) return compactMatches[0];
+    if (compactMatches.length > 1) return null;
+  }
+
+  const nk = numericMasterClassKey(c);
+  if (nk) {
+    const numMatches = activeList.filter((x) => numericMasterClassKey(x.name) === nk);
+    if (numMatches.length === 1) return numMatches[0];
+    if (numMatches.length > 1) return null;
+  }
+  return null;
+}
+
+function splitMasterTrailingSection(cleanedClass: string): Array<{ prefix: string; suffix: string }> {
+  const out: Array<{ prefix: string; suffix: string }> = [];
+  const seen = new Set<string>();
+  const add = (p: string, s: string) => {
+    const cp = cleanMasterVal(p);
+    const cs = cleanMasterVal(s);
+    if (!cp || !cs) return;
+    const k = `${cp}\0${cs}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push({ prefix: cp, suffix: cs });
+    }
+  };
+  const m1 = cleanedClass.match(/^(.+?)\s*[-:_/]\s*((?:(?:section|sec)\.?\s*[-:_]?\s*)?[^-:_/\s]+)$/i);
+  if (m1) add(m1[1], m1[2]);
+  const m2 = cleanedClass.match(/^(.+?)\s+((?:section|sec)\.?\s*[-:_]?\s*\S+)$/i);
+  if (m2) add(m2[1], m2[2]);
+  const m3 = cleanedClass.match(/^(.+?)\s+(\S+)$/);
+  if (m3) add(m3[1], m3[2]);
+  return out;
+}
+
+type MasterRowMatch =
+  | { matched: true; cls: MasterClassItem; sec: MasterSectionItem | null }
+  | { matched: false; kind: 'class'; rawClass: string }
+  | { matched: false; kind: 'section'; cls: MasterClassItem; rawSection: string };
+
+function matchCsvRowAgainstMaster(activeList: MasterClassItem[], rawClass: unknown, rawSection: unknown): MasterRowMatch {
+  const c = cleanMasterVal(rawClass);
+  const s = cleanMasterVal(rawSection);
+  if (!c) return { matched: false, kind: 'class', rawClass: '' };
+
+  const directCls = findMasterClass(activeList, c);
+  if (directCls) {
+    const secRes = findMasterSection(directCls, s);
+    return secRes.ok
+      ? { matched: true, cls: directCls, sec: secRes.sec }
+      : { matched: false, kind: 'section', cls: directCls, rawSection: s };
+  }
+
+  const splitHits: Array<{ cls: MasterClassItem; sec: MasterSectionItem }> = [];
+  const seen = new Set<string>();
+  for (const { prefix, suffix } of splitMasterTrailingSection(c)) {
+    const cls = findMasterClass(activeList, prefix);
+    if (!cls) continue;
+    const suffixSec = findMasterSection(cls, suffix);
+    if (!suffixSec.ok || !suffixSec.sec) continue;
+    if (!s) {
+      const k = `${cls.id}:${suffixSec.sec.id}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        splitHits.push({ cls, sec: suffixSec.sec });
+      }
+      continue;
+    }
+    const explicitSec = findMasterSection(cls, s);
+    if (explicitSec.ok && explicitSec.sec && explicitSec.sec.id === suffixSec.sec.id) {
+      const k = `${cls.id}:${explicitSec.sec.id}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        splitHits.push({ cls, sec: explicitSec.sec });
+      }
+    }
+  }
+  if (splitHits.length === 1) {
+    return { matched: true, cls: splitHits[0].cls, sec: splitHits[0].sec };
+  }
+  return { matched: false, kind: 'class', rawClass: c };
+}
+
+const getCsvRowClass = (row: Record<string, unknown>) => String(row.class_name || row.class || row.adm_class || '').trim();
+const getCsvRowSection = (row: Record<string, unknown>) => String(row.section_name || row.section || row.sec || '').trim();
+
 export default function StudentsDirectoryPage() {
   const [students, setStudents] = useState<any[]>([]);
   // Session-wise list: '' = current session. Old sessions are view-only for class/section.
@@ -135,15 +265,23 @@ export default function StudentsDirectoryPage() {
   const viewSession = resolveSession(sessions, sessionId);
   const isOldSession = !!viewSession && !viewSession.is_current;
   // Class & Section master: new admissions only into active classes and sections
-  const [masterActive, setMasterActive] = useState<{ classes: Set<string>; sections: Set<string> } | null>(null);
+  const [masterActive, setMasterActive] = useState<{ classes: Set<string>; sections: Set<string>; list: MasterClassItem[] } | null>(null);
   useEffect(() => {
     let live = true;
-    apiRequest<{ classes: { id: string; is_active: boolean; sections: { id: string; is_active: boolean }[] }[] }>('/class-master')
+    apiRequest<{ classes: { id: string; name: string; is_active: boolean; sections: { id: string; name: string; is_active: boolean }[] }[] }>('/class-master')
       .then((m) => {
         if (!live) return;
+        const activeList: MasterClassItem[] = (m.classes || [])
+          .filter((c) => c.is_active)
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            sections: (c.sections || []).filter((x) => x.is_active).map((x) => ({ id: x.id, name: x.name })),
+          }));
         setMasterActive({
-          classes: new Set(m.classes.filter((c) => c.is_active).map((c) => c.id)),
-          sections: new Set(m.classes.flatMap((c) => c.sections.filter((x) => x.is_active).map((x) => x.id))),
+          classes: new Set(activeList.map((c) => c.id)),
+          sections: new Set(activeList.flatMap((c) => c.sections.map((x) => x.id))),
+          list: activeList,
         });
       })
       .catch(() => { /* older server: show every class */ });
@@ -592,14 +730,14 @@ export default function StudentsDirectoryPage() {
             rowObj.class_name ||
             rowObj.classname ||
             rowObj.grade ||
-            'Grade 10';
+            '';
 
           const secName =
             rowObj.sec ||
             rowObj.section ||
             rowObj.section_name ||
             rowObj.sec_name ||
-            'Section A';
+            '';
 
           const phone =
             rowObj.mobile ||
@@ -667,6 +805,110 @@ export default function StudentsDirectoryPage() {
       }
     };
     reader.readAsText(file);
+  };
+
+  const unmatchedCsv = useMemo(() => {
+    const empty = {
+      classes: [] as Array<{ rawClass: string; count: number }>,
+      sections: [] as Array<{ classId: string; className: string; rawSection: string; count: number; options: MasterSectionItem[] }>,
+    };
+    if (!masterActive?.list || csvPreview.length === 0) return empty;
+    const classCounts = new Map<string, number>();
+    const sectionMap = new Map<string, { classId: string; className: string; rawSection: string; count: number; options: MasterSectionItem[] }>();
+    for (const row of csvPreview) {
+      const m = matchCsvRowAgainstMaster(masterActive.list, getCsvRowClass(row), getCsvRowSection(row));
+      if (m.matched) continue;
+      if (m.kind === 'class') {
+        classCounts.set(m.rawClass, (classCounts.get(m.rawClass) || 0) + 1);
+      } else {
+        const key = `${m.cls.id}\0${m.rawSection}`;
+        const existing = sectionMap.get(key);
+        if (existing) existing.count += 1;
+        else sectionMap.set(key, { classId: m.cls.id, className: m.cls.name, rawSection: m.rawSection, count: 1, options: m.cls.sections });
+      }
+    }
+    return {
+      classes: Array.from(classCounts.entries()).map(([rawClass, count]) => ({ rawClass, count })),
+      sections: Array.from(sectionMap.values()),
+    };
+  }, [csvPreview, masterActive]);
+
+  const applyUnmatchedClassMapping = (rawClass: string, targetClassName: string) => {
+    if (!targetClassName || !masterActive?.list) return;
+    setBulkError(null);
+    setCsvPreview((prev) =>
+      prev.map((row) => {
+        const m = matchCsvRowAgainstMaster(masterActive.list, getCsvRowClass(row), getCsvRowSection(row));
+        if (!m.matched && m.kind === 'class' && m.rawClass === rawClass) {
+          return { ...row, class_name: targetClassName, class: targetClassName };
+        }
+        return row;
+      })
+    );
+  };
+
+  const applyUnmatchedSectionMapping = (classId: string, rawSection: string, targetSectionName: string) => {
+    if (!targetSectionName || !masterActive?.list) return;
+    setBulkError(null);
+    setCsvPreview((prev) =>
+      prev.map((row) => {
+        const m = matchCsvRowAgainstMaster(masterActive.list, getCsvRowClass(row), getCsvRowSection(row));
+        if (!m.matched && m.kind === 'section' && m.cls.id === classId && m.rawSection === rawSection) {
+          return { ...row, section_name: targetSectionName, sec: targetSectionName };
+        }
+        return row;
+      })
+    );
+  };
+
+  const renderUnmatchedMappingCard = () => {
+    if (!masterActive?.list || (unmatchedCsv.classes.length === 0 && unmatchedCsv.sections.length === 0)) return null;
+    return (
+      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3 text-xs text-amber-950">
+        <div className="flex items-center gap-2 font-bold text-amber-900">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>Fix Unmatched Classes / Sections Before Upload</span>
+        </div>
+        <div className="space-y-2">
+          {unmatchedCsv.classes.map((item) => (
+            <div key={`cls-${item.rawClass}`} className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-amber-200 rounded-lg px-3 py-2">
+              <span className="font-medium text-amber-950">
+                CSV Class &apos;{item.rawClass || '(blank)'}&apos; ({item.count} rows)
+              </span>
+              <select
+                aria-label={`Map CSV Class ${item.rawClass || 'blank'}`}
+                defaultValue=""
+                onChange={(e) => applyUnmatchedClassMapping(item.rawClass, e.target.value)}
+                className="h-8 px-2.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-amber-400"
+              >
+                <option value="" disabled>Select master class...</option>
+                {masterActive.list.map((c) => (
+                  <option key={c.id} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+          {unmatchedCsv.sections.map((item) => (
+            <div key={`sec-${item.classId}-${item.rawSection}`} className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-amber-200 rounded-lg px-3 py-2">
+              <span className="font-medium text-amber-950">
+                CSV Section &apos;{item.rawSection}&apos; in {item.className} ({item.count} rows)
+              </span>
+              <select
+                aria-label={`Map CSV Section ${item.rawSection} in ${item.className}`}
+                defaultValue=""
+                onChange={(e) => applyUnmatchedSectionMapping(item.classId, item.rawSection, e.target.value)}
+                className="h-8 px-2.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-amber-400"
+              >
+                <option value="" disabled>{item.options.length ? 'Select master section...' : 'No active sections'}</option>
+                {item.options.map((s) => (
+                  <option key={s.id} value={s.name}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   const handleExecuteBulkUpload = async () => {
@@ -3233,6 +3475,7 @@ export default function StudentsDirectoryPage() {
                     )}
                   </button>
                 </div>
+                {renderUnmatchedMappingCard()}
                 <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-72">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-100 text-slate-700 sticky top-0">
@@ -3252,8 +3495,8 @@ export default function StudentsDirectoryPage() {
                           <td className="p-2.5 font-mono text-slate-400">{idx + 1}</td>
                           <td className="p-2.5 font-semibold text-slate-800">{row.stu_name || row.name || row.first_name}</td>
                           <td className="p-2.5 font-mono text-slate-700">{row.adm_no || row.admission_number || row.id}</td>
-                          <td className="p-2.5">{row.class || row.adm_class || 'Class 7'}</td>
-                          <td className="p-2.5">{row.sec || row.section || 'A'}</td>
+                          <td className="p-2.5">{row.class_name || row.class || row.adm_class || '—'}</td>
+                          <td className="p-2.5">{row.section_name || row.sec || row.section || '—'}</td>
                           <td className="p-2.5">{row.fat_name || row.father_name || '—'}</td>
                           <td className="p-2.5 font-mono">{row.mobile || row.phone || '—'}</td>
                         </tr>
@@ -4119,6 +4362,7 @@ export default function StudentsDirectoryPage() {
               {/* Preview Table */}
               {csvPreview.length > 0 && (
                 <div className="space-y-2">
+                  {renderUnmatchedMappingCard()}
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                     <span>Detected Records Preview ({csvPreview.length} students found)</span>
                     <span className="text-[11px] font-normal text-slate-500">
@@ -4143,7 +4387,7 @@ export default function StudentsDirectoryPage() {
                             <td className="px-3 py-2 font-medium text-slate-900">{row.first_name} {row.last_name}</td>
                             <td className="px-3 py-2">
                               <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[10px]">
-                                {row.class_name} - {row.section_name}
+                                {row.class_name || '—'}{row.section_name ? ` - ${row.section_name}` : ''}
                               </span>
                             </td>
                             <td className="px-3 py-2 font-mono">{row.roll_no || '—'}</td>
