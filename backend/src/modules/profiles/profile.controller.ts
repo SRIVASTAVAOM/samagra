@@ -4,9 +4,10 @@ import multer from 'multer';
 import path from 'path';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { ProfileService } from './profile.service';
+import { validateUploadedFile } from '../../utils/fileValidation';
 
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024;
-const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const ALLOWED_PHOTO_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
 const photoUploadMulter = multer({
@@ -145,28 +146,6 @@ function readRawRequestBuffer(req: AuthenticatedRequest): Promise<Buffer> {
   });
 }
 
-function validateImageSignature(buffer: Buffer, ext: string): string | null {
-  const isJpg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  const isPng =
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47;
-  const isWebp =
-    buffer.length >= 12 &&
-    buffer.slice(0, 4).toString('ascii') === 'RIFF' &&
-    buffer.slice(8, 12).toString('ascii') === 'WEBP';
-
-  if (isJpg && (ext === '.jpg' || ext === '.jpeg' || !ext)) return 'image/jpeg';
-  if (isPng && (ext === '.png' || !ext)) return 'image/png';
-  if (isWebp && (ext === '.webp' || !ext)) return 'image/webp';
-  if (isJpg) return 'image/jpeg';
-  if (isPng) return 'image/png';
-  if (isWebp) return 'image/webp';
-  return null;
-}
-
 export class ProfileController {
   static async getStudentProfile(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -238,34 +217,24 @@ export class ProfileController {
         return;
       }
 
-      const safeName = path
-        .basename(fileName || `${options.defaultPrefix}_${Date.now()}.jpg`)
-        .replace(/[^a-zA-Z0-9._-]/g, '_');
-      const ext = path.extname(safeName).toLowerCase();
-      if (ext && !ALLOWED_IMAGE_EXTS.includes(ext)) {
+      const validation = validateUploadedFile({
+        buffer,
+        fileName,
+        allowedMimes: ALLOWED_PHOTO_MIMES,
+        declaredMime: detectedMime,
+      });
+      if (!validation.valid) {
         res.status(400).json({
           success: false,
-          error: 'Invalid photo format. Only JPEG, PNG, and WebP images are allowed.',
-        });
-        return;
-      }
-
-      const normalizedDetectedMime = detectedMime ? detectedMime.split(';')[0].trim().toLowerCase() : '';
-      const validMime =
-        validateImageSignature(buffer, ext) ||
-        (ALLOWED_IMAGE_MIMES.includes(normalizedDetectedMime) ? normalizedDetectedMime : null);
-      if (!validMime) {
-        res.status(400).json({
-          success: false,
-          error: 'File content does not match a supported image format (JPEG, PNG, WebP).',
+          error: validation.error,
         });
         return;
       }
 
       const updated = await options.onUpload({
         buffer,
-        fileName: safeName,
-        mimeType: validMime,
+        fileName: validation.safeFileName,
+        mimeType: validation.verifiedMime,
       });
 
       res.status(200).json({
@@ -321,7 +290,7 @@ export class ProfileController {
         (req.query.fileName as string) ||
         (req.query.filename as string) ||
         (req.headers['x-file-name'] as string) ||
-        `${options.defaultPrefix}_${Date.now()}.jpg`;
+        `${options.defaultPrefix}_${Date.now()}${contentType.includes('image/png') ? '.png' : contentType.includes('image/webp') ? '.webp' : '.jpg'}`;
       await processBuffer(buffer, rawName, contentType);
     } catch (error: any) {
       handleServiceError(error);

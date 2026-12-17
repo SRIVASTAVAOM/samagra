@@ -132,7 +132,7 @@ export async function schoolModuleGuard(req: Request, res: Response, next: NextF
   if (!h?.startsWith('Bearer ')) return next();
   let user: TokenPayload;
   try {
-    user = jwt.verify(h.slice(7), env.JWT_SECRET) as TokenPayload;
+    user = jwt.verify(h.slice(7), env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
   } catch {
     return next();
   }
@@ -168,7 +168,7 @@ export async function menuAccessGuard(req: Request, res: Response, next: NextFun
   const h = req.headers.authorization;
   if (!h?.startsWith('Bearer ')) return next();
   let user: TokenPayload;
-  try { user = jwt.verify(h.slice(7), env.JWT_SECRET) as TokenPayload; } catch { return next(); }
+  try { user = jwt.verify(h.slice(7), env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload; } catch { return next(); }
   if (!user?.roles?.includes('ADMIN') || user.roles.includes('SUPER_ADMIN')) return next();
   const rule = ruleFor(req.method, req.path);
   if (!rule || rule.keys === null) return next();

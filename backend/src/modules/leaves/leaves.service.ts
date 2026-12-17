@@ -81,10 +81,13 @@ export class LeavesService {
   }
 
   static async getStaffWingLeaves(user: TokenPayload) {
+    if (!user.schoolId) {
+      throw new Error('FORBIDDEN_SCOPE');
+    }
     if (!user.wingId) {
       throw new Error('WING_NOT_ASSIGNED');
     }
-    return await LeavesRepository.getStaffLeavesByWingId(user.wingId);
+    return await LeavesRepository.getStaffLeavesByWingId(user.schoolId, user.wingId);
   }
 
   static async getAllStaffLeavesForManagement(
@@ -102,7 +105,7 @@ export class LeavesService {
     leaveId: string,
     recommendation: string
   ) {
-    if (!user.profileId || !user.wingId) {
+    if (!user.profileId || !user.wingId || !user.schoolId) {
       throw new Error('COORDINATOR_CONTEXT_MISSING');
     }
 
@@ -111,8 +114,8 @@ export class LeavesService {
       throw new Error('LEAVE_NOT_FOUND');
     }
 
-    // Wing Scope Check: Teacher must be in Coordinator's assigned wing
-    if (leave.wing_id !== user.wingId) {
+    // Tenant + Wing Scope Check: Teacher must belong to the same school and Coordinator's wing
+    if (leave.school_id !== user.schoolId || leave.wing_id !== user.wingId) {
       throw new Error('FORBIDDEN_SCOPE');
     }
 
@@ -126,6 +129,7 @@ export class LeavesService {
     }
 
     await LeavesRepository.recommendStaffLeave(
+      user.schoolId,
       leaveId,
       user.profileId,
       recommendation.trim()
@@ -144,12 +148,16 @@ export class LeavesService {
       throw new Error('FORBIDDEN_ROLE');
     }
 
+    if (!user.schoolId) {
+      throw new Error('FORBIDDEN_SCOPE');
+    }
+
     const leave = await LeavesRepository.getStaffLeaveById(leaveId);
     if (!leave) {
       throw new Error('LEAVE_NOT_FOUND');
     }
 
-    if (user.schoolId && leave.school_id !== user.schoolId) {
+    if (leave.school_id !== user.schoolId) {
       throw new Error('FORBIDDEN_SCOPE');
     }
 
@@ -158,6 +166,7 @@ export class LeavesService {
     }
 
     await LeavesRepository.sanctionStaffLeave(
+      user.schoolId,
       leaveId,
       user.userId,
       decision,
@@ -267,6 +276,10 @@ export class LeavesService {
     sectionId?: string,
     filters?: StudentLeaveFilters
   ) {
+    if (!user.schoolId) {
+      throw new Error('FORBIDDEN_SCOPE');
+    }
+
     const combinedFilters: StudentLeaveFilters = {
       ...(filters || {}),
       status: 'PENDING',
@@ -277,7 +290,7 @@ export class LeavesService {
 
     if (isManagementOrAdmin) {
       if (classId && sectionId) {
-        return await LeavesRepository.getClassStudentLeaves(classId, sectionId, combinedFilters);
+        return await LeavesRepository.getClassStudentLeaves(user.schoolId, classId, sectionId, combinedFilters);
       }
       return await LeavesRepository.getAllSchoolStudentLeaves(user.schoolId, combinedFilters);
     }
@@ -285,11 +298,16 @@ export class LeavesService {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId);
+    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
     if (!homeroom) {
       throw new Error('NOT_CLASS_TEACHER');
     }
-    return await LeavesRepository.getClassStudentLeaves(homeroom.class_id, homeroom.section_id, combinedFilters);
+    return await LeavesRepository.getClassStudentLeaves(
+      user.schoolId,
+      homeroom.class_id,
+      homeroom.section_id,
+      combinedFilters
+    );
   }
 
   static async getClassStudentLeaves(
@@ -298,13 +316,17 @@ export class LeavesService {
     sectionId?: string,
     filters?: StudentLeaveFilters
   ) {
+    if (!user.schoolId) {
+      throw new Error('FORBIDDEN_SCOPE');
+    }
+
     const isManagementOrAdmin = user.roles.some((r) =>
       ['ADMIN', 'SUPER_ADMIN'].includes(r)
     );
 
     if (isManagementOrAdmin) {
       if (classId && sectionId) {
-        return await LeavesRepository.getClassStudentLeaves(classId, sectionId, filters);
+        return await LeavesRepository.getClassStudentLeaves(user.schoolId, classId, sectionId, filters);
       }
       return await LeavesRepository.getAllSchoolStudentLeaves(user.schoolId, filters);
     }
@@ -312,11 +334,16 @@ export class LeavesService {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId);
+    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
     if (!homeroom) {
       throw new Error('NOT_CLASS_TEACHER');
     }
-    return await LeavesRepository.getClassStudentLeaves(homeroom.class_id, homeroom.section_id, filters);
+    return await LeavesRepository.getClassStudentLeaves(
+      user.schoolId,
+      homeroom.class_id,
+      homeroom.section_id,
+      filters
+    );
   }
 
   static async updateStudentLeaveStatus(
@@ -356,7 +383,7 @@ export class LeavesService {
         throw new Error('PROFILE_NOT_FOUND');
       }
 
-      const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId);
+      const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
       if (!homeroom) {
         throw new Error('NOT_CLASS_TEACHER');
       }

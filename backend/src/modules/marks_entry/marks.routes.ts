@@ -39,9 +39,9 @@ router.get('/my-results', authenticateToken as any, requireRole(['STUDENT']) as 
     SELECT m.test_key, m.subject_key, m.marks, m.is_absent, m.updated_at,
            g.structure
       FROM exam_marks m
-      JOIN fee_enrollments se ON se.student_id = m.student_id AND se.session_id = m.session_id
+      JOIN fee_enrollments se ON se.student_id = m.student_id AND se.session_id = m.session_id AND se.school_id = m.school_id
       JOIN exam_group_classes gc ON gc.session_id = m.session_id AND gc.class_id = se.class_id
-      JOIN exam_groups g ON g.id = gc.group_id
+      JOIN exam_groups g ON g.id = gc.group_id AND g.school_id = m.school_id
      WHERE m.school_id = $1 AND m.session_id = $2 AND m.student_id = $3
      ORDER BY m.test_key, m.subject_key`, [u.schoolId, sessionId, u.profileId]);
   ok(res, { sessionId, results: rows });
@@ -142,7 +142,7 @@ router.get('/context', h(async (req, res) => {
   const rows = await many(pool, `
     SELECT c.id AS class_id, c.name AS class_name, g.group_id, g.structure,
            s.id AS section_id, s.name AS section_name,
-           COALESCE((SELECT json_agg(l.test_key ORDER BY l.test_key) FROM exam_locks l WHERE l.session_id = $2 AND l.class_id = c.id), '[]') AS locked
+           COALESCE((SELECT json_agg(l.test_key ORDER BY l.test_key) FROM exam_locks l WHERE l.school_id = $1 AND l.session_id = $2 AND l.class_id = c.id), '[]') AS locked
       FROM classes c
       JOIN sections s ON s.class_id = c.id
       LEFT JOIN LATERAL (
@@ -235,15 +235,15 @@ router.get('/context', h(async (req, res) => {
 
 router.get('/sheet', h(async (req, res) => {
   const q = sheetQ.parse(req.query);
-  const { scope, group, names } = await open(req, pool, q);
+  const { w, scope, group, names } = await open(req, pool, q);
   const { term, test } = testOf(group, q.testKey);
   const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey, q.subjectId);
-  const students = await studentsOf(pool, req.user!.schoolId, q.sessionId, q.classId, q.sectionId);
-  const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`,
-    [q.sessionId, q.testKey, students.map((s) => s.id)]);
+  const students = await studentsOf(pool, w.schoolId, q.sessionId, q.classId, q.sectionId);
+  const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE school_id = $4 AND session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`,
+    [q.sessionId, q.testKey, students.map((s) => s.id), w.schoolId]);
   const marks: Record<string, Record<string, number | 'AB'>> = {};
   for (const r of rows) (marks[r.student_id] ??= {})[r.subject_key] = r.is_absent ? 'AB' : Number(r.marks);
-  const lock = await isLocked(pool, q.sessionId, q.classId, q.testKey);
+  const lock = await isLocked(pool, w.schoolId, q.sessionId, q.classId, q.testKey);
   const status = sheetIssues(scope, q.classId, q.sectionId, test.name, subjects.length, students.length, !!lock);
   ok(res, {
     configured: true,
@@ -263,7 +263,7 @@ type Entry = { studentId: string; subjectKey: string; value: unknown };
 /** Checks every cell first; saves only when all are fine. Returns how many cells changed. */
 async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<typeof sheetQ>, entries: Entry[], action: 'MARKS' | 'IMPORT', rowLabel?: (e: Entry) => string) {
   const { term, test } = testOf(group, q.testKey);
-  if (await isLocked(c, q.sessionId, q.classId, q.testKey)) {
+  if (await isLocked(c, w.schoolId, q.sessionId, q.classId, q.testKey)) {
     throw new AppError(423, 'LOCKED', `${test.name} is locked for this class. Ask the admin to unlock it`);
   }
   const students = new Map((await studentsOf(c, w.schoolId, q.sessionId, q.classId, q.sectionId)).map((s) => [s.id, s]));
@@ -294,8 +294,8 @@ async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<t
     throw badRequest('INVALID_MARKS', `Nothing was saved: ${errors.length} cell${errors.length === 1 ? ' has' : 's have'} a problem. ${first.join('; ')}${errors.length > 8 ? ' …' : ''}`, errors);
   }
   const old = new Map((await many(c, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks
-      WHERE session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
-    [q.sessionId, q.testKey, [...new Set(valid.map((x) => x.e.studentId))]])).map((r) => [`${r.student_id}|${r.subject_key}`, r]));
+      WHERE school_id = $4 AND session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
+    [q.sessionId, q.testKey, [...new Set(valid.map((x) => x.e.studentId))], w.schoolId])).map((r) => [`${r.student_id}|${r.subject_key}`, r]));
   const logs: string[] = [];
   for (const { e, v } of valid) {
     const before = old.get(`${e.studentId}|${e.subjectKey}`);
@@ -303,7 +303,7 @@ async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<t
     const now = v === null ? 'blank' : v.absent ? 'AB' : String(v.marks);
     if (was === now) continue;
     if (v === null) {
-      await c.query('DELETE FROM exam_marks WHERE session_id = $1 AND student_id = $2 AND test_key = $3 AND subject_key = $4', [q.sessionId, e.studentId, q.testKey, e.subjectKey]);
+      await c.query('DELETE FROM exam_marks WHERE school_id = $5 AND session_id = $1 AND student_id = $2 AND test_key = $3 AND subject_key = $4', [q.sessionId, e.studentId, q.testKey, e.subjectKey, w.schoolId]);
     } else {
       await c.query(`
         INSERT INTO exam_marks (school_id, session_id, group_id, class_id, section_id, student_id, term_key, test_key, subject_key, marks, is_absent, updated_by)
@@ -334,12 +334,12 @@ router.put('/sheet', h(async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/excel', h(async (req, res) => {
   const q = sheetQ.parse(req.query);
-  const { scope, group, names } = await open(req, pool, q);
+  const { w, scope, group, names } = await open(req, pool, q);
   const { term, test } = testOf(group, q.testKey);
   const subjects = subjectsFor(group, scope, q.classId, q.sectionId, q.testKey, q.subjectId).filter((s) => s.editable);
   if (!subjects.length) throw badRequest('NO_SUBJECTS', 'You have no subject to enter in this test');
-  const students = await studentsOf(pool, req.user!.schoolId, q.sessionId, q.classId, q.sectionId);
-  const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`, [q.sessionId, q.testKey, students.map((s) => s.id)]);
+  const students = await studentsOf(pool, w.schoolId, q.sessionId, q.classId, q.sectionId);
+  const rows = await many(pool, `SELECT student_id, subject_key, marks, is_absent FROM exam_marks WHERE school_id = $4 AND session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[])`, [q.sessionId, q.testKey, students.map((s) => s.id), w.schoolId]);
   const marks = new Map(rows.map((r) => [`${r.student_id}|${r.subject_key}`, r.is_absent ? 'AB' : Number(r.marks)]));
   const y = await session(pool, req.user!.schoolId, q.sessionId);
   const buf = await buildMarksExcel({
@@ -392,14 +392,14 @@ router.post('/excel', (req, res: Response, next: NextFunction) => {
 // ---------------------------------------------------------------------------
 router.get('/term', h(async (req, res) => {
   const q = termQ.parse(req.query);
-  const { scope, group, names } = await open(req, pool, q);
+  const { w, scope, group, names } = await open(req, pool, q);
   const term = termOf(group, q.termKey);
-  const students = await studentsOf(pool, req.user!.schoolId, q.sessionId, q.classId, q.sectionId);
+  const students = await studentsOf(pool, w.schoolId, q.sessionId, q.classId, q.sectionId);
   const data = await many(pool, `SELECT student_id, days_present, working_days, remark, grades FROM exam_term_data
-      WHERE session_id = $1 AND term_key = $2 AND student_id = ANY($3::uuid[])`, [q.sessionId, q.termKey, students.map((s) => s.id)]);
+      WHERE school_id = $4 AND session_id = $1 AND term_key = $2 AND student_id = ANY($3::uuid[])`, [q.sessionId, q.termKey, students.map((s) => s.id), w.schoolId]);
   const coSubjects = group.structure.subjects.filter((s) => s.kind === 'CO_SCHOLASTIC').map((s) => ({ key: s.key, name: s.name }));
   const scale = group.co_scholastic_scale_id
-    ? await one(pool, 'SELECT bands FROM exam_grade_scales WHERE id = $1', [group.co_scholastic_scale_id]) : null;
+    ? await one(pool, 'SELECT bands FROM exam_grade_scales WHERE id = $1 AND school_id = $2', [group.co_scholastic_scale_id, w.schoolId]) : null;
   const grades = scale ? (scale.bands as { grade: string; description?: string }[]).map((b) => ({ grade: b.grade, description: b.description ?? '' }))
     : ['A', 'B', 'C', 'D', 'E'].map((g) => ({ grade: g, description: '' }));
   // Automatic attendance from the attendance register between the term dates
@@ -407,8 +407,8 @@ router.get('/term', h(async (req, res) => {
   if (term.attendance.mode === 'AUTO' && term.attendance.from && term.attendance.to) {
     const a = await many(pool, `
       SELECT student_id, count(*) FILTER (WHERE status = 'PRESENT')::int AS present, count(*)::int AS total
-        FROM student_attendance_records WHERE student_id = ANY($1::uuid[]) AND attendance_date BETWEEN $2 AND $3 GROUP BY student_id`,
-      [students.map((s) => s.id), term.attendance.from, term.attendance.to]);
+        FROM student_attendance_records WHERE school_id = $4 AND student_id = ANY($1::uuid[]) AND attendance_date BETWEEN $2 AND $3 GROUP BY student_id`,
+      [students.map((s) => s.id), term.attendance.from, term.attendance.to, w.schoolId]);
     auto = Object.fromEntries(a.map((r) => [r.student_id, { present: r.present, total: r.total }]));
   }
   const remarks = await many(pool, 'SELECT text FROM exam_remarks WHERE school_id = $1 ORDER BY sort_order NULLS LAST, text', [req.user!.schoolId]);
@@ -440,7 +440,7 @@ router.put('/term', h(async (req, res) => {
     const manual = term.attendance.mode === 'MANUAL';
     const students = new Map((await studentsOf(c, w.schoolId, b.sessionId, b.classId, b.sectionId)).map((s) => [s.id, s]));
     const coKeys = new Map(group.structure.subjects.filter((s) => s.kind === 'CO_SCHOLASTIC').map((s) => [s.key, s.name]));
-    const scale = group.co_scholastic_scale_id ? await one(c, 'SELECT bands FROM exam_grade_scales WHERE id = $1', [group.co_scholastic_scale_id]) : null;
+    const scale = group.co_scholastic_scale_id ? await one(c, 'SELECT bands FROM exam_grade_scales WHERE id = $1 AND school_id = $2', [group.co_scholastic_scale_id, w.schoolId]) : null;
     const allowed = new Set(scale ? (scale.bands as { grade: string }[]).map((x) => x.grade) : ['A', 'B', 'C', 'D', 'E']);
     const errors: string[] = [];
     for (const e of b.entries) {
@@ -454,8 +454,8 @@ router.put('/term', h(async (req, res) => {
       }
     }
     if (errors.length) throw badRequest('INVALID_TERM', `Nothing was saved: ${errors.slice(0, 8).join('; ')}${errors.length > 8 ? ' …' : ''}`, errors);
-    const old = new Map((await many(c, `SELECT * FROM exam_term_data WHERE session_id = $1 AND term_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
-      [b.sessionId, b.termKey, b.entries.map((e) => e.studentId)])).map((r) => [r.student_id, r]));
+    const old = new Map((await many(c, `SELECT * FROM exam_term_data WHERE school_id = $4 AND session_id = $1 AND term_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
+      [b.sessionId, b.termKey, b.entries.map((e) => e.studentId), w.schoolId])).map((r) => [r.student_id, r]));
     const logs: string[] = [];
     for (const e of b.entries) {
       const st = students.get(e.studentId)!;
@@ -472,7 +472,7 @@ router.put('/term', h(async (req, res) => {
       }
       if (!parts.length) continue;
       if (dp === null && wd === null && !e.remark && !Object.keys(grades).length) {
-        await c.query('DELETE FROM exam_term_data WHERE session_id = $1 AND student_id = $2 AND term_key = $3', [b.sessionId, e.studentId, b.termKey]);
+        await c.query('DELETE FROM exam_term_data WHERE school_id = $4 AND session_id = $1 AND student_id = $2 AND term_key = $3', [b.sessionId, e.studentId, b.termKey, w.schoolId]);
       } else {
         await c.query(`
           INSERT INTO exam_term_data (school_id, session_id, group_id, class_id, section_id, student_id, term_key, days_present, working_days, remark, grades, updated_by)
@@ -505,7 +505,7 @@ router.post('/lock', h(async (req, res) => {
         [w.schoolId, b.sessionId, b.classId, b.testKey, w.userId]);
       if (r.rowCount) await logEntry(c, w, b.sessionId, b.classId, null, 'LOCK', [`Locked ${test.name} of ${names.className}`]);
     } else {
-      const r = await c.query('DELETE FROM exam_locks WHERE session_id = $1 AND class_id = $2 AND test_key = $3', [b.sessionId, b.classId, b.testKey]);
+      const r = await c.query('DELETE FROM exam_locks WHERE school_id = $4 AND session_id = $1 AND class_id = $2 AND test_key = $3', [b.sessionId, b.classId, b.testKey, w.schoolId]);
       if (r.rowCount) await logEntry(c, w, b.sessionId, b.classId, null, 'UNLOCK', [`Unlocked ${test.name} of ${names.className}`]);
     }
   });
@@ -527,9 +527,9 @@ router.get('/status', h(async (req, res) => {
      WHERE e.school_id = $1 AND e.session_id = $2 AND e.exit_status IS NULL GROUP BY e.class_id, e.section_id, s.name ORDER BY s.name`, [w.schoolId, sessionId]);
   const filled = await many(pool, `
     SELECT e.class_id, e.section_id, m.test_key, count(*)::int AS n FROM exam_marks m
-      JOIN fee_enrollments e ON e.student_id = m.student_id AND e.session_id = m.session_id AND e.exit_status IS NULL
-     WHERE m.session_id = $1 GROUP BY e.class_id, e.section_id, m.test_key`, [sessionId]);
-  const locks = new Set((await many(pool, 'SELECT class_id, test_key FROM exam_locks WHERE session_id = $1', [sessionId])).map((r) => `${r.class_id}|${r.test_key}`));
+      JOIN fee_enrollments e ON e.student_id = m.student_id AND e.session_id = m.session_id AND e.school_id = m.school_id AND e.exit_status IS NULL
+     WHERE m.school_id = $2 AND m.session_id = $1 GROUP BY e.class_id, e.section_id, m.test_key`, [sessionId, w.schoolId]);
+  const locks = new Set((await many(pool, 'SELECT class_id, test_key FROM exam_locks WHERE school_id = $2 AND session_id = $1', [sessionId, w.schoolId])).map((r) => `${r.class_id}|${r.test_key}`));
   const fill = new Map(filled.map((r) => [`${r.class_id}|${r.section_id}|${r.test_key}`, r.n]));
   const out = [];
   for (const g of groups) {

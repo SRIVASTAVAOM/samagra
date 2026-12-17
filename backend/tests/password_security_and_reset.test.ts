@@ -61,41 +61,23 @@ describe('Password Management, Security & Reset Desk Tests', () => {
     studentUserId = stu.user_id;
   });
 
-  describe('Method 2: Identity Verification Challenge (Forgot Password)', () => {
-    it('GET /api/v1/auth/forgot-password/requirements - returns challenge requirements and masked phone', async () => {
-      const res = await request(app)
+  describe('Locked-Down Forgot Password Flow (Prevents Enumeration & Account Takeover)', () => {
+    it('GET /api/v1/auth/forgot-password/requirements - returns generic disabled response without leaking userType or maskedPhone', async () => {
+      const existingRes = await request(app)
         .get(`/api/v1/auth/forgot-password/requirements?identifier=${testAdmissionNo}`);
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.userType).toBe('STUDENT');
-      expect(res.body.data.maskedPhone).toContain('3210');
+      const missingRes = await request(app)
+        .get('/api/v1/auth/forgot-password/requirements?identifier=nonexistent_user_99999');
+
+      expect(existingRes.status).toBe(200);
+      expect(missingRes.status).toBe(200);
+      expect(existingRes.body).toEqual(missingRes.body);
+      expect(existingRes.body.data.enabled).toBe(false);
+      expect(existingRes.body.data.code).toBe('PASSWORD_RESET_DISABLED');
+      expect(existingRes.body.data.userType).toBeUndefined();
+      expect(existingRes.body.data.maskedPhone).toBeUndefined();
     });
 
-    it('POST /api/v1/auth/forgot-password/verify - REJECTS when DOB or Phone is wrong (prevents account takeover)', async () => {
-      // Wrong Phone
-      const wrongPhoneRes = await request(app)
-        .post('/api/v1/auth/forgot-password/verify')
-        .send({
-          identifier: testAdmissionNo,
-          phone: '9999999999',
-          dob: testDob,
-        });
-      expect(wrongPhoneRes.status).toBe(401);
-      expect(wrongPhoneRes.body.success).toBe(false);
-
-      // Wrong DOB
-      const wrongDobRes = await request(app)
-        .post('/api/v1/auth/forgot-password/verify')
-        .send({
-          identifier: testAdmissionNo,
-          phone: testPhone,
-          dob: '2005-01-01',
-        });
-      expect(wrongDobRes.status).toBe(401);
-      expect(wrongDobRes.body.success).toBe(false);
-    });
-
-    it('POST /api/v1/auth/forgot-password/verify - ACCEPTS when Phone & DOB match, returns resetToken', async () => {
+    it('POST /api/v1/auth/forgot-password/verify - returns 403 PASSWORD_RESET_DISABLED even with valid details', async () => {
       const res = await request(app)
         .post('/api/v1/auth/forgot-password/verify')
         .send({
@@ -103,41 +85,32 @@ describe('Password Management, Security & Reset Desk Tests', () => {
           phone: testPhone,
           dob: testDob,
         });
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.resetToken).toBeDefined();
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(res.body.code).toBe('PASSWORD_RESET_DISABLED');
+    });
 
-      const resetToken = res.body.data.resetToken;
-
-      // Now reset password
+    it('POST /api/v1/auth/forgot-password/reset - returns 403 PASSWORD_RESET_DISABLED', async () => {
       const resetRes = await request(app)
         .post('/api/v1/auth/forgot-password/reset')
         .send({
-          resetToken,
+          resetToken: 'dummy_token',
           newPassword: 'NewSecurePassword@999',
         });
-      expect(resetRes.status).toBe(200);
-      expect(resetRes.body.success).toBe(true);
-
-      // Verify can login with new password
-      const newLoginRes = await request(app)
-        .post('/api/v1/auth/login')
-        .send({
-          identifier: testAdmissionNo,
-          password: 'NewSecurePassword@999',
-        });
-      expect(newLoginRes.status).toBe(200);
+      expect(resetRes.status).toBe(403);
+      expect(resetRes.body.success).toBe(false);
+      expect(resetRes.body.code).toBe('PASSWORD_RESET_DISABLED');
     });
   });
 
   describe('Inside-App: Change Password (Authenticated User)', () => {
     it('POST /api/v1/auth/change-password - changes password when current password is provided', async () => {
-      // Login with current password
+      // Login with initial password set during bulk upload
       const loginRes = await request(app)
         .post('/api/v1/auth/login')
         .send({
           identifier: testAdmissionNo,
-          password: 'NewSecurePassword@999',
+          password: 'Student@123',
         });
       expect(loginRes.status).toBe(200);
       const studentToken = loginRes.body.data.token;
@@ -157,7 +130,7 @@ describe('Password Management, Security & Reset Desk Tests', () => {
         .post('/api/v1/auth/change-password')
         .set('Authorization', `Bearer ${studentToken}`)
         .send({
-          currentPassword: 'NewSecurePassword@999',
+          currentPassword: 'Student@123',
           newPassword: 'AnotherPassword@123',
         });
       expect(changeRes.status).toBe(200);
@@ -194,12 +167,13 @@ describe('Password Management, Security & Reset Desk Tests', () => {
       expect(loginRes.status).toBe(200);
     });
 
-    it('GET /api/v1/admin/students - includes password field for admin visibility', async () => {
+    it('GET /api/v1/admin/students - omits plaintext password fields from student list', async () => {
       const res = await request(app)
         .get(`/api/v1/admin/students?search=${testAdmissionNo}`)
         .set('Authorization', `Bearer ${adminToken}`);
       expect(res.status).toBe(200);
-      expect(res.body.data[0].password).toBe('Student@123');
+      expect(res.body.data[0].password).toBeUndefined();
+      expect(res.body.data[0].login_password).toBeUndefined();
     });
   });
 });

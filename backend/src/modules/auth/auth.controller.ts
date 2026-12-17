@@ -140,84 +140,39 @@ export class AuthController {
 
   static async forgotRequirements(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const identifier = String(req.query.identifier || req.body.identifier || '').trim();
+      const identifier = String(req.query.identifier || req.body?.identifier || '').trim();
       if (!identifier) {
         res.status(400).json({ success: false, error: 'Identifier is required' });
         return;
       }
+      // Always return the same generic response regardless of whether the account exists
+      // to prevent user enumeration and phone-digit leakage.
+      // TODO(security): Wire verified out-of-band OTP (SMS/email) delivery before re-enabling self-service reset.
       const data = await AuthService.getForgotRequirements(identifier);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      if (error.message === 'USER_NOT_FOUND') {
-        res.status(404).json({ success: false, error: 'No account found with this identifier' });
-        return;
-      }
-      if (error.message === 'ACCOUNT_INACTIVE') {
-        res.status(403).json({ success: false, error: 'This account is inactive. Please contact school administration.' });
-        return;
-      }
       next(error);
     }
   }
 
-  static async verifyForgotChallenge(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const { identifier, phone, dob, email } = req.body;
-      if (!identifier) {
-        res.status(400).json({ success: false, error: 'Identifier is required' });
-        return;
-      }
-
-      const result = await AuthService.verifyForgotChallenge(identifier, { phone, dob, email });
-      res.status(200).json({
-        success: true,
-        message: 'Identity verified successfully',
-        data: result,
-      });
-    } catch (error: any) {
-      if (error.message === 'USER_NOT_FOUND') {
-        res.status(404).json({ success: false, error: 'No account found with this identifier' });
-        return;
-      }
-      if (error.message === 'ACCOUNT_INACTIVE') {
-        res.status(403).json({ success: false, error: 'This account is inactive. Please contact school administration.' });
-        return;
-      }
-      if (error.message === 'VERIFICATION_FAILED') {
-        res.status(401).json({
-          success: false,
-          error: 'Verification details do not match school records. Please check registered details or contact admin.',
-        });
-        return;
-      }
-      next(error);
-    }
+  static async verifyForgotChallenge(_req: Request, res: Response): Promise<void> {
+    // TODO(security): Wire verified out-of-band OTP (SMS/email) challenge verification before re-enabling.
+    res.status(403).json({
+      success: false,
+      code: 'PASSWORD_RESET_DISABLED',
+      error:
+        'Self-service password reset is currently disabled. Please contact your school administrator or support desk to reset your password.',
+    });
   }
 
-  static async resetPasswordWithToken(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const { resetToken, newPassword } = req.body;
-      if (!resetToken || !newPassword) {
-        res.status(400).json({ success: false, error: 'Reset token and new password are required' });
-        return;
-      }
-
-      const result = await AuthService.resetPasswordWithToken(resetToken, newPassword);
-      res.status(200).json({
-        success: true,
-        message: result.message,
-      });
-    } catch (error: any) {
-      if (error.message === 'PASSWORD_TOO_SHORT') {
-        res.status(400).json({ success: false, error: 'Password must be at least 6 characters long' });
-        return;
-      }
-      if (error.message === 'INVALID_OR_EXPIRED_TOKEN' || error.message === 'INVALID_TOKEN_PURPOSE') {
-        res.status(401).json({ success: false, error: 'Reset link/token is invalid or has expired. Please verify identity again.' });
-        return;
-      }
-      next(error);
-    }
+  static async resetPasswordWithToken(_req: Request, res: Response): Promise<void> {
+    // TODO(security): Re-enable only with an OTP-verified password reset flow.
+    res.status(403).json({
+      success: false,
+      code: 'PASSWORD_RESET_DISABLED',
+      error:
+        'Self-service password reset is currently disabled. Please contact your school administrator or support desk to reset your password.',
+    });
   }
 
   static async changePassword(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

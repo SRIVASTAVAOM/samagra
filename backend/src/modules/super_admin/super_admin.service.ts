@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { pool } from '../../config/db.config';
+import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import {
   getDefaultEnabledModules,
@@ -344,7 +345,7 @@ export class SuperAdminService {
 
       // 5. Create Default School Admin User
       const rawPassword = data.adminPassword || 'Password@123';
-      const passwordHash = await bcrypt.hash(rawPassword, 10);
+      const passwordHash = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
 
       const userRes = await client.query(`
         INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
@@ -602,7 +603,7 @@ export class SuperAdminService {
    */
   static async restoreDefaultCredentials() {
     const rawPassword = 'Password@123';
-    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    const passwordHash = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
 
     const client = await pool.connect();
     try {
@@ -683,9 +684,9 @@ export class SuperAdminService {
         );
       }
       await client.query(
-        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, qualification, is_active, login_password)
-         VALUES ($1, 'EMP_ADMIN_001', 'School', 'Administrator', 'M.Ed, Administration', TRUE, 'Password@123')
-         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, login_password = 'Password@123'`,
+        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, qualification, is_active)
+         VALUES ($1, 'EMP_ADMIN_001', 'School', 'Administrator', 'M.Ed, Administration', TRUE)
+         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE`,
         [adminUserId]
       );
 
@@ -709,9 +710,9 @@ export class SuperAdminService {
         );
       }
       await client.query(
-        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, qualification, is_active, login_password)
-         VALUES ($1, 'EMP-MANAGEMENT1', 'Management', 'Admin', 'M.B.A.', TRUE, 'Password@123')
-         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, login_password = 'Password@123'`,
+        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, qualification, is_active)
+         VALUES ($1, 'EMP-MANAGEMENT1', 'Management', 'Admin', 'M.B.A.', TRUE)
+         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE`,
         [mgmtUserId]
       );
 
@@ -735,9 +736,9 @@ export class SuperAdminService {
         );
       }
       await client.query(
-        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, gender, qualification, joining_date, emergency_phone, phone, blood_group, is_active, login_password)
-         VALUES ($1, 'EMP-TEACHER1', 'Sunita', 'Sharma', 'Female', 'M.Sc., B.Ed.', '2024-06-01', '+91 9000000002', '+91 9000000002', 'B+', TRUE, 'Password@123')
-         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE, login_password = 'Password@123'`,
+        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name, gender, qualification, joining_date, emergency_phone, phone, blood_group, is_active)
+         VALUES ($1, 'EMP-TEACHER1', 'Sunita', 'Sharma', 'Female', 'M.Sc., B.Ed.', '2024-06-01', '+91 9000000002', '+91 9000000002', 'B+', TRUE)
+         ON CONFLICT (user_id) DO UPDATE SET is_active = TRUE`,
         [teacherUserId]
       );
 

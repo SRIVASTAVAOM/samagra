@@ -27,7 +27,14 @@ export function who(req: AuthenticatedRequest): Who {
 
 /** Teacher's staff profile (null for an admin without one). */
 export async function withStaff(db: Db, w: Who): Promise<Who> {
-  const s = await one(db, 'SELECT id FROM staff_profiles WHERE user_id = $1', [w.userId]);
+  const s = await one(
+    db,
+    `SELECT sp.id
+       FROM staff_profiles sp
+       JOIN users u ON u.id = sp.user_id
+      WHERE sp.user_id = $1 AND u.school_id = $2`,
+    [w.userId, w.schoolId]
+  );
   return { ...w, staffId: s?.id ?? null };
 }
 
@@ -54,7 +61,14 @@ export async function scopeOf(db: Db, w: Who, sessionId: string): Promise<Scope>
     subjectNamesById: new Map(),
   };
   if (w.admin || !w.staffId) return scope;
-  for (const r of await many(db, `SELECT class_id, section_id FROM staff_assignments WHERE staff_id = $1 AND assignment_type = 'CLASS_TEACHER' AND class_id IS NOT NULL`, [w.staffId])) {
+  for (const r of await many(
+    db,
+    `SELECT sa.class_id, sa.section_id
+       FROM staff_assignments sa
+       JOIN classes c ON c.id = sa.class_id AND c.school_id = $2
+      WHERE sa.staff_id = $1 AND sa.assignment_type = 'CLASS_TEACHER' AND sa.class_id IS NOT NULL`,
+    [w.staffId, w.schoolId]
+  )) {
     scope.classTeacher.add(cs(r.class_id, r.section_id));
   }
   for (const r of await many(
@@ -147,10 +161,10 @@ export async function sectionOf(db: Db, schoolId: string, classId: string, secti
   return { className: c.name as string, sectionName: s.name as string };
 }
 
-export async function isLocked(db: Db, sessionId: string, classId: string, testKey: string) {
+export async function isLocked(db: Db, schoolId: string, sessionId: string, classId: string, testKey: string) {
   return one(db, `SELECT l.locked_at, COALESCE(p.full_name, fu.full_name) AS locked_by_name
                     FROM exam_locks l LEFT JOIN admin_user_profiles p ON p.user_id = l.locked_by LEFT JOIN v_fee_users fu ON fu.id = l.locked_by
-                   WHERE l.session_id = $1 AND l.class_id = $2 AND l.test_key = $3`, [sessionId, classId, testKey]);
+                   WHERE l.school_id = $1 AND l.session_id = $2 AND l.class_id = $3 AND l.test_key = $4`, [schoolId, sessionId, classId, testKey]);
 }
 
 export type Value = { absent: true; marks: null } | { absent: false; marks: number };

@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { pool } from '../config/db.config';
+import { BCRYPT_SALT_ROUNDS } from '../config/security.constants';
 
 export async function runSeeds(): Promise<void> {
   const client = await pool.connect();
@@ -83,7 +84,7 @@ export async function runSeeds(): Promise<void> {
 
     // 7. Users Password Hash (Salt 12)
     const rawPassword = 'Password@123';
-    const passwordHash = await bcrypt.hash(rawPassword, 12);
+    const passwordHash = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
 
     const testUsers = [
       { identifier: 'admin', email: 'admin@apex.edu', phone: '9876543200', role: 'ADMIN', type: 'staff' },
@@ -131,9 +132,9 @@ export async function runSeeds(): Promise<void> {
         const staffRes = await client.query(
           `INSERT INTO staff_profiles (
             user_id, employee_code, first_name, last_name, gender,
-            date_of_birth, qualification, joining_date, emergency_phone, phone, blood_group, is_active, login_password
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, 'Password@123')
-           ON CONFLICT (user_id) DO UPDATE SET first_name = EXCLUDED.first_name, qualification = EXCLUDED.qualification, is_active = TRUE, login_password = 'Password@123'
+            date_of_birth, qualification, joining_date, emergency_phone, phone, blood_group, is_active
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE)
+           ON CONFLICT (user_id) DO UPDATE SET first_name = EXCLUDED.first_name, qualification = EXCLUDED.qualification, is_active = TRUE
            RETURNING id;`,
           [
             userId, `EMP-${u.identifier.toUpperCase()}`, u.identifier === 'admin' ? 'School' : (u.identifier === 'teacher1' ? 'Sunita' : 'Management'),

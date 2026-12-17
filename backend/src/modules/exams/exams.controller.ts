@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { ExamsService } from './exams.service';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 export class ExamsController {
   // 1. Create Exam
@@ -30,11 +31,7 @@ export class ExamsController {
         data: exam,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'EXAM_CREATION_FAILED', message: error.message || 'Failed to create examination.' },
-      });
+      sendErrorResponse(res, error, 'Failed to create examination.', { code: 'EXAM_CREATION_FAILED', structured: true, context: 'ExamsController.createExam' });
     }
   }
 
@@ -52,11 +49,7 @@ export class ExamsController {
         data: exams,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_EXAMS_FAILED', message: error.message || 'Failed to fetch examinations.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch examinations.', { code: 'FETCH_EXAMS_FAILED', structured: true, context: 'ExamsController.listExams' });
     }
   }
 
@@ -71,11 +64,7 @@ export class ExamsController {
         data: exam,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_EXAM_DETAILS_FAILED', message: error.message || 'Failed to fetch exam details.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch exam details.', { code: 'FETCH_EXAM_DETAILS_FAILED', structured: true, context: 'ExamsController.getExamDetails' });
     }
   }
 
@@ -99,11 +88,7 @@ export class ExamsController {
         data: exam,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'EXAM_PUBLISH_FAILED', message: error.message || 'Failed to update publication status.' },
-      });
+      sendErrorResponse(res, error, 'Failed to update publication status.', { code: 'EXAM_PUBLISH_FAILED', structured: true, context: 'ExamsController.publishExam' });
     }
   }
 
@@ -143,11 +128,7 @@ export class ExamsController {
         data: datesheet,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'DATESHEET_CREATION_FAILED', message: error.message || 'Failed to create exam datesheet.' },
-      });
+      sendErrorResponse(res, error, 'Failed to create exam datesheet.', { code: 'DATESHEET_CREATION_FAILED', structured: true, context: 'ExamsController.createDatesheet' });
     }
   }
 
@@ -163,11 +144,7 @@ export class ExamsController {
         data: datesheets,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_DATESHEETS_FAILED', message: error.message || 'Failed to fetch datesheets.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch datesheets.', { code: 'FETCH_DATESHEETS_FAILED', structured: true, context: 'ExamsController.getDatesheets' });
     }
   }
 
@@ -183,11 +160,7 @@ export class ExamsController {
         data: result,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_MARKS_ROSTER_FAILED', message: error.message || 'Failed to fetch marks roster.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch marks roster.', { code: 'FETCH_MARKS_ROSTER_FAILED', structured: true, context: 'ExamsController.getMarksRoster' });
     }
   }
 
@@ -230,30 +203,22 @@ export class ExamsController {
           : 'Marks saved as draft successfully.',
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'SAVE_MARKS_FAILED', message: error.message || 'Failed to save marks.' },
-      });
+      sendErrorResponse(res, error, 'Failed to save marks.', { code: 'SAVE_MARKS_FAILED', structured: true, context: 'ExamsController.saveMarks' });
     }
   }
 
   // 9. Get Datesheet Summary
   static async getDatesheetSummary(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
-      const { datesheetId } = req.params;
-      const summary = await ExamsService.getDatesheetSummary(req.user!, datesheetId);
+      const { id: examId, datesheetId } = req.params;
+      const summary = await ExamsService.getDatesheetSummary(req.user!, examId, datesheetId);
 
       res.status(200).json({
         success: true,
         data: summary,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_SUMMARY_FAILED', message: error.message || 'Failed to fetch summary.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch summary.', { code: 'FETCH_SUMMARY_FAILED', structured: true, context: 'ExamsController.getDatesheetSummary' });
     }
   }
 
@@ -269,11 +234,7 @@ export class ExamsController {
         data: result,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'VERIFY_MARKS_FAILED', message: error.message || 'Failed to verify marks.' },
-      });
+      sendErrorResponse(res, error, 'Failed to verify marks.', { code: 'VERIFY_MARKS_FAILED', structured: true, context: 'ExamsController.verifyMarks' });
     }
   }
 
@@ -290,11 +251,7 @@ export class ExamsController {
         data: reportCards,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'GENERATE_REPORT_CARDS_FAILED', message: error.message || 'Failed to generate report cards.' },
-      });
+      sendErrorResponse(res, error, 'Failed to generate report cards.', { code: 'GENERATE_REPORT_CARDS_FAILED', structured: true, context: 'ExamsController.generateReportCards' });
     }
   }
 
@@ -309,11 +266,7 @@ export class ExamsController {
         data: reportCards,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_REPORT_CARDS_FAILED', message: error.message || 'Failed to fetch report cards.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch report cards.', { code: 'FETCH_REPORT_CARDS_FAILED', structured: true, context: 'ExamsController.getClassReportCards' });
     }
   }
 
@@ -329,11 +282,7 @@ export class ExamsController {
         data: result,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'APPROVE_REPORT_CARDS_FAILED', message: error.message || 'Failed to approve report cards.' },
-      });
+      sendErrorResponse(res, error, 'Failed to approve report cards.', { code: 'APPROVE_REPORT_CARDS_FAILED', structured: true, context: 'ExamsController.approveReportCards' });
     }
   }
 
@@ -348,11 +297,7 @@ export class ExamsController {
         data: result,
       });
     } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      res.status(statusCode).json({
-        success: false,
-        error: { code: 'FETCH_RESULT_FAILED', message: error.message || 'Failed to fetch exam result.' },
-      });
+      sendErrorResponse(res, error, 'Failed to fetch exam result.', { code: 'FETCH_RESULT_FAILED', structured: true, context: 'ExamsController.getMyResult' });
     }
   }
 }

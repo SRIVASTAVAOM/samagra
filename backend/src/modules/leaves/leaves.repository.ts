@@ -203,7 +203,7 @@ export class LeavesRepository {
   /**
    * Get leave applications for teachers in a specific wing (for Coordinator).
    */
-  static async getStaffLeavesByWingId(wingId: string): Promise<StaffLeaveRecord[]> {
+  static async getStaffLeavesByWingId(schoolId: string, wingId: string): Promise<StaffLeaveRecord[]> {
     const query = `
       SELECT 
         sl.*,
@@ -222,7 +222,7 @@ export class LeavesRepository {
         FROM staff_assignments sa_inner
         LEFT JOIN classes c_inner ON sa_inner.class_id = c_inner.id
         WHERE sa_inner.staff_id = sp.id
-          AND COALESCE(sa_inner.wing_id, c_inner.wing_id) = $1
+          AND COALESCE(sa_inner.wing_id, c_inner.wing_id) = $2
         ORDER BY sa_inner.created_at DESC
         LIMIT 1
       ) sa ON true
@@ -230,9 +230,10 @@ export class LeavesRepository {
       JOIN wings w ON COALESCE(sa.wing_id, c.wing_id) = w.id
       LEFT JOIN staff_profiles rec_sp ON sl.recommended_by_staff_id = rec_sp.id
       LEFT JOIN users u ON sl.sanctioned_by_user_id = u.id
+      WHERE sl.school_id = $1 AND w.school_id = $1
       ORDER BY sl.created_at DESC;
     `;
-    const { rows } = await pool.query(query, [wingId]);
+    const { rows } = await pool.query(query, [schoolId, wingId]);
     return rows;
   }
 
@@ -309,6 +310,7 @@ export class LeavesRepository {
    * Coordinator adds a recommendation to a staff leave.
    */
   static async recommendStaffLeave(
+    schoolId: string,
     leaveId: string,
     coordinatorStaffId: string,
     recommendation: string
@@ -321,15 +323,16 @@ export class LeavesRepository {
         recommended_by_staff_id = $3,
         recommended_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $1;
+      WHERE id = $1 AND school_id = $4;
     `;
-    await pool.query(query, [leaveId, recommendation, coordinatorStaffId]);
+    await pool.query(query, [leaveId, recommendation, coordinatorStaffId, schoolId]);
   }
 
   /**
    * Management sanctions (APPROVE / REJECT) a staff leave.
    */
   static async sanctionStaffLeave(
+    schoolId: string,
     leaveId: string,
     userId: string,
     decision: 'APPROVED' | 'REJECTED',
@@ -343,9 +346,9 @@ export class LeavesRepository {
         sanctioned_by_user_id = $4,
         sanctioned_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $1;
+      WHERE id = $1 AND school_id = $5;
     `;
-    await pool.query(query, [leaveId, decision, comment, userId]);
+    await pool.query(query, [leaveId, decision, comment, userId, schoolId]);
   }
 
   /**
@@ -434,6 +437,7 @@ export class LeavesRepository {
    * Get student leaves for a specific class & section (for Class Teacher).
    */
   static async getClassStudentLeaves(
+    schoolId: string,
     classId: string,
     sectionId: string,
     filterParam?: StudentLeaveFilters | string
@@ -441,8 +445,8 @@ export class LeavesRepository {
     const filters: StudentLeaveFilters =
       typeof filterParam === 'string' ? { status: filterParam } : filterParam || {};
 
-    const params: any[] = [classId, sectionId];
-    let idx = 3;
+    const params: any[] = [schoolId, classId, sectionId];
+    let idx = 4;
     let extraClauses = '';
 
     if (filters.status && filters.status.toUpperCase() !== 'ALL') {
@@ -491,7 +495,7 @@ export class LeavesRepository {
       JOIN sections s ON sl.section_id = s.id
       LEFT JOIN staff_profiles stf ON sl.reviewed_by_staff_id = stf.id
       LEFT JOIN users u ON sl.reviewed_by_user_id = u.id
-      WHERE sl.class_id = $1 AND sl.section_id = $2 ${extraClauses}
+      WHERE sl.school_id = $1 AND c.school_id = $1 AND sl.class_id = $2 AND sl.section_id = $3 ${extraClauses}
       ORDER BY sl.created_at DESC;
     `;
     const { rows } = await pool.query(query, params);
@@ -629,8 +633,15 @@ export class LeavesRepository {
    * Get homeroom assignment for a staff member if assigned as CLASS_TEACHER.
    */
   static async getTeacherHomeroom(
-    staffId: string
+    staffId: string,
+    schoolId?: string
   ): Promise<{ class_id: string; section_id: string; class_name: string; section_name: string } | null> {
+    const params: any[] = [staffId];
+    let schoolFilter = '';
+    if (schoolId) {
+      params.push(schoolId);
+      schoolFilter = 'AND c.school_id = $2';
+    }
     const query = `
       SELECT 
         sa.class_id,
@@ -640,10 +651,10 @@ export class LeavesRepository {
       FROM staff_assignments sa
       JOIN classes c ON sa.class_id = c.id
       JOIN sections s ON sa.section_id = s.id
-      WHERE sa.staff_id = $1 AND sa.assignment_type = 'CLASS_TEACHER' AND sa.class_id IS NOT NULL AND sa.section_id IS NOT NULL
+      WHERE sa.staff_id = $1 AND sa.assignment_type = 'CLASS_TEACHER' AND sa.class_id IS NOT NULL AND sa.section_id IS NOT NULL ${schoolFilter}
       LIMIT 1;
     `;
-    const { rows } = await pool.query(query, [staffId]);
+    const { rows } = await pool.query(query, params);
     return rows[0] || null;
   }
 }

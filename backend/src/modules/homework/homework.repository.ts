@@ -72,6 +72,7 @@ export class HomeworkRepository {
   }
 
   static async getClassSectionHomework(
+    schoolId: string,
     classId: string,
     sectionId: string,
     studentId?: string
@@ -102,12 +103,12 @@ export class HomeworkRepository {
       JOIN sections sec ON h.section_id = sec.id
       JOIN subjects sub ON h.subject_id = sub.id
       JOIN staff_profiles sp ON h.assigned_by_staff_id = sp.id
-      ${studentId ? `LEFT JOIN student_homework_completions shc ON shc.homework_id = h.id AND shc.student_id = $3` : ''}
-      WHERE h.class_id = $1 AND h.section_id = $2
+      ${studentId ? `LEFT JOIN student_homework_completions shc ON shc.homework_id = h.id AND shc.student_id = $4` : ''}
+      WHERE h.school_id = $1 AND h.class_id = $2 AND h.section_id = $3
       ORDER BY h.created_at DESC, h.due_date DESC;
     `;
 
-    const params = studentId ? [classId, sectionId, studentId] : [classId, sectionId];
+    const params = studentId ? [schoolId, classId, sectionId, studentId] : [schoolId, classId, sectionId];
     const { rows } = await pool.query(query, params);
     return rows;
   }

@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { PoolClient } from 'pg';
 import { feePool as pool, withTx, one, many, h, ok, me, own, audit, AppError, badRequest, notFound, today, sqlAmt } from './fee.lib';
 import { feeConfig as config } from './fee.config';
+import { publicPaymentRateLimiter } from '../../middlewares/rateLimit.middleware';
 import { planCollection, collect, FineLine } from './collection.engine';
 import { allocationSchema } from './collection.routes';
 
@@ -105,6 +106,7 @@ async function finalizeOrder(c: PoolClient, gatewayOrderId: string, paymentId: s
 
 // ---- Public endpoints for parents (authorised by the pay-link token) ----
 export const publicPayRouter = Router();
+publicPayRouter.use('/public/orders', publicPaymentRateLimiter);
 
 function checkPayToken(orderId: string, t: unknown) {
   try {

@@ -63,7 +63,7 @@ export async function authenticateToken(
 
   let decoded: TokenPayload;
   try {
-    decoded = jwt.verify(token, env.JWT_SECRET) as TokenPayload;
+    decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
   } catch (error) {
     res.status(401).json({
       success: false,
@@ -115,11 +115,19 @@ export async function authenticateToken(
     }
   }
 
-  // 1. Enforce active user status
+  // 1. Enforce active user status and authoritative DB role assignment (never fall back to JWT roles)
   if (!cached.isActive) {
     res.status(401).json({
       success: false,
       error: 'Unauthorized: User account is inactive or disabled. Please contact your administrator.',
+    });
+    return;
+  }
+
+  if (!cached.roles || cached.roles.length === 0) {
+    res.status(403).json({
+      success: false,
+      error: 'Forbidden: User account has no active assigned roles.',
     });
     return;
   }
@@ -189,7 +197,7 @@ export async function authenticateToken(
   req.user = {
     ...decoded,
     schoolId: cached.schoolId || decoded.schoolId,
-    roles: cached.roles.length > 0 ? cached.roles : decoded.roles,
+    roles: cached.roles,
   };
 
   next();

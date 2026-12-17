@@ -349,6 +349,10 @@ export default function StudentsDirectoryPage() {
 
   // Student Credentials & Photo Management State
   const [showStudentPassword, setShowStudentPassword] = useState(false);
+  const [lastResetStudentPassword, setLastResetStudentPassword] = useState<{
+    studentId: string;
+    password: string;
+  } | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [resettingPassword, setResettingPassword] = useState(false);
   const [editingCredLoginId, setEditingCredLoginId] = useState(false);
@@ -583,7 +587,7 @@ export default function StudentsDirectoryPage() {
       'Section',
       'Roll No',
       'Registered Parent Phone',
-      'Initial Password',
+      'Password Status',
       'App Login Instructions',
     ];
     const rows = listToExport.map((st) => [
@@ -593,8 +597,8 @@ export default function StudentsDirectoryPage() {
       `"${st.section_name || ''}"`,
       `"${st.roll_number || ''}"`,
       `"${st.emergency_phone || st.phone || ''}"`,
-      `"${st.password || 'Student@123'}"`,
-      `"Download School App -> Enter Admission No as Identifier and Password -> Login"`,
+      `"Encrypted — use Reset Password in Web Admin if needed"`,
+      `"Download School App -> Enter Admission No as Identifier -> Login with assigned password"`,
     ]);
     const csvContent =
       'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -616,17 +620,10 @@ export default function StudentsDirectoryPage() {
     try {
       const res = await api.admin.resetStudentPassword(studentId, 'Student@123');
       if (res?.success) {
-        showToast('Student password has been reset to Student@123 successfully!');
-        if (selectedStudent && selectedStudent.id === studentId) {
-          setSelectedStudent((prev: any) => ({
-            ...prev,
-            password: 'Student@123',
-            login_password: 'Student@123',
-          }));
-        }
-        setStudents((prev) =>
-          prev.map((s) => (s.id === studentId ? { ...s, password: 'Student@123', login_password: 'Student@123' } : s))
-        );
+        const tempPw = res?.data?.newPassword || 'Student@123';
+        setLastResetStudentPassword({ studentId, password: tempPw });
+        setShowStudentPassword(true);
+        showToast('Student password has been reset. Copy the temporary password shown once in the drawer.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to reset password');
@@ -3620,34 +3617,46 @@ export default function StudentsDirectoryPage() {
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-indigo-100/80">
-                  <div>
-                    <span className="text-[10px] text-slate-400 uppercase font-semibold block">Password</span>
-                    <span className="font-mono font-bold text-slate-800 text-xs">
-                      {showStudentPassword ? (selectedStudent.password || selectedStudent.login_password || 'Student@123') : '••••••••••••'}
-                    </span>
+                {lastResetStudentPassword && lastResetStudentPassword.studentId === selectedStudent.id ? (
+                  <div className="flex items-center justify-between bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                    <div>
+                      <span className="text-[10px] text-emerald-700 uppercase font-semibold block">
+                        New Temporary Password (shown once)
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 text-xs">
+                        {showStudentPassword ? lastResetStudentPassword.password : '••••••••••••'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setShowStudentPassword(!showStudentPassword)}
+                        title={showStudentPassword ? 'Hide Password' : 'Show Password'}
+                        className="p-1 text-slate-500 hover:text-indigo-600 rounded transition cursor-pointer"
+                      >
+                        {showStudentPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(lastResetStudentPassword.password);
+                          setCopiedField('pw');
+                          setTimeout(() => setCopiedField(null), 2000);
+                        }}
+                        title="Copy Password"
+                        className="p-1 text-slate-500 hover:text-indigo-600 rounded transition cursor-pointer"
+                      >
+                        {copiedField === 'pw' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setShowStudentPassword(!showStudentPassword)}
-                      title={showStudentPassword ? 'Hide Password' : 'Show Password'}
-                      className="p-1 text-slate-400 hover:text-indigo-600 rounded transition cursor-pointer"
-                    >
-                      {showStudentPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(selectedStudent.password || selectedStudent.login_password || 'Student@123');
-                        setCopiedField('pw');
-                        setTimeout(() => setCopiedField(null), 2000);
-                      }}
-                      title="Copy Password"
-                      className="p-1 text-slate-400 hover:text-indigo-600 rounded transition cursor-pointer"
-                    >
-                      {copiedField === 'pw' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
+                ) : (
+                  <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-indigo-100/80">
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-semibold block">Password</span>
+                      <span className="font-mono font-bold text-slate-800 text-xs">••••••••••••</span>
+                      <span className="text-[10px] text-slate-400 block">Stored encrypted — reset below if needed</span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <button
                   type="button"

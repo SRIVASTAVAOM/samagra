@@ -90,6 +90,7 @@ const fail = (res: Response, status: number, code: string, message: string, deta
 
 export function feeErrorHandler(err: any, _req: Request, res: Response, next: NextFunction) {
   if (res.headersSent) return next(err);
+  const isProd = (process.env.NODE_ENV || 'development') === 'production';
   if (err instanceof ZodError) {
     const first = err.issues[0];
     const field = first?.path.join('.');
@@ -97,9 +98,18 @@ export function feeErrorHandler(err: any, _req: Request, res: Response, next: Ne
       err.issues.map((i) => ({ field: i.path.join('.'), message: i.message })));
   }
   if (err instanceof AppError) return fail(res, err.status, err.code, err.message, err.details);
-  if (err?.code === '23505') return fail(res, 409, 'DUPLICATE', 'This record already exists', err.detail);
-  if (err?.code === '23503') return fail(res, 400, 'BAD_REFERENCE', 'A referenced record does not exist', err.detail);
-  if (err?.code === '23514') return fail(res, 400, 'CHECK_FAILED', 'Value violates a data rule', err.constraint);
+  if (err?.code === '23505') {
+    console.error('[fees DB duplicate]', err);
+    return fail(res, 409, 'DUPLICATE', 'This record already exists', isProd ? undefined : err.detail);
+  }
+  if (err?.code === '23503') {
+    console.error('[fees DB bad reference]', err);
+    return fail(res, 400, 'BAD_REFERENCE', 'A referenced record does not exist', isProd ? undefined : err.detail);
+  }
+  if (err?.code === '23514') {
+    console.error('[fees DB check constraint]', err);
+    return fail(res, 400, 'CHECK_FAILED', 'Value violates a data rule', isProd ? undefined : err.constraint);
+  }
   if (err?.code === '22P02') return fail(res, 400, 'BAD_ID', 'Invalid id');
   if (err?.type === 'entity.parse.failed') return fail(res, 400, 'BAD_JSON', 'Malformed JSON body');
   console.error('[fees]', err);

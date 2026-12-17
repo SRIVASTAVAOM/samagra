@@ -120,15 +120,26 @@ export class ExamsService {
     classId: string,
     sectionId: string
   ): Promise<void> {
-    if (user.roles.includes('ADMIN') || user.roles.includes('SUPER_ADMIN')) {
+    const isSuperAdmin = user.roles.includes('SUPER_ADMIN');
+    if (!isSuperAdmin && !user.schoolId) {
+      throw { statusCode: 403, message: 'Forbidden: School scope missing.' };
+    }
+
+    if (user.roles.includes('ADMIN') || isSuperAdmin) {
       return;
     }
 
     if (user.roles.includes('TEACHER')) {
       const { rows } = await pool.query(
-        `SELECT 1 FROM staff_assignments 
-         WHERE staff_id = $1 AND class_id = $2 AND section_id = $3 AND assignment_type = 'CLASS_TEACHER';`,
-        [user.profileId, classId, sectionId]
+        `SELECT 1
+         FROM staff_assignments sa
+         JOIN classes c ON sa.class_id = c.id
+         WHERE sa.staff_id = $1
+           AND sa.class_id = $2
+           AND sa.section_id = $3
+           AND sa.assignment_type = 'CLASS_TEACHER'
+           AND c.school_id = $4;`,
+        [user.profileId, classId, sectionId, user.schoolId]
       );
       if (rows.length > 0) return;
     }
@@ -466,8 +477,38 @@ export class ExamsService {
   }
 
   // 10. Get Datesheet Summary
-  static async getDatesheetSummary(user: TokenPayload, datesheetId: string): Promise<DatesheetSummary> {
-    const summary = await ExamsRepository.getDatesheetSummary(datesheetId);
+  static async getDatesheetSummary(user: TokenPayload, examId: string, datesheetId: string): Promise<DatesheetSummary> {
+    const isSuperAdmin = user.roles.includes('SUPER_ADMIN');
+    if (!isSuperAdmin && !user.schoolId) {
+      throw { statusCode: 403, message: 'Forbidden: School scope missing.' };
+    }
+
+    const datesheet = await ExamsRepository.getDatesheetById(
+      datesheetId,
+      isSuperAdmin ? undefined : user.schoolId
+    );
+    if (!datesheet || datesheet.exam_id !== examId) {
+      throw { statusCode: 404, message: 'Datesheet summary not found.' };
+    }
+
+    if (!user.roles.includes('ADMIN') && !isSuperAdmin) {
+      if (!user.roles.includes('TEACHER') || !user.profileId) {
+        throw { statusCode: 403, message: 'Access denied.' };
+      }
+      await this.verifyTeacherAllocation(
+        user.profileId,
+        datesheet.class_id,
+        datesheet.subject_id,
+        datesheet.section_id || null,
+        user.schoolId
+      );
+    }
+
+    const summary = await ExamsRepository.getDatesheetSummary(
+      datesheetId,
+      examId,
+      isSuperAdmin ? undefined : user.schoolId
+    );
     if (!summary) {
       throw { statusCode: 404, message: 'Datesheet summary not found.' };
     }
@@ -489,7 +530,26 @@ export class ExamsService {
       throw { statusCode: 404, message: 'Examination not found.' };
     }
 
-    return await ExamsRepository.generateReportCards(examId, classId, sectionId, user.profileId!, remarks);
+    const classRes = await pool.query(
+      `SELECT c.id
+       FROM classes c
+       JOIN sections s ON s.class_id = c.id
+       WHERE c.id = $1 AND s.id = $2 AND c.school_id = $3
+       LIMIT 1;`,
+      [classId, sectionId, exam.school_id]
+    );
+    if (classRes.rows.length === 0) {
+      throw { statusCode: 404, message: 'Class or section not found in this school.' };
+    }
+
+    return await ExamsRepository.generateReportCards(
+      exam.school_id,
+      examId,
+      classId,
+      sectionId,
+      user.profileId || null,
+      remarks
+    );
   }
 
   // 12. Get Class Report Cards
@@ -525,14 +585,24 @@ export class ExamsService {
     }
 
     const classRes = await pool.query(
-      `SELECT id FROM classes WHERE id = $1 AND ($2::boolean OR school_id = $3);`,
-      [classId, user.roles.includes('SUPER_ADMIN'), user.schoolId]
+      `SELECT c.id
+       FROM classes c
+       JOIN sections s ON s.class_id = c.id
+       WHERE c.id = $1 AND s.id = $2 AND c.school_id = $3
+       LIMIT 1;`,
+      [classId, sectionId, exam.school_id]
     );
     if (classRes.rows.length === 0) {
-      throw { statusCode: 404, message: 'Class not found in this school.' };
+      throw { statusCode: 404, message: 'Class or section not found in this school.' };
     }
 
-    const count = await ExamsRepository.approveClassReportCards(examId, classId, sectionId, user.profileId || null);
+    const count = await ExamsRepository.approveClassReportCards(
+      exam.school_id,
+      examId,
+      classId,
+      sectionId,
+      user.profileId || null
+    );
     return { approvedCount: count };
   }
 

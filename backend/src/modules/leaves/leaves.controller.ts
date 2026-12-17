@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { LeavesService } from './leaves.service';
 import { CloudinaryService } from '../../services/cloudinary.service';
+import { validateUploadedFile } from '../../utils/fileValidation';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const createStaffLeaveSchema = z.object({
   leaveType: z.enum(['SICK', 'CASUAL', 'EARNED']).optional(),
@@ -116,7 +118,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Staff profile not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to submit staff leave', { context: 'LeavesController.createStaffLeave' });
     }
   }
 
@@ -129,7 +131,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Staff profile not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch staff leaves', { context: 'LeavesController.getStaffMyLeaves' });
     }
   }
 
@@ -142,7 +144,11 @@ export class LeavesController {
         res.status(400).json({ success: false, error: 'Coordinator has no assigned wing.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      if (err.message === 'FORBIDDEN_SCOPE') {
+        res.status(403).json({ success: false, error: 'Forbidden: School scope missing.' });
+        return;
+      }
+      sendErrorResponse(res, err, 'Failed to fetch wing staff leaves', { context: 'LeavesController.getStaffWingLeaves' });
     }
   }
 
@@ -166,7 +172,7 @@ export class LeavesController {
         res.status(403).json({ success: false, error: 'Only Management can view the all leaves approval queue.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch staff leaves', { context: 'LeavesController.getAllStaffLeavesForManagement' });
     }
   }
 
@@ -205,7 +211,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Leave application not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to recommend staff leave', { context: 'LeavesController.recommendStaffLeave' });
     }
   }
 
@@ -227,10 +233,13 @@ export class LeavesController {
         res.status(400).json({ success: false, error: err.errors[0].message });
         return;
       }
-      if (err.message === 'FORBIDDEN_ROLE') {
+      if (err.message === 'FORBIDDEN_ROLE' || err.message === 'FORBIDDEN_SCOPE') {
         res.status(403).json({
           success: false,
-          error: 'Forbidden: Only Management can execute final leave approval or rejection.',
+          error:
+            err.message === 'FORBIDDEN_SCOPE'
+              ? 'Forbidden: You can only sanction leaves within your own school.'
+              : 'Forbidden: Only Management can execute final leave approval or rejection.',
         });
         return;
       }
@@ -245,7 +254,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Leave application not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to sanction staff leave', { context: 'LeavesController.sanctionStaffLeave' });
     }
   }
 
@@ -282,7 +291,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Student profile not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to create student leave', { context: 'LeavesController.createStudentLeave' });
     }
   }
 
@@ -291,13 +300,13 @@ export class LeavesController {
       const leaves = await LeavesService.getStudentMyLeaves(req.user!);
       res.status(200).json({ success: true, data: leaves });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch student leaves', { context: 'LeavesController.getStudentMyLeaves' });
     }
   }
 
   static async uploadLeaveAttachment(req: AuthenticatedRequest, res: Response): Promise<void> {
     const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
-    const ALLOWED_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf'];
+    const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
     const getRawBuffer = (): Promise<Buffer> => {
       if (Buffer.isBuffer(req.body)) {
@@ -350,25 +359,23 @@ export class LeavesController {
         (req.headers['x-file-name'] as string) ||
         `leave_attachment_${Date.now()}.pdf`;
 
-      const safeBaseName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const ext = path.extname(safeBaseName).toLowerCase();
-
-      if (!ALLOWED_EXTS.includes(ext)) {
+      const validation = validateUploadedFile({
+        buffer,
+        fileName: rawName,
+        allowedMimes: ALLOWED_MIMES,
+        declaredMime: req.headers['content-type'],
+      });
+      if (!validation.valid) {
         res.status(400).json({
           success: false,
-          error: `Invalid file format (${ext || 'unknown'}). Only JPEG, PNG, WebP, and PDF documents are allowed.`,
+          error: validation.error,
         });
         return;
       }
 
-      const contentType =
-        ext === '.pdf'
-          ? 'application/pdf'
-          : ext === '.png'
-          ? 'image/png'
-          : ext === '.webp'
-          ? 'image/webp'
-          : 'image/jpeg';
+      const safeBaseName = validation.safeFileName;
+      const ext = validation.ext;
+      const contentType = validation.verifiedMime;
 
       const uniqueKey = `leaves/${req.user?.schoolId || 'global'}/${Date.now()}_${safeBaseName}`;
       const uploadResult = await CloudinaryService.uploadBuffer(buffer, uniqueKey, contentType);
@@ -385,11 +392,7 @@ export class LeavesController {
         },
       });
     } catch (error: any) {
-      console.error('[Leave Attachment Upload Error]:', error);
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to upload leave attachment',
-      });
+      sendErrorResponse(res, error, 'Failed to upload leave attachment', { context: 'LeavesController.uploadLeaveAttachment' });
     }
   }
 
@@ -415,7 +418,11 @@ export class LeavesController {
         res.status(403).json({ success: false, error: 'Forbidden: You are not assigned as a Class Teacher.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      if (err.message === 'FORBIDDEN_SCOPE') {
+        res.status(403).json({ success: false, error: 'Forbidden: Access denied for this school scope.' });
+        return;
+      }
+      sendErrorResponse(res, err, 'Failed to fetch pending student leaves', { context: 'LeavesController.getPendingStudentLeaves' });
     }
   }
 
@@ -443,7 +450,11 @@ export class LeavesController {
         res.status(403).json({ success: false, error: 'Forbidden: You are not assigned as a Class Teacher.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      if (err.message === 'FORBIDDEN_SCOPE') {
+        res.status(403).json({ success: false, error: 'Forbidden: Access denied for this school scope.' });
+        return;
+      }
+      sendErrorResponse(res, err, 'Failed to fetch class student leaves', { context: 'LeavesController.getClassStudentLeaves' });
     }
   }
 
@@ -479,7 +490,7 @@ export class LeavesController {
         res.status(404).json({ success: false, error: 'Student leave application not found.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to update student leave status', { context: 'LeavesController.updateStudentLeaveStatus' });
     }
   }
 }

@@ -329,7 +329,7 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
   describe('Staff Credentials and Inactive Lifecycle', () => {
     let testStaffId: string;
 
-    it('GET /api/v1/admin/staff - returns staff with username and password properties', async () => {
+    it('GET /api/v1/admin/staff - returns staff with username and omits plaintext password properties', async () => {
       const res = await request(app)
         .get('/api/v1/admin/staff')
         .set('Authorization', `Bearer ${managementToken}`);
@@ -341,7 +341,8 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
 
       const staff = res.body.data[0];
       expect(staff).toHaveProperty('username');
-      expect(staff).toHaveProperty('password');
+      expect(staff).not.toHaveProperty('password');
+      expect(staff).not.toHaveProperty('login_password');
       expect(staff).toHaveProperty('is_active');
     });
 
@@ -446,7 +447,8 @@ describe('Web Admin Panel Module Integration Tests (/api/v1/admin)', () => {
       const foundInInactive = inactiveRes.body.data.find((s: any) => s.id === testStaffId);
       expect(foundInInactive).toBeDefined();
       expect(foundInInactive.is_active).toBe(false);
-      expect(foundInInactive.password).toBe('SecretStaff@2026');
+      expect(foundInInactive.password).toBeUndefined();
+      expect(foundInInactive.login_password).toBeUndefined();
 
       // Verify NOT present in active list
       const activeRes = await request(app)

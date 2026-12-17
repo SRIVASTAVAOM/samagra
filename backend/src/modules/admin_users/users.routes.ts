@@ -19,6 +19,7 @@ import bcrypt from 'bcrypt';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { feePool as pool, withTx, one, many, h, ok, me, badRequest, notFound, conflict, feeErrorHandler, AppError, Db } from '../fees/fee.lib';
+import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { MENU, MENU_KEYS } from './menu.catalog';
 import { accessOf, clearAccessCache } from './access.guard';
 
@@ -112,7 +113,7 @@ router.post('/', h(async (req, res) => {
   await checkGrant(u.userId, b.fullAccess, keys);
   const out = await withTx(async (c) => {
     await uniqueLogin(c, { username: b.username, email: b.email, mobile: b.mobile }, null);
-    const hash = await bcrypt.hash(b.password, 10);
+    const hash = await bcrypt.hash(b.password, BCRYPT_SALT_ROUNDS);
     const nu = await one(c, `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active) VALUES ($1,$2,$3,$4,$5,TRUE) RETURNING id`,
       [u.schoolId, b.username, b.email || null, b.mobile || null, hash]);
     await c.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE name = 'ADMIN'`, [nu.id]);
@@ -187,7 +188,7 @@ router.post('/:id/reset-password', h(async (req, res) => {
     const t = await target(c, u.schoolId, tid);
     const giver = await accessOf(u.userId);
     if (giver.limited && (t.has_profile ? t.full_access : true)) throw new AppError(403, 'FORBIDDEN', 'Only a full-access admin can reset a full-access admin\'s password');
-    await c.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [tid, await bcrypt.hash(b.password, 10)]);
+    await c.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [tid, await bcrypt.hash(b.password, BCRYPT_SALT_ROUNDS)]);
     await log(c, u.schoolId, tid, u.userId, 'PASSWORD', `Reset the password of ${t.full_name ?? t.identifier} (${t.identifier})`);
   });
   ok(res, { id: tid });

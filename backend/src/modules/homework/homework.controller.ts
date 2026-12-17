@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
-import path from 'path';
 import { HomeworkService } from './homework.service';
 import { CloudinaryService } from '../../services/cloudinary.service';
+import { validateUploadedFile } from '../../utils/fileValidation';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const createHomeworkSchema = z.object({
   classId: z.string().uuid().optional(),
@@ -109,14 +110,7 @@ export class HomeworkController {
       const homework = await HomeworkService.updateHomework((req as any).user, id, parsed);
       res.status(200).json({ success: true, data: homework });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to update homework assignment',
-      });
+      sendErrorResponse(res, error, 'Failed to update homework assignment', { context: 'HomeworkController.updateHomework' });
     }
   }
   static async createHomework(req: Request, res: Response): Promise<void> {
@@ -133,14 +127,7 @@ export class HomeworkController {
       });
       res.status(201).json({ success: true, data: homework });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to create homework assignment',
-      });
+      sendErrorResponse(res, error, 'Failed to create homework assignment', { context: 'HomeworkController.createHomework' });
     }
   }
 
@@ -149,10 +136,7 @@ export class HomeworkController {
       const list = await HomeworkService.getStudentMyClassHomework((req as any).user);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch student homework',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch student homework', { context: 'HomeworkController.getStudentMyClassHomework' });
     }
   }
 
@@ -161,10 +145,7 @@ export class HomeworkController {
       const list = await HomeworkService.getTeacherMyAssignedHomework((req as any).user);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch teacher assigned homework',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch teacher assigned homework', { context: 'HomeworkController.getTeacherMyAssignedHomework' });
     }
   }
 
@@ -174,10 +155,7 @@ export class HomeworkController {
       const list = await HomeworkService.getClassSectionHomework((req as any).user, classId, sectionId);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch class homework',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch class homework', { context: 'HomeworkController.getClassSectionHomework' });
     }
   }
 
@@ -187,10 +165,7 @@ export class HomeworkController {
       const homework = await HomeworkService.getHomeworkDetail((req as any).user, id);
       res.status(200).json({ success: true, data: homework });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch homework detail',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch homework detail', { context: 'HomeworkController.getHomeworkDetail' });
     }
   }
 
@@ -216,14 +191,7 @@ export class HomeworkController {
       );
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to update homework completion status',
-      });
+      sendErrorResponse(res, error, 'Failed to update homework completion status', { context: 'HomeworkController.setCompletionStatus' });
     }
   }
 
@@ -243,18 +211,7 @@ export class HomeworkController {
         data: result,
       });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({
-          success: false,
-          error: error.errors[0]?.message || 'Validation failed',
-          details: error.errors,
-        });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to submit homework',
-      });
+      sendErrorResponse(res, error, 'Failed to submit homework', { context: 'HomeworkController.submitHomework' });
     }
   }
 
@@ -265,10 +222,7 @@ export class HomeworkController {
       const result = await HomeworkService.getAttachmentDownloadUrl((req as any).user, id, kind);
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to generate attachment download URL',
-      });
+      sendErrorResponse(res, error, 'Failed to generate attachment download URL', { context: 'HomeworkController.getAttachmentDownloadUrl' });
     }
   }
 
@@ -277,7 +231,7 @@ export class HomeworkController {
    */
   static async uploadHomeworkAttachment(req: Request, res: Response): Promise<void> {
     const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB (5,242,880 bytes)
-    const ALLOWED_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf'];
+    const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
     const getRawBuffer = (): Promise<Buffer> => {
       if (Buffer.isBuffer(req.body)) {
@@ -331,47 +285,23 @@ export class HomeworkController {
         (req.headers['x-file-name'] as string) ||
         `attachment_${Date.now()}.pdf`;
 
-      const safeBaseName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const ext = path.extname(safeBaseName).toLowerCase();
-
-      if (!ALLOWED_EXTS.includes(ext)) {
+      const validation = validateUploadedFile({
+        buffer,
+        fileName: rawName,
+        allowedMimes: ALLOWED_MIMES,
+        declaredMime: req.headers['content-type'],
+      });
+      if (!validation.valid) {
         res.status(400).json({
           success: false,
-          error: `Invalid file format (${ext || 'unknown'}). Only JPEG, PNG, WebP, and PDF documents are allowed.`,
+          error: validation.error,
         });
         return;
       }
 
-      // Magic numbers validation
-      const isPdf = buffer.length >= 4 && buffer.slice(0, 4).toString('ascii') === '%PDF';
-      const isJpg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-      const isPng =
-        buffer.length >= 8 &&
-        buffer[0] === 0x89 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x4e &&
-        buffer[3] === 0x47;
-      const isWebp =
-        buffer.length >= 12 &&
-        buffer.slice(0, 4).toString('ascii') === 'RIFF' &&
-        buffer.slice(8, 12).toString('ascii') === 'WEBP';
-
-      if (!isPdf && !isJpg && !isPng && !isWebp) {
-        res.status(400).json({
-          success: false,
-          error: 'File content does not match allowed format signature (JPEG, PNG, WebP, or PDF).',
-        });
-        return;
-      }
-
-      const contentType =
-        ext === '.pdf'
-          ? 'application/pdf'
-          : ext === '.png'
-          ? 'image/png'
-          : ext === '.webp'
-          ? 'image/webp'
-          : 'image/jpeg';
+      const safeBaseName = validation.safeFileName;
+      const ext = validation.ext;
+      const contentType = validation.verifiedMime;
 
       const uniqueKey = `homework_${Date.now()}_${safeBaseName}`;
       const uploadResult = await CloudinaryService.uploadBuffer(buffer, uniqueKey, contentType);
@@ -388,11 +318,7 @@ export class HomeworkController {
         },
       });
     } catch (error: any) {
-      console.error('[Homework Attachment Upload Error]:', error);
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to upload homework attachment',
-      });
+      sendErrorResponse(res, error, 'Failed to upload homework attachment', { context: 'HomeworkController.uploadHomeworkAttachment' });
     }
   }
 
@@ -401,10 +327,7 @@ export class HomeworkController {
       const data = await HomeworkService.getHomeworkSubmissions((req as any).user!, req.params.id as string);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch homework submissions',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch homework submissions', { context: 'HomeworkController.getHomeworkSubmissions' });
     }
   }
 }

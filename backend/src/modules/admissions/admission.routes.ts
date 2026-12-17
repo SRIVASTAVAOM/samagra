@@ -3,6 +3,7 @@ import multer from 'multer';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AuthenticatedRequest } from '../../types/auth.types';
+import { getSafeDownloadHeaders, validateUploadedFile } from '../../utils/fileValidation';
 import { ADMISSION_FIELDS } from './admission.fields';
 import { AdmissionService, ALLOWED_DOC_TYPES, MAX_DOC_BYTES, MAX_DOCS, UploadedDoc } from './admission.service';
 
@@ -110,11 +111,22 @@ router.post('/', (req: Request, res: Response, next: NextFunction) => {
     const docs: UploadedDoc[] = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      if (!ALLOWED_DOC_TYPES[f.mimetype]) {
-        res.status(400).json({ success: false, error: `${f.originalname}: only PDF, Word or image files are allowed` });
+      const validation = validateUploadedFile({
+        buffer: f.buffer,
+        fileName: f.originalname,
+        allowedMimes: Object.keys(ALLOWED_DOC_TYPES),
+        declaredMime: f.mimetype,
+      });
+      if (!validation.valid) {
+        res.status(400).json({ success: false, error: `${f.originalname}: ${validation.error}` });
         return;
       }
-      docs.push({ docType: String(types[i] ?? 'Other').slice(0, 40) || 'Other', fileName: f.originalname.slice(0, 200), mimeType: f.mimetype, buffer: f.buffer });
+      docs.push({
+        docType: String(types[i] ?? 'Other').slice(0, 40) || 'Other',
+        fileName: validation.safeFileName.slice(0, 200),
+        mimeType: validation.verifiedMime,
+        buffer: f.buffer,
+      });
     }
     res.status(201).json({ success: true, data: await AdmissionService.admit(req.user!, data, docs) });
   } catch (e) { fail(res, next, e); }
@@ -135,8 +147,11 @@ router.get('/:id/documents/:docId', async (req: AuthenticatedRequest, res, next)
     if (!/^[0-9a-fA-F-]{36}$/.test(req.params.id) || !Number.isInteger(docId)) { res.status(400).json({ success: false, error: 'Invalid document' }); return; }
     const doc = await AdmissionService.getDocument(req.user!, req.params.id, docId);
     if (!doc) { res.status(404).json({ success: false, error: 'Document not found' }); return; }
-    res.setHeader('Content-Type', doc.mime_type);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.file_name)}"`);
+    const requestedInline = req.query.disposition === 'inline';
+    const headers = getSafeDownloadHeaders(doc.file_name, doc.mime_type, doc.content, requestedInline);
+    res.setHeader('Content-Type', headers.contentType);
+    res.setHeader('Content-Disposition', headers.contentDisposition);
+    res.setHeader('X-Content-Type-Options', headers.xContentTypeOptions);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(doc.content);
   } catch (e) { fail(res, next, e); }

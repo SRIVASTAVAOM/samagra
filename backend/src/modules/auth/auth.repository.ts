@@ -18,7 +18,6 @@ export interface UserAuthRecord {
   email: string | null;
   phone: string | null;
   password_hash: string;
-  plain_login_password?: string | null;
   is_active: boolean;
   roles: UserRole[];
   profile_id: string | null;
@@ -139,7 +138,6 @@ export class AuthRepository {
         u.email,
         u.phone,
         u.password_hash,
-        COALESCE(MAX(sp.login_password), MAX(stp.login_password)) AS plain_login_password,
         u.is_active,
         COALESCE(
           array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL),
@@ -207,7 +205,6 @@ export class AuthRepository {
       email: r.email,
       phone: r.phone,
       password_hash: r.password_hash,
-      plain_login_password: r.plain_login_password,
       is_active: r.is_active,
       roles: r.roles as UserRole[],
       profile_id: r.profile_id,
@@ -250,7 +247,6 @@ export class AuthRepository {
         u.email,
         u.phone,
         u.password_hash,
-        COALESCE(MAX(sp.login_password), MAX(stp.login_password)) AS plain_login_password,
         u.is_active,
         COALESCE(
           array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL),
@@ -300,7 +296,6 @@ export class AuthRepository {
       email: r.email,
       phone: r.phone,
       password_hash: r.password_hash,
-      plain_login_password: r.plain_login_password,
       is_active: r.is_active,
       roles: r.roles as UserRole[],
       profile_id: r.profile_id,
@@ -314,7 +309,9 @@ export class AuthRepository {
   }
 
   /**
-   * Find profile details for Forgot Password verification challenge
+   * Find profile details for Forgot Password verification challenge.
+   * TODO(security): Currently unused while unauthenticated self-service reset is disabled.
+   * Wire verified out-of-band OTP (SMS/email) delivery before re-enabling this lookup.
    */
   static async findChallengeProfileByIdentifier(identifier: string): Promise<any | null> {
     const raw = identifier.trim();
@@ -378,33 +375,13 @@ export class AuthRepository {
   }
 
   /**
-   * Updates user password in users table and syncs login_password in profiles
+   * Updates user password hash in users table.
    */
-  static async updateUserPassword(userId: string, passwordHash: string, plainPassword?: string): Promise<void> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(
-        'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
-        [passwordHash, userId]
-      );
-      if (plainPassword) {
-        await client.query(
-          'UPDATE student_profiles SET login_password = $1 WHERE user_id = $2',
-          [plainPassword, userId]
-        );
-        await client.query(
-          'UPDATE staff_profiles SET login_password = $1 WHERE user_id = $2',
-          [plainPassword, userId]
-        );
-      }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+  static async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
+    await pool.query(
+      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      [passwordHash, userId]
+    );
   }
 }
 

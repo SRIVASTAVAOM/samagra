@@ -21,7 +21,6 @@ import {
   Calendar,
   Users,
   Eye,
-  EyeOff,
   Copy,
   RotateCcw,
   Check,
@@ -74,8 +73,12 @@ export default function StaffListPage() {
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusTab, setStatusTab] = useState<'ACTIVE' | 'INACTIVE' | 'ALL'>('ACTIVE');
 
-  // Password visibility tracking per staff row
-  const [visiblePasswords, setVisiblePasswords] = useState<{ [id: string]: boolean }>({});
+  // Transient one-time password state after admin reset action (never read from GET)
+  const [resettingStaffId, setResettingStaffId] = useState<string | null>(null);
+  const [lastResetStaffPassword, setLastResetStaffPassword] = useState<{
+    staffId: string;
+    password: string;
+  } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Modals state
@@ -294,12 +297,27 @@ export default function StaffListPage() {
     }, 2000);
   };
 
-  // Toggle password visibility
-  const togglePasswordVisibility = (id: string) => {
-    setVisiblePasswords((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+  // Reset staff password to default temporary password (shown once)
+  const handleResetStaffPassword = async (staff: StaffItem) => {
+    if (
+      !window.confirm(
+        `Reset login password for "${staff.staff_name}" to temporary default (Staff@123)?`
+      )
+    ) {
+      return;
+    }
+    try {
+      setResettingStaffId(staff.id);
+      setErrorMessage(null);
+      const res = await api.admin.resetStaffPassword(staff.id, 'Staff@123');
+      const newPw = res?.data?.newPassword || 'Staff@123';
+      setLastResetStaffPassword({ staffId: staff.id, password: newPw });
+      setSuccessMessage(`Password reset for "${staff.staff_name}". Temporary password is shown once for sharing.`);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to reset staff password');
+    } finally {
+      setResettingStaffId(null);
+    }
   };
 
   // Export Staff Credentials CSV
@@ -316,7 +334,7 @@ export default function StaffListPage() {
       'Designation',
       'Email',
       'Phone',
-      'Password',
+      'Password Status',
       'App Login Instructions',
     ];
     const rows = staffList.map((st) => [
@@ -327,8 +345,8 @@ export default function StaffListPage() {
       `"${st.designation || 'Teacher'}"`,
       `"${st.email || ''}"`,
       `"${st.phone || ''}"`,
-      `"${st.password || 'Staff@123'}"`,
-      `"Use Employee Code or Email as Identifier and Password to login in App / Portal"`,
+      `"Encrypted — use Reset Password in Web Admin if needed"`,
+      `"Use Employee Code or Email as Identifier to login in App / Portal"`,
     ]);
     const csvContent =
       'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -466,8 +484,13 @@ export default function StaffListPage() {
     try {
       setSaving(true);
       setErrorMessage(null);
-      await api.admin.createStaff(formData);
-      setSuccessMessage(`Staff member "${formData.first_name}" created successfully! Login active immediately.`);
+      const res = await api.admin.createStaff(formData);
+      const tempPw = res?.temporaryPassword || res?.password;
+      setSuccessMessage(
+        tempPw
+          ? `Staff member "${formData.first_name}" created! Temporary password (shown once): ${tempPw}`
+          : `Staff member "${formData.first_name}" created successfully! Login active immediately.`
+      );
       setIsAddModalOpen(false);
       fetchStaff();
     } catch (err: any) {
@@ -575,7 +598,7 @@ export default function StaffListPage() {
             Staff & Faculty Directory
           </h1>
           <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-            Manage school faculty, teachers, and coordinators. View login usernames and passwords, assign roles, and track active and inactive staff accounts.
+            Manage school faculty, teachers, and coordinators. View login usernames, reset passwords, assign roles, and track active and inactive staff accounts.
           </p>
         </div>
 
@@ -872,8 +895,8 @@ export default function StaffListPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredStaff.map((staff) => {
                   const username = staff.username || staff.identifier;
-                  const password = staff.password || 'Staff@123';
-                  const isPwVisible = !!visiblePasswords[staff.id];
+                  const resetEntry =
+                    lastResetStaffPassword?.staffId === staff.id ? lastResetStaffPassword : null;
 
                   return (
                     <tr
@@ -947,29 +970,34 @@ export default function StaffListPage() {
 
                       {/* Password Column */}
                       <td className="py-3.5 px-4 bg-indigo-50/20">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs text-slate-800 bg-white px-2 py-1 rounded border border-indigo-200 shadow-2xs tracking-wider min-w-[75px]">
-                            {isPwVisible ? password : '••••••••'}
-                          </span>
+                        {resetEntry ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs text-emerald-900 bg-emerald-50 px-2 py-1 rounded border border-emerald-200 shadow-2xs">
+                              {resetEntry.password}
+                            </span>
+                            <button
+                              onClick={() => handleCopy(resetEntry.password, `pw-${staff.id}`)}
+                              title="Copy New Temporary Password"
+                              className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-white rounded transition"
+                            >
+                              {copiedKey === `pw-${staff.id}` ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
                           <button
-                            onClick={() => togglePasswordVisibility(staff.id)}
-                            title={isPwVisible ? 'Hide Password' : 'Show Password'}
-                            className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-white rounded transition"
+                            type="button"
+                            disabled={resettingStaffId === staff.id}
+                            onClick={() => handleResetStaffPassword(staff)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
                           >
-                            {isPwVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            <RotateCcw className={`w-3 h-3 ${resettingStaffId === staff.id ? 'animate-spin' : ''}`} />
+                            <span>{resettingStaffId === staff.id ? 'Resetting…' : 'Reset Password'}</span>
                           </button>
-                          <button
-                            onClick={() => handleCopy(password, `pw-${staff.id}`)}
-                            title="Copy Password"
-                            className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-white rounded transition"
-                          >
-                            {copiedKey === `pw-${staff.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
+                        )}
                       </td>
 
                       {/* Contact */}
@@ -1154,48 +1182,56 @@ export default function StaffListPage() {
 
                   {/* Password Field */}
                   <div className="bg-white p-3 rounded-lg border border-indigo-100 shadow-2xs">
-                    <p className="text-[11px] text-slate-500 font-medium mb-1">Login Password</p>
+                    <p className="text-[11px] text-slate-500 font-medium mb-1">
+                      {lastResetStaffPassword?.staffId === viewingStaff.id
+                        ? 'New Temporary Password (shown once)'
+                        : 'Login Password'}
+                    </p>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-sm font-bold text-slate-800">
-                        {visiblePasswords[`modal-${viewingStaff.id}`]
-                          ? viewingStaff.password || 'Staff@123'
-                          : '••••••••••••'}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => togglePasswordVisibility(`modal-${viewingStaff.id}`)}
-                          title="Toggle visibility"
-                          className="p-1 text-slate-500 hover:text-indigo-600 rounded"
-                        >
-                          {visiblePasswords[`modal-${viewingStaff.id}`] ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleCopy(
-                              viewingStaff.password || 'Staff@123',
-                              `modal-pw-${viewingStaff.id}`
-                            )
-                          }
-                          title="Copy Password"
-                          className="px-2 py-1 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 text-xs font-medium rounded flex items-center gap-1 transition"
-                        >
-                          {copiedKey === `modal-pw-${viewingStaff.id}` ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-600" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              Copy
-                            </>
-                          )}
-                        </button>
-                      </div>
+                      {lastResetStaffPassword?.staffId === viewingStaff.id ? (
+                        <>
+                          <span className="font-mono text-sm font-bold text-emerald-800">
+                            {lastResetStaffPassword.password}
+                          </span>
+                          <button
+                            onClick={() =>
+                              handleCopy(
+                                lastResetStaffPassword.password,
+                                `modal-pw-${viewingStaff.id}`
+                              )
+                            }
+                            title="Copy Password"
+                            className="px-2 py-1 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 text-xs font-medium rounded flex items-center gap-1 transition"
+                          >
+                            {copiedKey === `modal-pw-${viewingStaff.id}` ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                Copy
+                              </>
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono text-sm font-bold text-slate-500">
+                            ••••••••••••
+                          </span>
+                          <button
+                            type="button"
+                            disabled={resettingStaffId === viewingStaff.id}
+                            onClick={() => handleResetStaffPassword(viewingStaff)}
+                            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1 transition disabled:opacity-50"
+                          >
+                            <RotateCcw className={`w-3 h-3 ${resettingStaffId === viewingStaff.id ? 'animate-spin' : ''}`} />
+                            <span>{resettingStaffId === viewingStaff.id ? 'Resetting…' : 'Reset Password'}</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -1,10 +1,13 @@
 import crypto from 'crypto';
+import path from 'path';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.config';
 import { env } from '../../config/env.config';
 import { MaterialsService } from './materials.service';
 import { CloudinaryService } from '../../services/cloudinary.service';
+import { validateUploadedFile } from '../../utils/fileValidation';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -46,24 +49,6 @@ const MIME_EXTENSIONS: Record<string, string[]> = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
 };
 
-function hasExpectedFileSignature(buffer: Buffer, contentType: string): boolean {
-  switch (contentType) {
-    case 'application/pdf':
-      return buffer.length >= 4 && buffer.slice(0, 4).toString('ascii') === '%PDF';
-    case 'image/jpeg':
-      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    case 'image/png':
-      return buffer.length >= 8 && buffer.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    case 'image/webp':
-      return buffer.length >= 12 && buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP';
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
-      return buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
-    default:
-      return false;
-  }
-}
-
 export class MaterialsController {
   static async initiatePresignedUpload(req: Request, res: Response): Promise<void> {
     try {
@@ -77,10 +62,7 @@ export class MaterialsController {
         res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
         return;
       }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to initiate upload',
-      });
+      sendErrorResponse(res, error, 'Failed to initiate upload', { context: 'MaterialsController.initiatePresignedUpload' });
     }
   }
 
@@ -94,10 +76,7 @@ export class MaterialsController {
       const material = await MaterialsService.verifyUpload((req as any).user, id);
       res.status(200).json({ success: true, data: material });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to verify upload',
-      });
+      sendErrorResponse(res, error, 'Failed to verify upload', { context: 'MaterialsController.verifyUpload' });
     }
   }
 
@@ -117,10 +96,7 @@ export class MaterialsController {
       );
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch materials',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch materials', { context: 'MaterialsController.getMaterials' });
     }
   }
 
@@ -134,10 +110,7 @@ export class MaterialsController {
       const result = await MaterialsService.getDownloadUrl((req as any).user, id);
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to generate download URL',
-      });
+      sendErrorResponse(res, error, 'Failed to generate download URL', { context: 'MaterialsController.getDownloadUrl' });
     }
   }
 
@@ -153,10 +126,7 @@ export class MaterialsController {
       const list = await MaterialsService.getAdminMaterials(user, { classId, sectionId, subjectId, type, search });
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch study materials',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch study materials', { context: 'MaterialsController.getAdminMaterials' });
     }
   }
 
@@ -166,10 +136,7 @@ export class MaterialsController {
       const material = await MaterialsService.createAdminMaterial(user, req.body);
       res.status(201).json({ success: true, data: material, message: 'Study material published successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to publish study material',
-      });
+      sendErrorResponse(res, error, 'Failed to publish study material', { context: 'MaterialsController.publishMaterial' });
     }
   }
 
@@ -180,10 +147,7 @@ export class MaterialsController {
       const updated = await MaterialsService.updateAdminMaterial(user, id, req.body);
       res.status(200).json({ success: true, data: updated, message: 'Study material updated successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to update study material',
-      });
+      sendErrorResponse(res, error, 'Failed to update study material', { context: 'MaterialsController.updateMaterial' });
     }
   }
 
@@ -194,10 +158,7 @@ export class MaterialsController {
       await MaterialsService.deleteAdminMaterial(user, id);
       res.status(200).json({ success: true, message: 'Study material deleted successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to delete study material',
-      });
+      sendErrorResponse(res, error, 'Failed to delete study material', { context: 'MaterialsController.deleteMaterial' });
     }
   }
 
@@ -206,7 +167,6 @@ export class MaterialsController {
    */
   static async uploadMaterialFile(req: Request, res: Response): Promise<void> {
     const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
-    const ALLOWED_EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.docx', '.xlsx'];
 
     const getRawBuffer = (): Promise<Buffer> => {
       if (Buffer.isBuffer(req.body)) {
@@ -259,57 +219,22 @@ export class MaterialsController {
         (req.headers['x-file-name'] as string) ||
         `material_${Date.now()}.pdf`;
 
-      const safeBaseName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const ext = (safeBaseName.includes('.') ? safeBaseName.slice(safeBaseName.lastIndexOf('.')) : '').toLowerCase();
-
-      if (!ALLOWED_EXTS.includes(ext)) {
+      const validation = validateUploadedFile({
+        buffer,
+        fileName: path.basename(rawName),
+        allowedMimes: Object.keys(MIME_EXTENSIONS),
+        declaredMime: req.headers['content-type'],
+      });
+      if (!validation.valid) {
         res.status(400).json({
           success: false,
-          error: `Invalid file format (${ext || 'unknown'}). Allowed: PDF, JPG, PNG, WebP, DOCX, XLSX.`,
+          error: validation.error,
         });
         return;
       }
 
-      // Magic byte validation for primary formats
-      const isPdf = buffer.length >= 4 && buffer.slice(0, 4).toString('ascii') === '%PDF';
-      const isJpg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-      const isPng =
-        buffer.length >= 8 &&
-        buffer[0] === 0x89 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x4e &&
-        buffer[3] === 0x47;
-      const isWebp =
-        buffer.length >= 12 &&
-        buffer.slice(0, 4).toString('ascii') === 'RIFF' &&
-        buffer.slice(8, 12).toString('ascii') === 'WEBP';
-      const isZipDoc =
-        buffer.length >= 4 &&
-        buffer[0] === 0x50 &&
-        buffer[1] === 0x4b &&
-        buffer[2] === 0x03 &&
-        buffer[3] === 0x04;
-
-      if (!isPdf && !isJpg && !isPng && !isWebp && !isZipDoc) {
-        res.status(400).json({
-          success: false,
-          error: 'File content does not match allowed format signature (PDF, JPEG, PNG, WebP, Office XML).',
-        });
-        return;
-      }
-
-      const contentType =
-        ext === '.pdf'
-          ? 'application/pdf'
-          : ext === '.png'
-          ? 'image/png'
-          : ext === '.webp'
-          ? 'image/webp'
-          : ext === '.xlsx'
-          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-          : ext === '.docx'
-          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-          : 'image/jpeg';
+      const safeBaseName = validation.safeFileName;
+      const contentType = validation.verifiedMime;
 
       const uniqueKey = `materials_${Date.now()}_${safeBaseName}`;
       const uploadResult = await CloudinaryService.uploadBuffer(buffer, uniqueKey, contentType);
@@ -326,11 +251,7 @@ export class MaterialsController {
         },
       });
     } catch (error: any) {
-      console.error('[Materials File Upload Error]:', error);
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to upload study material file',
-      });
+      sendErrorResponse(res, error, 'Failed to upload study material file', { context: 'MaterialsController.uploadMaterialFile' });
     }
   }
 
@@ -419,8 +340,13 @@ export class MaterialsController {
         return;
       }
       const fileName = String(pendingMaterial.rows[0].file_name || '');
-      const extension = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
-      if (!MIME_EXTENSIONS[contentType].includes(extension) || !hasExpectedFileSignature(buffer, contentType)) {
+      const validation = validateUploadedFile({
+        buffer,
+        fileName,
+        allowedMimes: [contentType],
+        declaredMime: contentType,
+      });
+      if (!validation.valid) {
         res.status(400).json({ success: false, error: 'File name or content does not match the permitted file type.' });
         return;
       }
@@ -497,11 +423,7 @@ export class MaterialsController {
         data: uploadResult,
       });
     } catch (err: any) {
-      console.error('[Storage Upload Handler Error]:', err);
-      res.status(err.statusCode || 500).json({
-        success: false,
-        error: err.message || 'Storage upload failed',
-      });
+      sendErrorResponse(res, err, 'Storage upload failed', { context: 'MaterialsController.handleMockS3Upload' });
     } finally {
       if (reservationKey && capability) {
         try {

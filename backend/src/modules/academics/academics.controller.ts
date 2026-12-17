@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { AcademicsService } from './academics.service';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 export class AcademicsController {
   static async getClassesAndSections(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -36,7 +37,7 @@ export class AcademicsController {
       const newSub = await AcademicsService.createSubject(req.user!.schoolId, req.body);
       res.status(201).json({ success: true, data: newSub, message: 'Subject created successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to create subject', { context: 'AcademicsController.createSubject' });
     }
   }
 
@@ -46,7 +47,7 @@ export class AcademicsController {
       const updated = await AcademicsService.updateSubject(req.user!.schoolId, id, req.body);
       res.status(200).json({ success: true, data: updated, message: 'Subject updated successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update subject', { context: 'AcademicsController.updateSubject' });
     }
   }
 
@@ -56,7 +57,7 @@ export class AcademicsController {
       await AcademicsService.deleteSubject(req.user!.schoolId, id);
       res.status(200).json({ success: true, message: 'Subject deleted successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to delete subject', { context: 'AcademicsController.deleteSubject' });
     }
   }
 

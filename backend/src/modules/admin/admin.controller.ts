@@ -6,6 +6,8 @@ import { CloudinaryService } from '../../services/cloudinary.service';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { validateUploadedFile } from '../../utils/fileValidation';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 // Multer configuration for photo upload
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -99,10 +101,7 @@ export class AdminController {
         data: summary,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch admin dashboard summary',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch admin dashboard summary', { context: 'AdminController.getDashboardSummary' });
     }
   }
 
@@ -129,10 +128,7 @@ export class AdminController {
         data: grid,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch timetable grid',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch timetable grid', { context: 'AdminController.getTimetableGrid' });
     }
   }
 
@@ -158,10 +154,7 @@ export class AdminController {
         });
         return;
       }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to update timetable grid',
-      });
+      sendErrorResponse(res, error, 'Failed to update timetable grid', { context: 'AdminController.saveTimetableGrid' });
     }
   }
 
@@ -174,7 +167,7 @@ export class AdminController {
       const teachers = await AdminService.getTeachers(user);
       res.status(200).json({ success: true, data: teachers });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch teachers', { context: 'AdminController.getTeachers' });
     }
   }
 
@@ -188,7 +181,7 @@ export class AdminController {
       const timetable = await AdminService.getTeacherTimetable(user, teacherId);
       res.status(200).json({ success: true, data: timetable });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch teacher timetable', { context: 'AdminController.getTeacherTimetable' });
     }
   }
 
@@ -202,7 +195,7 @@ export class AdminController {
       const substitutions = await AdminService.getSubstitutions(user, date);
       res.status(200).json({ success: true, data: substitutions });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch substitutions', { context: 'AdminController.getSubstitutions' });
     }
   }
 
@@ -219,7 +212,7 @@ export class AdminController {
         data: sub,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 400).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to assign substitution', { context: 'AdminController.assignSubstitution' });
     }
   }
 
@@ -237,7 +230,7 @@ export class AdminController {
       }
       res.status(200).json({ success: true, message: 'Substitution cancelled successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to cancel substitution', { context: 'AdminController.deleteSubstitution' });
     }
   }
 
@@ -276,7 +269,7 @@ export class AdminController {
       });
       res.status(200).json({ success: true, data: students });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch students list', { context: 'AdminController.getStudentsList' });
     }
   }
 
@@ -290,7 +283,7 @@ export class AdminController {
       const student = await AdminService.getStudentDetails(user, id);
       res.status(200).json({ success: true, data: student });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch student details', { context: 'AdminController.getStudentDetails' });
     }
   }
 
@@ -304,7 +297,7 @@ export class AdminController {
       const updated = await AdminService.updateStudent(user, id, req.body);
       res.status(200).json({ success: true, data: updated, message: 'Student updated successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update student', { context: 'AdminController.updateStudent' });
     }
   }
 
@@ -319,7 +312,7 @@ export class AdminController {
       const result = await AdminService.resetStudentPassword(user, id, password);
       res.status(200).json({ success: true, message: 'Student password reset successfully', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to reset student password', { context: 'AdminController.resetStudentPassword' });
     }
   }
 
@@ -334,7 +327,7 @@ export class AdminController {
       const result = await AdminService.updateStudentUsername(user, id, username);
       res.status(200).json({ success: true, message: 'Student login ID updated successfully', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update student login ID', { context: 'AdminController.updateStudentUsername' });
     }
   }
 
@@ -347,11 +340,7 @@ export class AdminController {
       const created = await AdminService.createStudent(user, req.body);
       res.status(201).json({ success: true, message: 'Student admission successfully created', data: created });
     } catch (error: any) {
-      res.status(error.statusCode || 400).json({
-        success: false,
-        message: error.message,
-        error: error.message,
-      });
+      sendErrorResponse(res, error, 'Failed to create student admission', { context: 'AdminController.createStudent' });
     }
   }
 
@@ -368,7 +357,7 @@ export class AdminController {
       const staff = await AdminService.getAllStaff(user, search, isActive);
       res.status(200).json({ success: true, data: staff });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch staff list', { context: 'AdminController.getAllStaff' });
     }
   }
 
@@ -381,7 +370,7 @@ export class AdminController {
       const created = await AdminService.createStaff(user, req.body);
       res.status(201).json({ success: true, message: 'Staff created successfully', data: created });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to create staff member', { context: 'AdminController.createStaff' });
     }
   }
 
@@ -395,7 +384,7 @@ export class AdminController {
       const updated = await AdminService.updateStaff(user, id, req.body);
       res.status(200).json({ success: true, message: 'Staff updated successfully', data: updated });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update staff member', { context: 'AdminController.updateStaff' });
     }
   }
 
@@ -410,7 +399,7 @@ export class AdminController {
       const result = await AdminService.resetStaffPassword(user, id, password);
       res.status(200).json({ success: true, message: 'Staff password reset successfully', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to reset staff password', { context: 'AdminController.resetStaffPassword' });
     }
   }
 
@@ -424,7 +413,7 @@ export class AdminController {
       await AdminService.deleteStaff(user, id);
       res.status(200).json({ success: true, message: 'Staff member deactivated successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to deactivate staff member', { context: 'AdminController.deleteStaff' });
     }
   }
 
@@ -442,7 +431,7 @@ export class AdminController {
       const homework = await AdminService.getAdminHomework(user, { classId, sectionId, subjectId, search });
       res.status(200).json({ success: true, data: homework });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch homework list', { context: 'AdminController.getAdminHomework' });
     }
   }
 
@@ -455,7 +444,7 @@ export class AdminController {
       const created = await AdminService.createAdminHomework(user, req.body);
       res.status(201).json({ success: true, data: created, message: 'Homework assigned successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to create homework', { context: 'AdminController.createAdminHomework' });
     }
   }
 
@@ -469,7 +458,7 @@ export class AdminController {
       const updated = await AdminService.updateAdminHomework(user, id, req.body);
       res.status(200).json({ success: true, data: updated, message: 'Homework updated successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update homework', { context: 'AdminController.updateAdminHomework' });
     }
   }
 
@@ -483,7 +472,7 @@ export class AdminController {
       await AdminService.deleteAdminHomework(user, id);
       res.status(200).json({ success: true, message: 'Homework deleted successfully' });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to delete homework', { context: 'AdminController.deleteAdminHomework' });
     }
   }
 
@@ -496,7 +485,7 @@ export class AdminController {
       const data = await AdminService.getAdminFeedback(user);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch admin feedback', { context: 'AdminController.getAdminFeedback' });
     }
   }
 
@@ -510,7 +499,7 @@ export class AdminController {
       const updated = await AdminService.updateComplaintStatus(user, id, req.body);
       res.status(200).json({ success: true, message: 'Grievance updated successfully', data: updated });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update grievance status', { context: 'AdminController.updateComplaintStatus' });
     }
   }
 
@@ -522,7 +511,7 @@ export class AdminController {
       const result = await AdminService.bulkUploadStudents(user, students, sessionId || session_id || null);
       res.status(200).json({ success: true, message: 'Students successfully processed and allocated', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to process student bulk upload', { context: 'AdminController.bulkUploadStudents' });
     }
   }
 
@@ -534,7 +523,7 @@ export class AdminController {
       const result = await AdminService.bulkUploadStaff(user, staff);
       res.status(200).json({ success: true, message: 'Staff roster successfully processed', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to process staff bulk upload', { context: 'AdminController.bulkUploadStaff' });
     }
   }
 
@@ -545,7 +534,7 @@ export class AdminController {
       const data = await AdminService.getAcademicAllocations(user);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch academic allocations', { context: 'AdminController.getAcademicAllocations' });
     }
   }
 
@@ -556,7 +545,7 @@ export class AdminController {
       const result = await AdminService.saveAcademicAllocations(user, req.body);
       res.status(200).json({ success: true, message: 'Academic allocations successfully updated', data: result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update academic allocations', { context: 'AdminController.saveAcademicAllocations' });
     }
   }
 
@@ -568,7 +557,7 @@ export class AdminController {
       const data = await AdminService.getStudentInspection(user, id);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to inspect student', { context: 'AdminController.getStudentInspection' });
     }
   }
 
@@ -580,7 +569,7 @@ export class AdminController {
       const data = await AdminService.getTeacherInspection(user, id);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to inspect teacher', { context: 'AdminController.getTeacherInspection' });
     }
   }
 
@@ -650,7 +639,7 @@ export class AdminController {
         },
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to fetch tenant configuration', { context: 'AdminController.getTenantConfig' });
     }
   }
 
@@ -756,7 +745,7 @@ export class AdminController {
         data: updatedRows[0],
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      sendErrorResponse(res, error, 'Failed to update tenant configuration', { context: 'AdminController.updateTenantConfig' });
     }
   }
 
@@ -780,12 +769,23 @@ export class AdminController {
         return;
       }
 
-      console.info(`[Upload Photo API] Request received - User: ${user?.userId || 'system'}, Role: ${user?.roles?.join(',') || 'unknown'}, File: ${file.originalname}, MIME: ${file.mimetype}, Size: ${(file.size / 1024).toFixed(2)} KB`);
+      const validation = validateUploadedFile({
+        buffer: file.buffer,
+        fileName: file.originalname,
+        allowedMimes: ALLOWED_PHOTO_TYPES,
+        declaredMime: file.mimetype,
+      });
+      if (!validation.valid) {
+        res.status(400).json({ success: false, error: validation.error });
+        return;
+      }
+
+      console.info(`[Upload Photo API] Request received - User: ${user?.userId || 'system'}, Role: ${user?.roles?.join(',') || 'unknown'}, File: ${validation.safeFileName}, MIME: ${validation.verifiedMime}, Size: ${(file.size / 1024).toFixed(2)} KB`);
 
       try {
         const uploadResult = await CloudinaryService.uploadPhoto(file.buffer, {
-          fileName: file.originalname,
-          mimeType: file.mimetype,
+          fileName: validation.safeFileName,
+          mimeType: validation.verifiedMime,
           userId: user?.userId,
           role: user?.roles?.join(','),
           subfolder: 'photos',
@@ -804,10 +804,18 @@ export class AdminController {
           },
         });
       } catch (error: any) {
-        console.error('[Upload Photo API Error]: Cloudinary upload failed:', error.message);
-        res.status(error.statusCode || 502).json({
+        console.error('[Upload Photo API Error]: Cloudinary upload failed:', error);
+        const status =
+          typeof error?.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500
+            ? error.statusCode
+            : 502;
+        const isProd = (process.env.NODE_ENV || 'development') === 'production';
+        res.status(status).json({
           success: false,
-          error: error.message || 'Failed to upload photo to Cloudinary',
+          error:
+            isProd && status >= 500
+              ? 'Failed to upload photo to Cloudinary'
+              : error?.message || 'Failed to upload photo to Cloudinary',
         });
       }
     });
@@ -845,8 +853,8 @@ export class AdminController {
         message: 'Student photo updated successfully in database',
       });
     } catch (error: any) {
-      console.error(`[Update Student Photo Failed] Student ID: ${req.params.id}:`, error.message);
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      console.error(`[Update Student Photo Failed] Student ID: ${req.params.id}:`, error);
+      sendErrorResponse(res, error, 'Failed to update student photo', { context: 'AdminController.updateStudentPhoto' });
     }
   }
 
@@ -874,8 +882,8 @@ export class AdminController {
         message: 'Student photo removed successfully',
       });
     } catch (error: any) {
-      console.error(`[Delete Student Photo Failed] Student ID: ${req.params.id}:`, error.message);
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      console.error(`[Delete Student Photo Failed] Student ID: ${req.params.id}:`, error);
+      sendErrorResponse(res, error, 'Failed to delete student photo', { context: 'AdminController.deleteStudentPhoto' });
     }
   }
 
@@ -910,8 +918,8 @@ export class AdminController {
         message: 'Staff photo updated successfully in database',
       });
     } catch (error: any) {
-      console.error(`[Update Staff Photo Failed] Staff ID: ${req.params.id}:`, error.message);
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      console.error(`[Update Staff Photo Failed] Staff ID: ${req.params.id}:`, error);
+      sendErrorResponse(res, error, 'Failed to update staff photo', { context: 'AdminController.updateStaffPhoto' });
     }
   }
 
@@ -939,8 +947,8 @@ export class AdminController {
         message: 'Staff photo removed successfully',
       });
     } catch (error: any) {
-      console.error(`[Delete Staff Photo Failed] Staff ID: ${req.params.id}:`, error.message);
-      res.status(error.statusCode || 500).json({ success: false, error: error.message });
+      console.error(`[Delete Staff Photo Failed] Staff ID: ${req.params.id}:`, error);
+      sendErrorResponse(res, error, 'Failed to delete staff photo', { context: 'AdminController.deleteStaffPhoto' });
     }
   }
 }

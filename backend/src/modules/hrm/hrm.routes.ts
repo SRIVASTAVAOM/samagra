@@ -3,6 +3,7 @@ import multer from 'multer';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AuthenticatedRequest } from '../../types/auth.types';
+import { getSafeDownloadHeaders, validateUploadedFile } from '../../utils/fileValidation';
 import {
   HrmService, createApplicantSchema, updateStatusSchema, ALLOWED_DOC_TYPES, MAX_DOC_BYTES, MAX_DOCS, UploadedDoc,
 } from './hrm.service';
@@ -68,14 +69,20 @@ router.post('/applicants', (req: Request, res: Response, next: NextFunction) => 
     const docs: UploadedDoc[] = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      if (!ALLOWED_DOC_TYPES[f.mimetype]) {
-        res.status(400).json({ success: false, error: `${f.originalname}: only PDF, Word or image files are allowed` });
+      const validation = validateUploadedFile({
+        buffer: f.buffer,
+        fileName: f.originalname,
+        allowedMimes: Object.keys(ALLOWED_DOC_TYPES),
+        declaredMime: f.mimetype,
+      });
+      if (!validation.valid) {
+        res.status(400).json({ success: false, error: `${f.originalname}: ${validation.error}` });
         return;
       }
       docs.push({
         docType: String(types[i] ?? 'Other').slice(0, 40) || 'Other',
-        fileName: f.originalname.slice(0, 200),
-        mimeType: f.mimetype,
+        fileName: validation.safeFileName.slice(0, 200),
+        mimeType: validation.verifiedMime,
         buffer: f.buffer,
       });
     }
@@ -110,8 +117,11 @@ router.get('/applicants/:id/documents/:docId', async (req: AuthenticatedRequest,
     if (!Number.isInteger(id) || !Number.isInteger(docId)) { res.status(400).json({ success: false, error: 'Invalid document' }); return; }
     const doc = await HrmService.getDocument(req.user!, id, docId);
     if (!doc) { res.status(404).json({ success: false, error: 'Document not found' }); return; }
-    res.setHeader('Content-Type', doc.mime_type);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.file_name)}"`);
+    const requestedInline = req.query.disposition === 'inline';
+    const headers = getSafeDownloadHeaders(doc.file_name, doc.mime_type, doc.content, requestedInline);
+    res.setHeader('Content-Type', headers.contentType);
+    res.setHeader('Content-Disposition', headers.contentDisposition);
+    res.setHeader('X-Content-Type-Options', headers.xContentTypeOptions);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(doc.content);
   } catch (error) {

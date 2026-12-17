@@ -478,8 +478,12 @@ export class ExamsRepository {
   }
 
   // 12. Datesheet Marks Summary & Analysis
-  static async getDatesheetSummary(datesheetId: string): Promise<DatesheetSummary | null> {
-    const query = `
+  static async getDatesheetSummary(
+    datesheetId: string,
+    examId: string,
+    schoolId?: string
+  ): Promise<DatesheetSummary | null> {
+    let query = `
       SELECT 
         ds.id as datesheet_id,
         sub.name as subject_name,
@@ -498,44 +502,68 @@ export class ExamsRepository {
           ELSE 'DRAFT'
         END as status
       FROM exam_datesheets ds
+      JOIN exams e ON ds.exam_id = e.id
+      JOIN classes c ON ds.class_id = c.id
       JOIN subjects sub ON ds.subject_id = sub.id
       JOIN student_profiles sp ON ds.class_id = sp.current_class_id
         AND (ds.section_id IS NULL OR ds.section_id = sp.current_section_id)
+      JOIN users su ON sp.user_id = su.id AND su.school_id = e.school_id
       LEFT JOIN exam_marks em ON em.exam_datesheet_id = ds.id AND em.student_id = sp.id
-      WHERE ds.id = $1
-      GROUP BY ds.id, sub.name, ds.max_marks;
+      WHERE ds.id = $1 AND ds.exam_id = $2
     `;
-    const res = await pool.query(query, [datesheetId]);
+    const params: any[] = [datesheetId, examId];
+    if (schoolId) {
+      query += ` AND e.school_id = $3 AND c.school_id = $3`;
+      params.push(schoolId);
+    }
+    query += ` GROUP BY ds.id, sub.name, ds.max_marks;`;
+    const res = await pool.query(query, params);
     return res.rows[0] || null;
   }
 
   // 13. Authoritative Class Report Card Generation
   static async generateReportCards(
+    schoolId: string,
     examId: string,
     classId: string,
     sectionId: string,
-    generatedByStaffId: string,
+    generatedByStaffId: string | null,
     remarks?: string
   ): Promise<ReportCardRecord[]> {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
-      // 1. Get all active students in class & section
+      // Ensure class & section belong to target school before computing report cards
+      const classCheck = await client.query(
+        `SELECT 1 FROM classes c
+         JOIN sections s ON s.class_id = c.id
+         WHERE c.id = $1 AND s.id = $2 AND c.school_id = $3;`,
+        [classId, sectionId, schoolId]
+      );
+      if (classCheck.rows.length === 0) {
+        throw { statusCode: 404, message: 'Class or section not found in this school.' };
+      }
+
+      // 1. Get all active students in class & section scoped to school_id
       const studentsRes = await client.query(
-        `SELECT id, first_name, last_name, roll_number FROM student_profiles
-         WHERE current_class_id = $1 AND current_section_id = $2
-         ORDER BY roll_number ASC;`,
-        [classId, sectionId]
+        `SELECT sp.id, sp.first_name, sp.last_name, sp.roll_number
+         FROM student_profiles sp
+         JOIN users u ON sp.user_id = u.id
+         WHERE sp.current_class_id = $1 AND sp.current_section_id = $2 AND u.school_id = $3
+         ORDER BY sp.roll_number ASC;`,
+        [classId, sectionId, schoolId]
       );
       const students = studentsRes.rows;
 
-      // 2. Get all scheduled datesheets for this exam & class
+      // 2. Get all scheduled datesheets for this exam & class scoped to school_id
       const datesheetsRes = await client.query(
-        `SELECT id, max_marks FROM exam_datesheets
-         WHERE exam_id = $1 AND class_id = $2
-           AND (section_id IS NULL OR section_id = $3);`,
-        [examId, classId, sectionId]
+        `SELECT ds.id, ds.max_marks
+         FROM exam_datesheets ds
+         JOIN exams e ON ds.exam_id = e.id
+         WHERE ds.exam_id = $1 AND e.school_id = $4 AND ds.class_id = $2
+           AND (ds.section_id IS NULL OR ds.section_id = $3);`,
+        [examId, classId, sectionId, schoolId]
       );
       const datesheets = datesheetsRes.rows;
       const totalMaxMarks = datesheets.reduce((acc, d) => acc + parseFloat(d.max_marks), 0);
@@ -642,21 +670,29 @@ export class ExamsRepository {
 
   // 15. Coordinator/Admin Approve Report Cards for Class
   static async approveClassReportCards(
+    schoolId: string,
     examId: string,
     classId: string,
     sectionId: string,
     coordinatorStaffId: string | null
   ): Promise<number> {
     const query = `
-      UPDATE report_cards
+      UPDATE report_cards rc
       SET status = 'APPROVED',
           approved_by_staff_id = $1,
           approved_at = CURRENT_TIMESTAMP,
           updated_at = CURRENT_TIMESTAMP
-      WHERE exam_id = $2 AND class_id = $3 AND section_id = $4
-      RETURNING id;
+      FROM exams e, classes c
+      WHERE rc.exam_id = e.id
+        AND rc.class_id = c.id
+        AND e.school_id = $5
+        AND c.school_id = $5
+        AND rc.exam_id = $2
+        AND rc.class_id = $3
+        AND rc.section_id = $4
+      RETURNING rc.id;
     `;
-    const res = await pool.query(query, [coordinatorStaffId, examId, classId, sectionId]);
+    const res = await pool.query(query, [coordinatorStaffId, examId, classId, sectionId, schoolId]);
     return res.rowCount || 0;
   }
 

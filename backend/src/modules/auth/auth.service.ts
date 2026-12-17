@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.config';
+import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { normalizeEnabledModules } from '../../config/modules.registry';
 import { AuthRepository } from './auth.repository';
 import { TokenPayload, UserRole } from '../../types/auth.types';
@@ -75,20 +76,6 @@ export class AuthService {
     let isMatch = await bcrypt.compare(rawPassword, user.password_hash);
     if (!isMatch && rawPassword.trim() !== rawPassword) {
       isMatch = await bcrypt.compare(rawPassword.trim(), user.password_hash);
-    }
-
-    // Resilience fallback: If plain_login_password in staff_profiles or student_profiles matches,
-    // immediately re-sync the password hash in the users table and permit login
-    if (!isMatch && user.plain_login_password) {
-      if (rawPassword === user.plain_login_password || rawPassword.trim() === user.plain_login_password) {
-        isMatch = true;
-        try {
-          const freshHash = await bcrypt.hash(rawPassword.trim(), 12);
-          await AuthRepository.updateUserPassword(user.id, freshHash, rawPassword.trim());
-        } catch (_) {
-          // non-blocking
-        }
-      }
     }
 
     if (!isMatch) {
@@ -218,130 +205,38 @@ export class AuthService {
     };
   }
 
-  static async getForgotRequirements(identifier: string) {
-    const profile = await AuthRepository.findChallengeProfileByIdentifier(identifier);
-    if (!profile) {
-      throw new Error('USER_NOT_FOUND');
-    }
-    if (!profile.is_active) {
-      throw new Error('ACCOUNT_INACTIVE');
-    }
-
-    const isStudent = profile.roles.includes('STUDENT') || Boolean(profile.student_profile_id);
-    const rawPhone = profile.student_emergency_phone || profile.staff_phone || profile.phone || '';
-    const cleanDigits = rawPhone.replace(/\D/g, '');
-    const maskedPhone = cleanDigits.length >= 4 
-      ? `******${cleanDigits.slice(-4)}`
-      : 'Registered Mobile';
-
+  static async getForgotRequirements(_identifier: string) {
+    // Non-enumerating fixed response: never disclose USER_NOT_FOUND, userType, or maskedPhone.
+    // TODO(security): Wire verified out-of-band OTP (SMS/email) delivery before re-enabling self-service reset.
     return {
-      userType: isStudent ? 'STUDENT' : 'STAFF',
-      identifier: profile.identifier,
-      maskedPhone,
-      prompt: isStudent
-        ? 'Please enter your registered Parent Mobile Number and Date of Birth to verify identity.'
-        : 'Please enter your registered Email or Mobile Number to verify identity.',
+      enabled: false,
+      code: 'PASSWORD_RESET_DISABLED',
+      message:
+        'Self-service password reset is currently disabled. Please contact your school administrator or support desk for assistance.',
     };
   }
 
   static async verifyForgotChallenge(
-    identifier: string,
-    challenge: { phone?: string; dob?: string; email?: string }
-  ) {
-    const profile = await AuthRepository.findChallengeProfileByIdentifier(identifier);
-    if (!profile) {
-      throw new Error('USER_NOT_FOUND');
-    }
-    if (!profile.is_active) {
-      throw new Error('ACCOUNT_INACTIVE');
-    }
-
-    const isStudent = profile.roles.includes('STUDENT') || Boolean(profile.student_profile_id);
-
-    if (isStudent) {
-      const inputPhone = normalizePhone(challenge.phone);
-      const registeredPhones = [
-        normalizePhone(profile.student_emergency_phone),
-        normalizePhone(profile.phone),
-      ].filter(Boolean);
-
-      const phoneMatches = inputPhone && registeredPhones.includes(inputPhone);
-
-      const inputDob = normalizeDob(challenge.dob);
-      const registeredDob = normalizeDob(profile.student_dob);
-      const dobMatches = inputDob && registeredDob && inputDob === registeredDob;
-
-      if (!phoneMatches || !dobMatches) {
-        throw new Error('VERIFICATION_FAILED');
-      }
-
-      const resetToken = jwt.sign(
-        { userId: profile.user_id, identifier: profile.identifier, purpose: 'PASSWORD_RESET' },
-        env.JWT_SECRET,
-        { expiresIn: '15m' }
-      );
-
-      return {
-        resetToken,
-        userType: 'STUDENT',
-        name: `${profile.student_first_name || ''} ${profile.student_last_name || ''}`.trim() || 'Student',
-      };
-    } else {
-      // Staff / Teacher / Admin verification
-      const inputEmail = challenge.email?.trim().toLowerCase();
-      const inputPhone = normalizePhone(challenge.phone);
-
-      const registeredEmail = profile.email?.trim().toLowerCase();
-      const registeredPhones = [
-        normalizePhone(profile.staff_phone),
-        normalizePhone(profile.staff_emergency_phone),
-        normalizePhone(profile.phone),
-      ].filter(Boolean);
-
-      const emailMatches = Boolean(inputEmail && registeredEmail && inputEmail === registeredEmail);
-      const phoneMatches = Boolean(inputPhone && registeredPhones.includes(inputPhone));
-
-      if (!emailMatches && !phoneMatches) {
-        throw new Error('VERIFICATION_FAILED');
-      }
-
-      const resetToken = jwt.sign(
-        { userId: profile.user_id, identifier: profile.identifier, purpose: 'PASSWORD_RESET' },
-        env.JWT_SECRET,
-        { expiresIn: '15m' }
-      );
-
-      return {
-        resetToken,
-        userType: 'STAFF',
-        name: `${profile.staff_first_name || ''} ${profile.staff_last_name || ''}`.trim() || 'Staff',
-      };
-    }
+    _identifier: string,
+    _challenge: { phone?: string; dob?: string; email?: string }
+  ): Promise<never> {
+    // TODO(security): Wire verified out-of-band OTP (SMS/email) verification before re-enabling self-service reset.
+    const err: any = new Error(
+      'Self-service password reset is currently disabled. Please contact your school administrator or support desk.'
+    );
+    err.statusCode = 403;
+    err.code = 'PASSWORD_RESET_DISABLED';
+    throw err;
   }
 
-  static async resetPasswordWithToken(resetToken: string, newPassword: string) {
-    if (!newPassword || newPassword.trim().length < 6) {
-      throw new Error('PASSWORD_TOO_SHORT');
-    }
-
-    let payload: any;
-    try {
-      payload = jwt.verify(resetToken, env.JWT_SECRET);
-    } catch (_err) {
-      throw new Error('INVALID_OR_EXPIRED_TOKEN');
-    }
-
-    if (payload.purpose !== 'PASSWORD_RESET' || !payload.userId) {
-      throw new Error('INVALID_TOKEN_PURPOSE');
-    }
-
-    const hash = await bcrypt.hash(newPassword.trim(), 10);
-    await AuthRepository.updateUserPassword(payload.userId, hash, newPassword.trim());
-
-    return {
-      success: true,
-      message: 'Password reset successfully. You can now login with your new password.',
-    };
+  static async resetPasswordWithToken(_resetToken: string, _newPassword: string): Promise<never> {
+    // TODO(security): Re-enable only with an OTP-verified password reset token flow.
+    const err: any = new Error(
+      'Self-service password reset is currently disabled. Please contact your school administrator or support desk.'
+    );
+    err.statusCode = 403;
+    err.code = 'PASSWORD_RESET_DISABLED';
+    throw err;
   }
 
   static async changePassword(userId: string, currentPassword: string, newPassword: string) {
@@ -359,43 +254,13 @@ export class AuthService {
       throw new Error('INVALID_CURRENT_PASSWORD');
     }
 
-    const hash = await bcrypt.hash(newPassword.trim(), 10);
-    await AuthRepository.updateUserPassword(userId, hash, newPassword.trim());
+    const hash = await bcrypt.hash(newPassword.trim(), BCRYPT_SALT_ROUNDS);
+    await AuthRepository.updateUserPassword(userId, hash);
 
     return {
       success: true,
       message: 'Password changed successfully',
     };
   }
-}
-
-function normalizePhone(p?: string | null): string {
-  if (!p) return '';
-  const digits = p.replace(/\D/g, '');
-  return digits.length >= 10 ? digits.slice(-10) : digits;
-}
-
-function normalizeDob(d?: string | null): string {
-  if (!d) return '';
-  const trimmed = d.trim();
-  const dmy = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-  if (dmy) {
-    const day = dmy[1].padStart(2, '0');
-    const month = dmy[2].padStart(2, '0');
-    const year = dmy[3];
-    return `${year}-${month}-${day}`;
-  }
-  const ymd = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-  if (ymd) {
-    const year = ymd[1];
-    const month = ymd[2].padStart(2, '0');
-    const day = ymd[3].padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-  const parsed = new Date(trimmed);
-  if (!isNaN(parsed.getTime())) {
-    return parsed.toISOString().split('T')[0];
-  }
-  return trimmed;
 }
 

@@ -170,8 +170,11 @@ export class HomeworkService {
     }
 
     const { rows } = await pool.query(
-      `SELECT current_class_id, current_section_id FROM student_profiles WHERE id = $1;`,
-      [user.profileId]
+      `SELECT sp.current_class_id, sp.current_section_id, u.school_id
+       FROM student_profiles sp
+       JOIN users u ON sp.user_id = u.id
+       WHERE sp.id = $1 AND u.school_id = $2;`,
+      [user.profileId, user.schoolId]
     );
 
     if (rows.length === 0 || !rows[0].current_class_id || !rows[0].current_section_id) {
@@ -179,6 +182,7 @@ export class HomeworkService {
     }
 
     return await HomeworkRepository.getClassSectionHomework(
+      rows[0].school_id,
       rows[0].current_class_id,
       rows[0].current_section_id,
       user.profileId || undefined
@@ -198,34 +202,48 @@ export class HomeworkService {
     classId: string,
     sectionId: string
   ): Promise<HomeworkAssignment[]> {
-    // If student, check class and section match
+    if (!user.schoolId) {
+      throw { statusCode: 403, message: 'Forbidden: School scope missing.' };
+    }
+
+    // If student, check class, section, and school match
     if (user.roles.includes('STUDENT')) {
       const { rows } = await pool.query(
-        `SELECT current_class_id, current_section_id FROM student_profiles WHERE id = $1;`,
-        [user.profileId]
+        `SELECT sp.current_class_id, sp.current_section_id
+         FROM student_profiles sp
+         JOIN users u ON sp.user_id = u.id
+         WHERE sp.id = $1 AND u.school_id = $2;`,
+        [user.profileId, user.schoolId]
       );
       if (rows.length === 0 || rows[0].current_class_id !== classId || rows[0].current_section_id !== sectionId) {
         throw { statusCode: 403, message: 'Students can only view homework for their own class and section.' };
       }
-      return await HomeworkRepository.getClassSectionHomework(classId, sectionId, user.profileId || undefined);
+      return await HomeworkRepository.getClassSectionHomework(
+        user.schoolId,
+        classId,
+        sectionId,
+        user.profileId || undefined
+      );
     }
 
-    // If teacher, check assignment
-    if (user.roles.includes('TEACHER')) {
+    // If teacher, check assignment within school
+    if (user.roles.includes('TEACHER') && !user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
       const { rows } = await pool.query(
-        `SELECT 1 FROM staff_assignments WHERE staff_id = $1 AND class_id = $2 AND section_id = $3
+        `SELECT 1 FROM staff_assignments sa
+         JOIN classes c ON sa.class_id = c.id
+         WHERE sa.staff_id = $1 AND sa.class_id = $2 AND sa.section_id = $3 AND c.school_id = $4
          UNION
-         SELECT 1 FROM teacher_subject_allocations WHERE staff_id = $1 AND class_id = $2 AND section_id = $3;`,
-        [user.profileId, classId, sectionId]
+         SELECT 1 FROM teacher_subject_allocations tsa
+         JOIN classes c ON tsa.class_id = c.id
+         WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4;`,
+        [user.profileId, classId, sectionId, user.schoolId]
       );
       if (rows.length === 0) {
         throw { statusCode: 403, message: 'Teachers can only view homework for their allocated classes and sections.' };
       }
     }
 
-
-
-    return await HomeworkRepository.getClassSectionHomework(classId, sectionId);
+    return await HomeworkRepository.getClassSectionHomework(user.schoolId, classId, sectionId);
   }
 
   static async getHomeworkDetail(user: TokenPayload, id: string): Promise<HomeworkAssignment> {

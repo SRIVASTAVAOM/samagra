@@ -56,11 +56,11 @@ async function checkGroupRefs(db: Db, schoolId: string, classIds: string[], s: S
 }
 
 /** Classes may belong to one group per session. */
-async function checkClassesFree(db: Db, sessionId: string, classIds: string[], groupId: number | null) {
+async function checkClassesFree(db: Db, schoolId: string, sessionId: string, classIds: string[], groupId: number | null) {
   if (!classIds.length) return;
   const taken = await many(db, `
     SELECT c.name AS class_name, g.name AS group_name FROM exam_group_classes gc JOIN exam_groups g ON g.id = gc.group_id JOIN classes c ON c.id = gc.class_id
-     WHERE gc.session_id = $1 AND gc.class_id = ANY($2::uuid[]) AND ($3::bigint IS NULL OR gc.group_id <> $3)`, [sessionId, classIds, groupId]);
+     WHERE gc.session_id = $1 AND g.school_id = $4 AND gc.class_id = ANY($2::uuid[]) AND ($3::bigint IS NULL OR gc.group_id <> $3)`, [sessionId, classIds, groupId, schoolId]);
   if (taken.length) throw badRequest('CLASS_IN_GROUP', `${taken.map((t) => `${t.class_name} is already in ${t.group_name}`).join('; ')}`);
 }
 
@@ -105,12 +105,12 @@ router.put('/scales/:id', h(async (req, res) => {
   const u = me(req); const sid = id.parse(req.params.id); const b = scaleSchema.parse(req.body);
   const cur = await one(pool, 'SELECT kind FROM exam_grade_scales WHERE id = $1 AND school_id = $2', [sid, u.schoolId]);
   if (!cur) throw notFound('Grading scale');
-  if (cur.kind !== b.kind && await one(pool, 'SELECT 1 FROM exam_groups WHERE scholastic_scale_id = $1 OR co_scholastic_scale_id = $1', [sid])) {
+  if (cur.kind !== b.kind && await one(pool, 'SELECT 1 FROM exam_groups WHERE school_id = $2 AND (scholastic_scale_id = $1 OR co_scholastic_scale_id = $1)', [sid, u.schoolId])) {
     throw badRequest('SCALE_IN_USE', 'This scale is used by a class group, so its type cannot be changed');
   }
   if (await one(pool, 'SELECT 1 FROM exam_grade_scales WHERE school_id = $1 AND lower(name) = lower($2) AND id <> $3', [u.schoolId, b.name, sid])) throw conflict('DUPLICATE', `A scale named ${b.name} already exists`);
-  ok(res, await one(pool, `UPDATE exam_grade_scales SET name = $2, kind = $3, bands = $4, updated_at = now() WHERE id = $1 RETURNING id, name, kind, bands`,
-    [sid, b.name, b.kind, JSON.stringify(b.bands)]));
+  ok(res, await one(pool, `UPDATE exam_grade_scales SET name = $2, kind = $3, bands = $4, updated_at = now() WHERE id = $1 AND school_id = $5 RETURNING id, name, kind, bands`,
+    [sid, b.name, b.kind, JSON.stringify(b.bands), u.schoolId]));
 }));
 
 router.delete('/scales/:id', h(async (req, res) => {
@@ -130,9 +130,9 @@ router.post('/groups', h(async (req, res) => {
   const y = await session(pool, u.schoolId, b.sessionId);
   await ensureScales(pool, u.schoolId);
   const out = await withTx(async (c) => {
-    if (await one(c, 'SELECT 1 FROM exam_groups WHERE session_id = $1 AND lower(name) = lower($2)', [y.id, b.name])) throw conflict('DUPLICATE', `A class group named ${b.name} already exists in ${y.label}`);
+    if (await one(c, 'SELECT 1 FROM exam_groups WHERE school_id = $3 AND session_id = $1 AND lower(name) = lower($2)', [y.id, b.name, u.schoolId])) throw conflict('DUPLICATE', `A class group named ${b.name} already exists in ${y.label}`);
     await checkGroupRefs(c, u.schoolId, b.classIds, null, []);
-    await checkClassesFree(c, y.id, b.classIds, null);
+    await checkClassesFree(c, u.schoolId, y.id, b.classIds, null);
     const subjects = await many(c, 'SELECT id, name FROM subjects WHERE school_id = $1 AND COALESCE(is_active, TRUE)', [u.schoolId]);
     const structure = b.template === 'CBSE' ? cbseTemplate(subjects) : emptyStructure();
     const sch = await one(c, `SELECT id FROM exam_grade_scales WHERE school_id = $1 AND kind = 'SCHOLASTIC' ORDER BY id LIMIT 1`, [u.schoolId]);
@@ -152,13 +152,13 @@ router.post('/groups', h(async (req, res) => {
  * marks keeps its kind and cannot skip those tests; a term with term data stays;
  * a class with entries stays in the group. Renaming and adding are allowed.
  */
-async function checkFrozen(c: Db, gid: number, before: Structure, after: Structure | null, classIds: string[] | null) {
+async function checkFrozen(c: Db, schoolId: string, gid: number, before: Structure, after: Structure | null, classIds: string[] | null) {
   const used = await many(c, `
-    SELECT DISTINCT m.class_id, cl.name AS class_name, m.term_key, m.test_key, m.subject_key FROM exam_marks m JOIN classes cl ON cl.id = m.class_id WHERE m.group_id = $1`, [gid]);
+    SELECT DISTINCT m.class_id, cl.name AS class_name, m.term_key, m.test_key, m.subject_key FROM exam_marks m JOIN classes cl ON cl.id = m.class_id WHERE m.group_id = $1 AND m.school_id = $2`, [gid, schoolId]);
   const term = await many(c, `
     SELECT DISTINCT t.class_id, cl.name AS class_name, t.term_key, g.k AS subject_key
       FROM exam_term_data t JOIN classes cl ON cl.id = t.class_id LEFT JOIN LATERAL jsonb_object_keys(t.grades) AS g(k) ON TRUE
-     WHERE t.group_id = $1`, [gid]);
+     WHERE t.group_id = $1 AND t.school_id = $2`, [gid, schoolId]);
   if (!used.length && !term.length) return;
   const classesOf = (rows: { class_name: string }[]) => [...new Set(rows.map((r) => r.class_name))].join(', ');
   if (!after) throw badRequest('IN_USE', `Marks are already entered for ${classesOf([...used, ...term])}. This class group cannot be deleted`);
@@ -211,14 +211,14 @@ router.put('/groups/:id', h(async (req, res) => {
   const out = await withTx(async (c) => {
     const g = await one(c, 'SELECT id, session_id, structure FROM exam_groups WHERE id = $1 AND school_id = $2 FOR UPDATE', [gid, u.schoolId]);
     if (!g) throw notFound('Class group');
-    await checkFrozen(c, gid, g.structure as Structure, b.structure, b.classIds);
-    if (await one(c, 'SELECT 1 FROM exam_groups WHERE session_id = $1 AND lower(name) = lower($2) AND id <> $3', [g.session_id, b.name, gid])) throw conflict('DUPLICATE', `A class group named ${b.name} already exists`);
+    await checkFrozen(c, u.schoolId, gid, g.structure as Structure, b.structure, b.classIds);
+    if (await one(c, 'SELECT 1 FROM exam_groups WHERE school_id = $4 AND session_id = $1 AND lower(name) = lower($2) AND id <> $3', [g.session_id, b.name, gid, u.schoolId])) throw conflict('DUPLICATE', `A class group named ${b.name} already exists`);
     await checkGroupRefs(c, u.schoolId, b.classIds, b.structure, [b.scholasticScaleId, b.coScholasticScaleId]);
-    if (b.scholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1', [b.scholasticScaleId])).kind !== 'SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a scholastic scale for marks');
-    if (b.coScholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1', [b.coScholasticScaleId])).kind !== 'CO_SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a co-scholastic scale for grades');
-    await checkClassesFree(c, g.session_id, b.classIds, gid);
-    await c.query(`UPDATE exam_groups SET name = $2, scholastic_scale_id = $3, co_scholastic_scale_id = $4, structure = $5, updated_by = $6, updated_at = now() WHERE id = $1`,
-      [gid, b.name, b.scholasticScaleId, b.coScholasticScaleId, JSON.stringify(b.structure), u.userId]);
+    if (b.scholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1 AND school_id = $2', [b.scholasticScaleId, u.schoolId])).kind !== 'SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a scholastic scale for marks');
+    if (b.coScholasticScaleId && (await one(c, 'SELECT kind FROM exam_grade_scales WHERE id = $1 AND school_id = $2', [b.coScholasticScaleId, u.schoolId])).kind !== 'CO_SCHOLASTIC') throw badRequest('BAD_SCALE', 'Choose a co-scholastic scale for grades');
+    await checkClassesFree(c, u.schoolId, g.session_id, b.classIds, gid);
+    await c.query(`UPDATE exam_groups SET name = $2, scholastic_scale_id = $3, co_scholastic_scale_id = $4, structure = $5, updated_by = $6, updated_at = now() WHERE id = $1 AND school_id = $7`,
+      [gid, b.name, b.scholasticScaleId, b.coScholasticScaleId, JSON.stringify(b.structure), u.userId, u.schoolId]);
     await c.query('DELETE FROM exam_group_classes WHERE group_id = $1', [gid]);
     for (const cid of new Set(b.classIds)) await c.query('INSERT INTO exam_group_classes (group_id, session_id, class_id) VALUES ($1,$2,$3)', [gid, g.session_id, cid]);
     return (await groups(c, u.schoolId, g.session_id)).find((x) => Number(x.id) === gid);
@@ -231,8 +231,8 @@ router.delete('/groups/:id', h(async (req, res) => {
   await withTx(async (c) => {
     const g = await one(c, 'SELECT structure FROM exam_groups WHERE id = $1 AND school_id = $2 FOR UPDATE', [gid, u.schoolId]);
     if (!g) throw notFound('Class group');
-    await checkFrozen(c, gid, g.structure as Structure, null, null);
-    await c.query('DELETE FROM exam_groups WHERE id = $1', [gid]);
+    await checkFrozen(c, u.schoolId, gid, g.structure as Structure, null, null);
+    await c.query('DELETE FROM exam_groups WHERE id = $1 AND school_id = $2', [gid, u.schoolId]);
   });
   ok(res, { id: gid });
 }));
@@ -248,7 +248,7 @@ router.post('/groups/copy', h(async (req, res) => {
     if (!src.length) throw badRequest('NOTHING', `${from.label} has no class groups to copy`);
     let copied = 0; const skipped: string[] = [];
     for (const g of src) {
-      if (await one(c, 'SELECT 1 FROM exam_groups WHERE session_id = $1 AND lower(name) = lower($2)', [to.id, g.name])) { skipped.push(g.name); continue; }
+      if (await one(c, 'SELECT 1 FROM exam_groups WHERE school_id = $3 AND session_id = $1 AND lower(name) = lower($2)', [to.id, g.name, u.schoolId])) { skipped.push(g.name); continue; }
       // New keys so the copy is independent; attendance dates are cleared (new session dates differ)
       const map = new Map<string, string>();
       const nk = (old: string) => { if (!map.has(old)) map.set(old, `${old.split('_')[0]}_${randomUUID().slice(0, 8)}`); return map.get(old)!; };
@@ -300,7 +300,7 @@ router.put('/signatures/:id', h(async (req, res) => {
   const cur = await one(pool, 'SELECT role FROM exam_signatures WHERE id = $1 AND school_id = $2', [sid, u.schoolId]);
   if (!cur) throw notFound('Signature');
   if (await one(pool, 'SELECT 1 FROM exam_signatures WHERE school_id = $1 AND role = $2 AND lower(name) = lower($3) AND id <> $4', [u.schoolId, cur.role, b.name, sid])) throw conflict('DUPLICATE', `${b.name} already exists`);
-  ok(res, await one(pool, 'UPDATE exam_signatures SET name = $2, asset_id = $3 WHERE id = $1 RETURNING id, role, name, asset_id', [sid, b.name, b.assetId]));
+  ok(res, await one(pool, 'UPDATE exam_signatures SET name = $2, asset_id = $3 WHERE id = $1 AND school_id = $4 RETURNING id, role, name, asset_id', [sid, b.name, b.assetId, u.schoolId]));
 }));
 
 router.delete('/signatures/:id', h(async (req, res) => {
@@ -319,7 +319,7 @@ router.put('/signature-map', h(async (req, res) => {
   if (!(await one(pool, 'SELECT 1 FROM classes WHERE id = $1 AND school_id = $2', [b.classId, u.schoolId]))) throw notFound('Class');
   if (b.sectionId && !(await one(pool, 'SELECT 1 FROM sections WHERE id = $1 AND class_id = $2', [b.sectionId, b.classId]))) throw notFound('Section');
   await withTx(async (c) => {
-    await c.query(`DELETE FROM exam_signature_map WHERE class_id = $1 AND section_id IS NOT DISTINCT FROM $2 AND role = $3`, [b.classId, b.sectionId, b.role]);
+    await c.query(`DELETE FROM exam_signature_map WHERE school_id = $4 AND class_id = $1 AND section_id IS NOT DISTINCT FROM $2 AND role = $3`, [b.classId, b.sectionId, b.role, u.schoolId]);
     if (b.signatureId) {
       const s = await one(c, 'SELECT role FROM exam_signatures WHERE id = $1 AND school_id = $2', [b.signatureId, u.schoolId]);
       if (!s) throw notFound('Signature');

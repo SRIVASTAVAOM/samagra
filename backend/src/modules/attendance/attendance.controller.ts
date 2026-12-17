@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { AttendanceService } from './attendance.service';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const markAttendanceRecordSchema = z.object({
   studentId: z.string().uuid().optional(),
@@ -135,7 +136,7 @@ export class AttendanceController {
         res.status(400).json({ success: false, error: 'Invalid attendance date format.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to mark attendance', { context: 'AttendanceController.markAttendance' });
     }
   }
 
@@ -168,7 +169,7 @@ export class AttendanceController {
         });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch class attendance', { context: 'AttendanceController.getClassAttendance' });
     }
   }
 
@@ -177,7 +178,7 @@ export class AttendanceController {
       const records = await AttendanceService.getStudentAttendanceHistory(req.user!);
       res.status(200).json({ success: true, data: records });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch student attendance history', { context: 'AttendanceController.getStudentAttendanceHistory' });
     }
   }
 
@@ -186,7 +187,7 @@ export class AttendanceController {
       const records = await AttendanceService.getStaffAttendanceHistory(req.user!);
       res.status(200).json({ success: true, data: records });
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch staff attendance history', { context: 'AttendanceController.getStaffAttendanceHistory' });
     }
   }
 
@@ -222,7 +223,7 @@ export class AttendanceController {
         res.status(400).json({ success: false, error: err.message === 'INVALID_WING' ? 'Invalid wing' : 'Invalid date' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch wing staff attendance', { context: 'AttendanceController.getWingStaffAttendance' });
     }
   }
 
@@ -238,7 +239,7 @@ export class AttendanceController {
         res.status(400).json({ success: false, error: 'Invalid attendance date format.' });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to fetch staff attendance', { context: 'AttendanceController.getAllStaffAttendance' });
     }
   }
 
@@ -275,7 +276,7 @@ export class AttendanceController {
         });
         return;
       }
-      res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+      sendErrorResponse(res, err, 'Failed to mark staff attendance', { context: 'AttendanceController.markStaffAttendance' });
     }
   }
 }

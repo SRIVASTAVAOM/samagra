@@ -1,4 +1,5 @@
 import { pool } from '../../config/db.config';
+import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import bcrypt from 'bcrypt';
 import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
@@ -1447,7 +1448,6 @@ export class AdminRepository {
         COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
         COALESCE(sp.can_reupload_photo, FALSE) AS can_reupload_photo,
         sp.photo_updated_at,
-        COALESCE(sp.login_password, 'Student@123') AS password,
         u.identifier,
         u.email,
         u.phone,
@@ -1553,7 +1553,6 @@ export class AdminRepository {
         COALESCE(sp.photo_self_edit_used, FALSE) AS photo_self_edit_used,
         COALESCE(sp.can_reupload_photo, FALSE) AS can_reupload_photo,
         sp.photo_updated_at,
-        COALESCE(sp.login_password, 'Student@123') AS password,
         u.identifier,
         u.email,
         u.phone,
@@ -1650,9 +1649,14 @@ export class AdminRepository {
       LEFT JOIN sections s ON sp.current_section_id = s.id
       WHERE sp.id = $1 AND u.school_id = $2;
     `;
+    const stripSensitive = (row: any) => {
+      if (!row) return null;
+      const { login_password: _ignoredLoginPassword, password: _ignoredPassword, ...safe } = row;
+      return safe;
+    };
     try {
       const { rows } = await pool.query(query, [studentId, schoolId]);
-      return rows[0] || null;
+      return stripSensitive(rows[0]);
     } catch (err: any) {
       if (
         err.message &&
@@ -1663,7 +1667,7 @@ export class AdminRepository {
       ) {
         await this.ensureStudentPhotoColumns();
         const { rows } = await pool.query(query, [studentId, schoolId]);
-        return rows[0] || null;
+        return stripSensitive(rows[0]);
       }
       throw err;
     }
@@ -1909,7 +1913,7 @@ export class AdminRepository {
     }
     const student = checkRes.rows[0];
     const passwordToSet = (customPassword && customPassword.trim()) ? customPassword.trim() : 'Student@123';
-    const hash = await bcrypt.hash(passwordToSet, 10);
+    const hash = await bcrypt.hash(passwordToSet, BCRYPT_SALT_ROUNDS);
 
     const client = await pool.connect();
     try {
@@ -1918,16 +1922,13 @@ export class AdminRepository {
         hash,
         student.user_id,
       ]);
-      await client.query('UPDATE student_profiles SET login_password = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-        passwordToSet,
-        student.id,
-      ]);
       await client.query('COMMIT');
       return {
         success: true,
         message: 'Student password reset successfully',
         studentId: student.id,
         identifier: student.identifier,
+        // Returned ONCE from this reset action; never persisted in plaintext or returned by list APIs.
         newPassword: passwordToSet,
       };
     } catch (err) {
@@ -1995,7 +1996,6 @@ export class AdminRepository {
         TO_CHAR(sp.joining_date, 'YYYY-MM-DD') AS joining_date,
         TO_CHAR(sp.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
         sp.is_active,
-        COALESCE(sp.login_password, 'Staff@123') AS password,
         u.email,
         u.identifier,
         u.identifier AS username,
@@ -2157,7 +2157,7 @@ export class AdminRepository {
         }
       }
 
-      const passwordHash = await bcrypt.hash(password, 10);
+      const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
       const studentEmail =
         data.email || data.stu_email
           ? String(data.email || data.stu_email).trim().toLowerCase()
@@ -2191,7 +2191,7 @@ export class AdminRepository {
           school_id, user_id, admission_number, roll_number, first_name, last_name,
           current_class_id, current_section_id, gender, date_of_birth, admission_date,
           emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes,
-          photo_url, photo_updated_at, is_active, login_password,
+          photo_url, photo_updated_at, is_active,
           address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
           father_pan, pan_mother, extra_data`;
       const insertVals = [
@@ -2214,7 +2214,6 @@ export class AdminRepository {
         medicalNotes,
         photoUrl,
         photoUrl ? new Date().toISOString() : null,
-        password,
         address,
         caste,
         religion,
@@ -2228,9 +2227,9 @@ export class AdminRepository {
       ];
       const insertSql = `INSERT INTO student_profiles (${insertCols}) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16, $17, $18, $19, TRUE, $20,
-        $21, $22, $23, $24, $25, $26, $27,
-        $28, $29, $30::jsonb
+        $12, $13, $14, $15, $16, $17, $18, $19, TRUE,
+        $20, $21, $22, $23, $24, $25, $26,
+        $27, $28, $29::jsonb
       ) RETURNING id`;
       let profileRes;
       try {
@@ -2296,6 +2295,7 @@ export class AdminRepository {
         aadhar_mother: aadharMother,
         father_pan: fatherPan,
         pan_mother: panMother,
+        // Returned ONCE on student creation/admission for onboarding slip; never stored in plaintext or returned by list APIs.
         password: password,
         extra_data: extraData,
       };
@@ -2380,7 +2380,7 @@ export class AdminRepository {
       }
 
       const password = (data.password && data.password.trim()) ? data.password.trim() : 'Staff@123';
-      const passwordHash = await bcrypt.hash(password, 12);
+      const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
 
       const userRes = await client.query(
         `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
@@ -2408,8 +2408,8 @@ export class AdminRepository {
         `INSERT INTO staff_profiles (
           school_id, user_id, employee_code, first_name, last_name, gender, date_of_birth,
           qualification, joining_date, emergency_phone, phone, blood_group,
-          department, designation, is_active, login_password
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+          department, designation, is_active
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
         RETURNING *`,
         [
           schoolId,
@@ -2427,7 +2427,6 @@ export class AdminRepository {
           data.department || null,
           data.designation || null,
           true,
-          password,
         ]
       );
 
@@ -2482,9 +2481,13 @@ export class AdminRepository {
       }
 
       await client.query('COMMIT');
+      const { login_password: _ignoredLoginPassword, ...safeStaffRow } = staffRes.rows[0];
       return {
-        ...staffRes.rows[0],
+        ...safeStaffRow,
         identifier: staffIdentifier,
+        // Returned ONCE on staff creation for admin onboarding handoff; never persisted in plaintext.
+        temporaryPassword: password,
+        password,
       };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -2605,9 +2608,8 @@ export class AdminRepository {
       );
 
       if (data.password && data.password.trim()) {
-        const hash = await bcrypt.hash(data.password.trim(), 12);
+        const hash = await bcrypt.hash(data.password.trim(), BCRYPT_SALT_ROUNDS);
         await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
-        await client.query('UPDATE staff_profiles SET login_password = $1 WHERE id = $2', [data.password.trim(), staffId]);
       }
 
       if (roleName) {
@@ -2647,7 +2649,7 @@ export class AdminRepository {
     }
     const staff = checkRes.rows[0];
     const passwordToSet = (customPassword && customPassword.trim()) ? customPassword.trim() : 'Staff@123';
-    const hash = await bcrypt.hash(passwordToSet, 10);
+    const hash = await bcrypt.hash(passwordToSet, BCRYPT_SALT_ROUNDS);
 
     const client = await pool.connect();
     try {
@@ -2656,16 +2658,13 @@ export class AdminRepository {
         hash,
         staff.user_id,
       ]);
-      await client.query('UPDATE staff_profiles SET login_password = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-        passwordToSet,
-        staff.id,
-      ]);
       await client.query('COMMIT');
       return {
         success: true,
         message: 'Staff password reset successfully',
         staffId: staff.id,
         identifier: staff.identifier,
+        // Returned ONCE from this reset action; never persisted in plaintext or returned by list APIs.
         newPassword: passwordToSet,
       };
     } catch (err) {
@@ -3292,14 +3291,14 @@ export class AdminRepository {
                 school_id, user_id, admission_number, roll_number, first_name, last_name,
                 current_class_id, current_section_id, gender, date_of_birth, admission_date,
                 emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
-                is_active, login_password,
+                is_active,
                 address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
                 father_pan, pan_mother, extra_data
               ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $27, $15, $28, $29, TRUE, $16,
-                $17, $18, $19, $20, $21, $22, $23,
-                $24, $25, $26::jsonb
+                $12, $13, $14, $26, $15, $27, $28, TRUE,
+                $16, $17, $18, $19, $20, $21, $22,
+                $23, $24, $25::jsonb
               )`,
               [
                 schoolId,
@@ -3317,7 +3316,6 @@ export class AdminRepository {
                 fatherName,
                 motherName,
                 bloodGroup,
-                password,
                 address,
                 caste,
                 religion,
@@ -3338,7 +3336,7 @@ export class AdminRepository {
         } else {
           let passwordHash = passwordHashCache.get(password);
           if (!passwordHash) {
-            passwordHash = await bcrypt.hash(password, 10);
+            passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
             passwordHashCache.set(password, passwordHash);
           }
           const userInsert = await client.query(
@@ -3431,14 +3429,14 @@ export class AdminRepository {
                 school_id, user_id, admission_number, roll_number, first_name, last_name,
                 current_class_id, current_section_id, gender, date_of_birth, admission_date,
                 emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
-                is_active, login_password,
+                is_active,
                 address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
                 father_pan, pan_mother, extra_data
               ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $27, $15, $28, $29, TRUE, $16,
-                $17, $18, $19, $20, $21, $22, $23,
-                $24, $25, $26::jsonb
+                $12, $13, $14, $26, $15, $27, $28, TRUE,
+                $16, $17, $18, $19, $20, $21, $22,
+                $23, $24, $25::jsonb
               )`,
               [
                 schoolId,
@@ -3456,7 +3454,6 @@ export class AdminRepository {
                 fatherName,
                 motherName,
                 bloodGroup,
-                password,
                 address,
                 caste,
                 religion,
@@ -3579,7 +3576,7 @@ export class AdminRepository {
           }
         }
 
-        const passwordHash = await bcrypt.hash(rawPassword, 10);
+        const passwordHash = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
         const userRes = await client.query(
           `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
            VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
@@ -3600,8 +3597,8 @@ export class AdminRepository {
           `INSERT INTO staff_profiles (
             school_id, user_id, employee_code, first_name, last_name, gender,
             qualification, joining_date, phone, emergency_phone, department,
-            designation, is_active, login_password
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE, $13)
+            designation, is_active
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE)
           RETURNING id`,
           [
             schoolId,
@@ -3616,7 +3613,6 @@ export class AdminRepository {
             phone,
             department,
             designation,
-            rawPassword,
           ]
         );
         const staffId = staffRes.rows[0].id;

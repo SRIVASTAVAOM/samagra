@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { ScheduleService } from './schedule.service';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const createOnlineClassSchema = z
   .object({
@@ -60,10 +61,7 @@ export class ScheduleController {
         data: timetable,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch teacher timetable',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch teacher timetable', { context: 'ScheduleController.getTeacherTimetable' });
     }
   }
 
@@ -79,10 +77,7 @@ export class ScheduleController {
         data: timetable,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch student timetable',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch student timetable', { context: 'ScheduleController.getStudentTimetable' });
     }
   }
 
@@ -98,10 +93,7 @@ export class ScheduleController {
         data: substitutions,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch teacher substitutions',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch teacher substitutions', { context: 'ScheduleController.getTeacherSubstitutions' });
     }
   }
 
@@ -117,10 +109,7 @@ export class ScheduleController {
         data: sessions,
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch online classes',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch online classes', { context: 'ScheduleController.getOnlineClasses' });
     }
   }
 
@@ -145,10 +134,7 @@ export class ScheduleController {
         });
         return;
       }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to create online class session',
-      });
+      sendErrorResponse(res, error, 'Failed to create online class session', { context: 'ScheduleController.createOnlineClass' });
     }
   }
 
@@ -165,10 +151,7 @@ export class ScheduleController {
         message: 'Online class session cancelled and removed successfully',
       });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to delete online class session',
-      });
+      sendErrorResponse(res, error, 'Failed to delete online class session', { context: 'ScheduleController.deleteOnlineClass' });
     }
   }
 }

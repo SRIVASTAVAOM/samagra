@@ -219,7 +219,7 @@ describe('Authentication API Tests', () => {
         'https://srps.samagraerp.in',
         'https://admin.samagraerp.in',
         'https://samagraerp.in',
-        'https://samagra-preview.vercel.app',
+        'https://dlsc.dlintschool.info',
         'http://localhost:3000',
       ])('allows trusted origin %s with credentials', async (origin) => {
         const res = await request(app).get('/health').set('Origin', origin);
@@ -228,10 +228,13 @@ describe('Authentication API Tests', () => {
         expect(res.headers['access-control-allow-credentials']).toBe('true');
       });
 
-      it('blocks untrusted origin https://evil-samagraerp.in', async () => {
+      it.each([
+        'https://evil-samagraerp.in',
+        'https://evil-app.vercel.app',
+      ])('blocks untrusted origin %s', async (origin) => {
         const res = await request(app)
           .get('/health')
-          .set('Origin', 'https://evil-samagraerp.in');
+          .set('Origin', origin);
         expect(res.headers['access-control-allow-origin']).toBeUndefined();
       });
 

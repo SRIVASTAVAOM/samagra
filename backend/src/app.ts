@@ -28,10 +28,14 @@ import examSetupRoutes from './modules/exam_setup/setup.routes';
 import adminUserRoutes from './modules/admin_users/users.routes';
 import classMasterRoutes from './modules/class_master/class.routes';
 import marksRoutes from './modules/marks_entry/marks.routes';
+import { env } from './config/env.config';
+import { sendErrorResponse } from './utils/errorResponse';
+import { apiRateLimiter } from './middlewares/rateLimit.middleware';
 import { menuAccessGuard, schoolModuleGuard } from './modules/admin_users/access.guard';
 
 const app = express();
-app.set('trust proxy', 1);
+const trustProxyHops = /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : 1;
+app.set('trust proxy', trustProxyHops);
 
 // Security and utility middlewares
 app.use(helmet({
@@ -51,18 +55,30 @@ const ALLOWED_EXACT_ORIGINS = new Set([
   'https://dlsc.dlintschool.info',
 ]);
 
-const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [
+const PROD_ORIGIN_PATTERNS: RegExp[] = [
   /^https:\/\/[a-z0-9-]+\.samagraerp\.in$/i,
-  /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+];
+
+const DEV_LOCAL_ORIGIN_PATTERNS: RegExp[] = [
   /^http:\/\/([a-z0-9-]+\.)?localhost(:\d+)?$/i,
   /^http:\/\/127\.0\.0\.1(:\d+)?$/i,
 ];
 
-function isAllowedCorsOrigin(origin: string): boolean {
-  if (ALLOWED_EXACT_ORIGINS.has(origin) || EXTRA_CORS_ORIGINS.has(origin)) {
+export function isAllowedCorsOrigin(
+  origin: string,
+  nodeEnv: string = env.NODE_ENV,
+  extraOrigins: Set<string> = EXTRA_CORS_ORIGINS
+): boolean {
+  if (ALLOWED_EXACT_ORIGINS.has(origin) || extraOrigins.has(origin)) {
     return true;
   }
-  return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
+  if (PROD_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))) {
+    return true;
+  }
+  if (nodeEnv !== 'production' && DEV_LOCAL_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))) {
+    return true;
+  }
+  return false;
 }
 
 app.use(
@@ -96,6 +112,7 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 // API Routes
+app.use('/api/v1', apiRateLimiter);
 // School-level module guard (ceiling) and admin sub-role menu guard (runs before every API router)
 app.use(schoolModuleGuard);
 app.use(menuAccessGuard);
@@ -126,7 +143,9 @@ app.use('/api/v1/exam-setup', examSetupRoutes);
 app.use('/api/v1/admin-users', adminUserRoutes);
 app.use('/api/v1/class-master', classMasterRoutes);
 app.use('/api/v1/marks', marksRoutes);
-app.use('/api/v1/test-rbac', testRbacRoutes);
+if (env.NODE_ENV !== 'production') {
+  app.use('/api/v1/test-rbac', testRbacRoutes);
+}
 
 
 // Centralized 404 handler
@@ -136,12 +155,7 @@ app.use((_req: Request, res: Response) => {
 
 // Centralized error handler
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('[Unhandled Error]:', err);
-  res.status(500).json({
-    success: false,
-    error: 'Internal server error',
-    message: process.env.NODE_ENV === 'development' ? err.message : undefined,
-  });
+  sendErrorResponse(res, err, 'Internal server error', { context: 'Unhandled' });
 });
 
 export default app;

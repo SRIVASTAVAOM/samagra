@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurriculumService } from './curriculum.service';
+import { sendErrorResponse } from '../../utils/errorResponse';
 
 const createUnitSchema = z.object({
   classId: z.string().uuid(),
@@ -37,10 +38,7 @@ export class CurriculumController {
 
       res.status(200).json({ success: true, data: units });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to fetch curriculum',
-      });
+      sendErrorResponse(res, error, 'Failed to fetch curriculum', { context: 'CurriculumController.getCurriculum' });
     }
   }
 
@@ -50,14 +48,7 @@ export class CurriculumController {
       const unit = await CurriculumService.createUnit((req as any).user, parsed);
       res.status(201).json({ success: true, data: unit });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to create curriculum unit',
-      });
+      sendErrorResponse(res, error, 'Failed to create curriculum unit', { context: 'CurriculumController.createUnit' });
     }
   }
 
@@ -67,14 +58,7 @@ export class CurriculumController {
       const topic = await CurriculumService.createTopic((req as any).user, parsed);
       res.status(201).json({ success: true, data: topic });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, error: 'Validation failed', details: error.errors });
-        return;
-      }
-      res.status(error.statusCode || 500).json({
-        success: false,
-        error: error.message || 'Failed to create curriculum topic',
-      });
+      sendErrorResponse(res, error, 'Failed to create curriculum topic', { context: 'CurriculumController.createTopic' });
     }
   }
 }
