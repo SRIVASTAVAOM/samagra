@@ -2,6 +2,7 @@ import app from './app';
 import { env } from './config/env.config';
 import { pool } from './config/db.config';
 import { testCloudinaryConnection } from './config/cloudinary.config';
+import { logger } from './utils/logger';
 
 const PORT = parseInt(env.PORT, 10) || 5001;
 
@@ -10,11 +11,12 @@ pool.query(`
   ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS document_url TEXT NULL;
   ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS photo_url TEXT NULL;
   ALTER TABLE staff_profiles ADD COLUMN IF NOT EXISTS photo_url TEXT NULL;
-`).catch((e) => console.warn('[DB Bootstrap Warning]:', e.message));
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
+`).catch((e) => logger.warn({ err: e }, 'DB bootstrap warning'));
 
 // Verify Cloudinary connectivity on startup
-testCloudinaryConnection().catch((err: any) => console.warn('[Cloudinary Startup Check Warning]:', err?.message));
+testCloudinaryConnection().catch((err: any) => logger.warn({ err }, 'Cloudinary startup check warning'));
 
 app.listen(PORT, () => {
-  console.log(`[School ERP Server]: Running on http://localhost:${PORT} in ${env.NODE_ENV} mode`);
+  logger.info({ port: PORT, nodeEnv: env.NODE_ENV }, `School ERP Server listening on port ${PORT}`);
 });

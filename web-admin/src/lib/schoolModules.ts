@@ -176,19 +176,28 @@ export function setStoredSchoolEnabledModules(modules: Record<string, boolean> |
  */
 export async function syncSchoolEnabledModules(): Promise<Record<string, boolean> | null> {
   if (typeof window === 'undefined') return null;
-  let token: string | null = null;
+  let hasStoredUser = false;
   try {
-    token = localStorage.getItem('school_erp_token');
+    hasStoredUser = Boolean(localStorage.getItem('school_erp_user'));
   } catch {
     /* ignore */
   }
-  if (!token) return getStoredSchoolEnabledModules();
+  if (!hasStoredUser) return getStoredSchoolEnabledModules();
 
   try {
     const res = await fetch(`${API_BASE_URL}/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
       cache: 'no-store',
     });
+    if (res.status === 401) {
+      localStorage.removeItem('school_erp_user');
+      localStorage.removeItem('samagra_menu_access');
+      if (!window.location.pathname.includes('/login')) {
+        window.location.href = '/login';
+      }
+      return null;
+    }
     if (res.ok) {
       const json = await res.json();
       const freshUser = json?.data;

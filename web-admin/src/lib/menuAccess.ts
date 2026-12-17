@@ -6,7 +6,7 @@
  * read it from here. The server checks the same access on every API call, so
  * this only decides what is shown.
  */
-import { API_BASE_URL } from './api';
+import { API_BASE_URL, authFetch } from './api';
 import type { NavGroup } from './navConfig';
 import {
   getStoredSchoolEnabledModules,
@@ -39,10 +39,8 @@ export function clearMenuAccess() {
 
 /** Loads my access from the server. If the server is older and has no such call, the menus stay full. */
 export async function loadMenuAccess(): Promise<MenuAccess> {
-  let token: string | null = null;
-  try { token = localStorage.getItem('school_erp_token'); } catch { /* ignore */ }
   try {
-    const res = await fetch(`${API_BASE_URL}/admin-users/me`, { headers: { Authorization: `Bearer ${token ?? ''}` } });
+    const res = await authFetch(`${API_BASE_URL}/admin-users/me`);
     if (res.ok) {
       const j = await res.json();
       current = j.data as MenuAccess;

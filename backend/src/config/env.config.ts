@@ -23,7 +23,12 @@ export const envSchema = z
     DB_PASSWORD: z.string().default(''),
     DB_NAME: z.string().default('school_erp_db'),
     JWT_SECRET: z.string().optional(),
-    JWT_EXPIRES_IN: z.string().default('30d'),
+    JWT_EXPIRES_IN: z.string().default('7d'),
+    JWT_WEB_EXPIRES_IN: z.string().default('7d'),
+    JWT_MOBILE_EXPIRES_IN: z.string().default('30d'),
+    COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    COOKIE_DOMAIN: z.string().optional(),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
     API_BASE_URL: z.string().optional(),
     // Cloudinary Storage Configuration
     CLOUDINARY_CLOUD_NAME: z.string().optional(),

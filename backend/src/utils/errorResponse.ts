@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { ZodError } from 'zod';
+import { logger } from './logger';
 
 export interface ErrorResponseOptions {
   code?: string;
@@ -72,7 +73,10 @@ export function sendErrorResponse(
 
   const pgMapped = error?.code && PG_ERROR_MAP[String(error.code)];
   if (pgMapped) {
-    console.error(`[DB Error${options.context ? ` - ${options.context}` : ''}]:`, error);
+    logger.error(
+      { err: error, pgCode: error.code, context: options.context || 'DB' },
+      `DB error in ${options.context || 'request'}`
+    );
     const devDetail = !prod ? error.detail || error.constraint : undefined;
     return res
       .status(pgMapped.status)
@@ -92,7 +96,10 @@ export function sendErrorResponse(
       .json(formatPayload(safeMsg, error?.code || options.code, structured, error?.details));
   }
 
-  console.error(`[Server Error${options.context ? ` - ${options.context}` : ''}]:`, error);
+  logger.error(
+    { err: error, context: options.context || 'Unhandled' },
+    `Unhandled server error in ${options.context || 'request'}`
+  );
   const responseMessage = !prod && typeof error?.message === 'string' && error.message
     ? error.message
     : fallbackMessage;

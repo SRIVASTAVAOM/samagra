@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import authRoutes from './modules/auth/auth.routes';
 import academicsRoutes from './modules/academics/academics.routes';
 import profileRoutes from './modules/profiles/profile.routes';
@@ -29,9 +30,13 @@ import adminUserRoutes from './modules/admin_users/users.routes';
 import classMasterRoutes from './modules/class_master/class.routes';
 import marksRoutes from './modules/marks_entry/marks.routes';
 import { env } from './config/env.config';
+import { isAllowedCorsOrigin } from './config/cors.config';
 import { sendErrorResponse } from './utils/errorResponse';
+import { httpLogger } from './utils/logger';
 import { apiRateLimiter } from './middlewares/rateLimit.middleware';
 import { menuAccessGuard, schoolModuleGuard } from './modules/admin_users/access.guard';
+
+export { isAllowedCorsOrigin };
 
 const app = express();
 const trustProxyHops = /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : 1;
@@ -41,45 +46,8 @@ app.set('trust proxy', trustProxyHops);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
-const EXTRA_CORS_ORIGINS = new Set(
-  (process.env.CORS_ORIGINS || '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
-);
-
-const ALLOWED_EXACT_ORIGINS = new Set([
-  'https://samagraerp.in',
-  'https://admin.samagraerp.in',
-  'https://www.samagraerp.in',
-  'https://dlsc.dlintschool.info',
-]);
-
-const PROD_ORIGIN_PATTERNS: RegExp[] = [
-  /^https:\/\/[a-z0-9-]+\.samagraerp\.in$/i,
-];
-
-const DEV_LOCAL_ORIGIN_PATTERNS: RegExp[] = [
-  /^http:\/\/([a-z0-9-]+\.)?localhost(:\d+)?$/i,
-  /^http:\/\/127\.0\.0\.1(:\d+)?$/i,
-];
-
-export function isAllowedCorsOrigin(
-  origin: string,
-  nodeEnv: string = env.NODE_ENV,
-  extraOrigins: Set<string> = EXTRA_CORS_ORIGINS
-): boolean {
-  if (ALLOWED_EXACT_ORIGINS.has(origin) || extraOrigins.has(origin)) {
-    return true;
-  }
-  if (PROD_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))) {
-    return true;
-  }
-  if (nodeEnv !== 'production' && DEV_LOCAL_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))) {
-    return true;
-  }
-  return false;
-}
+app.use(cookieParser());
+app.use(httpLogger);
 
 app.use(
   cors({
@@ -92,7 +60,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Client-Platform'],
   })
 );
 // Every API answer is live data: browsers and proxies must not keep a copy, so opening or

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Camera, KeyRound, Loader2 } from 'lucide-react';
-import { API_BASE_URL, api, getCurrentUser } from '@/lib/api';
+import { API_BASE_URL, api, authFetch, getCurrentUser } from '@/lib/api';
 import type { CurrentUserProfile } from '@/lib/types';
 import { UserAvatar } from '@/components/UserAvatar';
 
@@ -93,14 +93,10 @@ export default function ProfilePage() {
         const updated = await api.admin.updateStaffPhoto(linkedStaffId, uploaded.photoUrl);
         nextUrl = updated?.photo_url || uploaded.photoUrl;
       } else {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
         const formData = new FormData();
         formData.append('photo', file);
-        const response = await fetch(`${API_BASE_URL}/profiles/staff/photo`, {
+        const response = await authFetch(`${API_BASE_URL}/profiles/staff/photo`, {
           method: 'POST',
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
           body: formData,
         });
         const json = await response.json().catch(() => ({}));

@@ -29,17 +29,22 @@ export class ApiError extends Error {
   }
 }
 
-function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('school_erp_token');
+export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
+  return fetch(input, {
+    ...init,
+    credentials: init.credentials ?? 'include',
+    headers,
+  });
 }
 
-export function setSession(token: string, user: any) {
+export function setSession(user: any) {
   if (typeof window === 'undefined') return;
-  localStorage.setItem('school_erp_token', token);
+  localStorage.removeItem('school_erp_token');
   localStorage.setItem('school_erp_user', JSON.stringify(user));
-  // Set cookie for quick check if needed
-  document.cookie = `school_erp_token=${token}; path=/; max-age=604800; SameSite=Lax`;
 }
 
 export function clearSession() {
@@ -47,7 +52,19 @@ export function clearSession() {
   localStorage.removeItem('school_erp_token');
   localStorage.removeItem('school_erp_user');
   localStorage.removeItem('samagra_menu_access');
-  document.cookie = 'school_erp_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await authFetch(`${API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch {
+    /* ignore network error while clearing local UI session */
+  } finally {
+    clearSession();
+  }
 }
 
 export function getCurrentUser(): any | null {
@@ -67,19 +84,16 @@ async function request<T>(
   unwrapData = true
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
-  const token = getToken();
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
     ...(options.headers as Record<string, string>),
   };
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
   const response = await fetch(url, {
     ...options,
+    credentials: options.credentials ?? 'include',
     headers,
   });
 
@@ -209,9 +223,14 @@ export const api = {
     login: async (identifier: string, password: string): Promise<LoginResponse['data']> => {
       const res = await request<LoginResponse['data']>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        headers: { 'X-Client-Platform': 'web' },
+        body: JSON.stringify({ identifier, password, clientType: 'web' }),
       });
       return res;
+    },
+
+    logout: async (): Promise<void> => {
+      await logoutSession();
     },
 
     changePassword: async (
@@ -399,15 +418,11 @@ export const api = {
       format?: string;
       bytes?: number;
     }> => {
-      const token = getToken();
       const formData = new FormData();
       formData.append('photo', file);
       const url = `${API_BASE_URL}/admin/upload/photo`;
-      const response = await fetch(url, {
+      const response = await authFetch(url, {
         method: 'POST',
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
         body: formData,
       });
       const json = await response.json().catch(() => ({}));
@@ -602,13 +617,11 @@ export const api = {
       sizeBytes: number;
       format: string;
     }> => {
-      const token = getToken();
       const url = `${API_BASE_URL}/homework/attachment-upload?fileName=${encodeURIComponent(file.name)}`;
-      const response = await fetch(url, {
+      const response = await authFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': file.type || 'application/octet-stream',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: file,
       });
@@ -663,13 +676,11 @@ export const api = {
       sizeBytes: number;
       contentType: string;
     }> => {
-      const token = getToken();
       const url = `${API_BASE_URL}/materials/upload?fileName=${encodeURIComponent(file.name)}`;
-      const response = await fetch(url, {
+      const response = await authFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': file.type || 'application/octet-stream',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: file,
       });

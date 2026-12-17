@@ -294,7 +294,7 @@ export class HomeworkController {
       if (!validation.valid) {
         res.status(400).json({
           success: false,
-          error: validation.error,
+          error: `Invalid file format: ${validation.error}`,
         });
         return;
       }

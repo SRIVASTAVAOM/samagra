@@ -4,7 +4,7 @@ import React from 'react';
 import {
   UserCog, Save, RotateCcw, Search, Phone, CheckCircle2, AlertCircle, Paperclip, Plus, Trash2, FileText, Download, Printer,
 } from 'lucide-react';
-import { API_BASE_URL, apiRequest } from '@/lib/api';
+import { API_BASE_URL, apiRequest, authFetch } from '@/lib/api';
 
 type Status = 'APPLIED' | 'SHORTLISTED' | 'INTERVIEW' | 'SELECTED' | 'REJECTED' | 'ON_HOLD' | 'JOINED';
 type Doc = { id: number; doc_type: string; file_name: string; mime_type: string; size_bytes: number };
@@ -111,15 +111,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-const authHeader = (): Record<string, string> => {
-  try {
-    const t = localStorage.getItem('school_erp_token');
-    return t ? { Authorization: `Bearer ${t}` } : {};
-  } catch {
-    return {};
-  }
-};
-
 export default function HrmPage() {
   const [form, setForm] = React.useState<Form>(emptyForm);
   const [docs, setDocs] = React.useState<DocRow[]>([{ key: 1, type: 'Resume', file: null }]);
@@ -208,7 +199,7 @@ export default function HrmPage() {
         fd.append('documents', d.file as File);
         fd.append('doc_types', d.type);
       });
-      const res = await fetch(`${API_BASE_URL}/hrm/applicants`, { method: 'POST', headers: authHeader(), body: fd });
+      const res = await authFetch(`${API_BASE_URL}/hrm/applicants`, { method: 'POST', body: fd });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Request failed with status ${res.status}`);
       const saved = json.data as Applicant;
@@ -236,7 +227,7 @@ export default function HrmPage() {
 
   const openDoc = async (a: Applicant, d: Doc) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/hrm/applicants/${a.id}/documents/${d.id}`, { headers: authHeader() });
+      const res = await authFetch(`${API_BASE_URL}/hrm/applicants/${a.id}/documents/${d.id}`);
       if (!res.ok) throw new Error('Could not open the document');
       const url = URL.createObjectURL(await res.blob());
       const link = document.createElement('a');

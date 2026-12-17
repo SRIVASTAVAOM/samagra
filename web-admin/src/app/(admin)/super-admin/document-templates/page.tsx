@@ -3,7 +3,7 @@
 /** Super Admin → Document Templates: design the TC template of any school. */
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { API_BASE_URL } from '@/lib/api';
+import { API_BASE_URL, authFetch } from '@/lib/api';
 import { Field, Notice, PageHeader, Panel, Select, ToastProvider, DialogProvider } from '@/components/fees/ui';
 import { TemplateEditor } from '@/components/documents/TemplateEditor';
 
@@ -16,8 +16,7 @@ export default function SuperAdminTemplatesPage() {
 
   useEffect(() => {
     let live = true;
-    const token = (() => { try { return localStorage.getItem('school_erp_token'); } catch { return null; } })();
-    fetch(`${API_BASE_URL}/super-admin/schools`, { headers: { Authorization: `Bearer ${token ?? ''}` } })
+    authFetch(`${API_BASE_URL}/super-admin/schools`)
       .then((r) => r.json())
       .then((j) => { if (live) { if (j.success) setSchools(j.data); else setError(j.error || 'Could not load schools'); } })
       .catch(() => { if (live) setError('Could not load schools'); });

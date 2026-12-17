@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
-import { clearSession, getCurrentUser } from '@/lib/api';
+import { getCurrentUser, logoutSession } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, activeHref } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
@@ -49,9 +49,9 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
   }, [customLogoUrl]);
   const logoSrc = !isSuperAdmin && !logoFailed && customLogoUrl ? customLogoUrl : '/samagra-mark.png';
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const wasSuper = isSuperAdmin;
-    clearSession();
+    await logoutSession();
     router.push(wasSuper ? '/super-admin/login' : '/login');
   };
 

@@ -16,7 +16,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcrypt';
-import { authenticateToken } from '../../middlewares/auth.middleware';
+import { authenticateToken, invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { feePool as pool, withTx, one, many, h, ok, me, badRequest, notFound, conflict, feeErrorHandler, AppError, Db } from '../fees/fee.lib';
 import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
@@ -175,9 +175,13 @@ router.patch('/:id/status', h(async (req, res) => {
     const giver = await accessOf(u.userId);
     if (giver.limited && full) throw new AppError(403, 'FORBIDDEN', 'Only a full-access admin can change a full-access admin');
     if (!b.isActive && full && (await otherFullAdmins(c, u.schoolId, tid)) === 0) throw badRequest('LAST_FULL_ADMIN', 'At least one active admin must keep full access');
-    await c.query('UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1', [tid, b.isActive]);
+    await c.query(
+      'UPDATE users SET is_active = $2, token_version = CASE WHEN $2 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END, updated_at = now() WHERE id = $1',
+      [tid, b.isActive]
+    );
     await log(c, u.schoolId, tid, u.userId, b.isActive ? 'ACTIVATE' : 'DEACTIVATE', `${b.isActive ? 'Activated' : 'Deactivated'} ${t.full_name ?? t.identifier} (${t.identifier})`);
   });
+  invalidateUserStatusCache(tid);
   ok(res, { id: tid, isActive: b.isActive });
 }));
 
@@ -188,9 +192,13 @@ router.post('/:id/reset-password', h(async (req, res) => {
     const t = await target(c, u.schoolId, tid);
     const giver = await accessOf(u.userId);
     if (giver.limited && (t.has_profile ? t.full_access : true)) throw new AppError(403, 'FORBIDDEN', 'Only a full-access admin can reset a full-access admin\'s password');
-    await c.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [tid, await bcrypt.hash(b.password, BCRYPT_SALT_ROUNDS)]);
+    await c.query(
+      'UPDATE users SET password_hash = $2, token_version = COALESCE(token_version, 1) + 1, updated_at = now() WHERE id = $1',
+      [tid, await bcrypt.hash(b.password, BCRYPT_SALT_ROUNDS)]
+    );
     await log(c, u.schoolId, tid, u.userId, 'PASSWORD', `Reset the password of ${t.full_name ?? t.identifier} (${t.identifier})`);
   });
+  invalidateUserStatusCache(tid);
   ok(res, { id: tid });
 }));
 

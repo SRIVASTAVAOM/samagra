@@ -1,5 +1,6 @@
 import { pool } from '../../config/db.config';
 import { UserRole } from '../../types/auth.types';
+import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
 export interface UserAuthRecord {
   id: string;
@@ -19,6 +20,7 @@ export interface UserAuthRecord {
   phone: string | null;
   password_hash: string;
   is_active: boolean;
+  token_version: number;
   roles: UserRole[];
   profile_id: string | null;
   first_name: string | null;
@@ -139,6 +141,7 @@ export class AuthRepository {
         u.phone,
         u.password_hash,
         u.is_active,
+        COALESCE(u.token_version, 1) AS token_version,
         COALESCE(
           array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL),
           CASE 
@@ -206,6 +209,7 @@ export class AuthRepository {
       phone: r.phone,
       password_hash: r.password_hash,
       is_active: r.is_active,
+      token_version: Number(r.token_version ?? 1),
       roles: r.roles as UserRole[],
       profile_id: r.profile_id,
       first_name: r.first_name,
@@ -248,6 +252,7 @@ export class AuthRepository {
         u.phone,
         u.password_hash,
         u.is_active,
+        COALESCE(u.token_version, 1) AS token_version,
         COALESCE(
           array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL),
           CASE 
@@ -297,6 +302,7 @@ export class AuthRepository {
       phone: r.phone,
       password_hash: r.password_hash,
       is_active: r.is_active,
+      token_version: Number(r.token_version ?? 1),
       roles: r.roles as UserRole[],
       profile_id: r.profile_id,
       first_name: r.first_name,
@@ -379,9 +385,10 @@ export class AuthRepository {
    */
   static async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
     await pool.query(
-      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+      'UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [passwordHash, userId]
     );
+    invalidateUserStatusCache(userId);
   }
 }
 

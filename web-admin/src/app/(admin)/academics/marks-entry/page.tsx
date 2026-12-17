@@ -12,7 +12,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Lock, LockOpen, Save, Upload } from 'lucide-react';
-import { API_BASE_URL, ApiError, clearSession } from '@/lib/api';
+import { API_BASE_URL, ApiError, authFetch, clearSession } from '@/lib/api';
 import {
   Btn, Empty, Field, Notice, PageHeader, Panel, Select, Tabs, Tag, cx, useDialog, useToast, ToastProvider, DialogProvider,
 } from '@/components/fees/ui';
@@ -36,13 +36,11 @@ const dateTime = (v: string) => new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
 }).format(new Date(v));
 
-function token() { try { return localStorage.getItem('school_erp_token'); } catch { return null; } }
-
 async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
-  const res = await fetch(`${API_BASE_URL}/marks${path}`, {
+  const res = await authFetch(`${API_BASE_URL}/marks${path}`, {
     method,
-    headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token() ?? ''}` },
+    headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
@@ -245,7 +243,7 @@ function MarksTab({ sessionId, cls, sectionId, setDirty, guard, onLockChange }: 
 
   const download = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/marks/excel?${q}`, { headers: { Authorization: `Bearer ${token() ?? ''}` } });
+      const res = await authFetch(`${API_BASE_URL}/marks/excel?${q}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Download failed');
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');

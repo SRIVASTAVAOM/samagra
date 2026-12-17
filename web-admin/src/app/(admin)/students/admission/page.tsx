@@ -6,7 +6,7 @@ import {
   UserPlus, Save, RotateCcw, Search, Printer, CheckCircle2, AlertCircle, X, Paperclip, Plus, Trash2, FileText,
   FileSpreadsheet, Download, Upload, HelpCircle, Loader2,
 } from 'lucide-react';
-import { API_BASE_URL, apiRequest } from '@/lib/api';
+import { API_BASE_URL, apiRequest, authFetch } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
 
@@ -54,24 +54,15 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.g
 const showDate = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('-') : iso ?? '');
 const fileSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
-const authHeader = (): Record<string, string> => {
-  try {
-    const t = localStorage.getItem('school_erp_token');
-    return t ? { Authorization: `Bearer ${t}` } : {};
-  } catch {
-    return {};
-  }
-};
-
 async function postForm<T>(path: string, body: FormData): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: 'POST', headers: authHeader(), body });
+  const res = await authFetch(`${API_BASE_URL}${path}`, { method: 'POST', body });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(json.error || `Request failed with status ${res.status}`), { fields: json.fields });
   return json.data as T;
 }
 
 async function fetchBlob(path: string): Promise<Blob> {
-  const res = await fetch(`${API_BASE_URL}${path}`, { headers: authHeader() });
+  const res = await authFetch(`${API_BASE_URL}${path}`);
   if (!res.ok) throw new Error('Could not open the file');
   return res.blob();
 }

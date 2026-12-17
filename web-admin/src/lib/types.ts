@@ -15,7 +15,7 @@ export interface UserSession {
 export interface LoginResponse {
   success: boolean;
   data: {
-    token: string;
+    token?: string;
     user: UserSession;
   };
   error?: string;

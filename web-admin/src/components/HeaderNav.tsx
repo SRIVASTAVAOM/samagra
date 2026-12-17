@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Menu } from 'lucide-react';
-import { clearSession, getCurrentUser } from '@/lib/api';
+import { getCurrentUser, logoutSession } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, TEACHER_HOME, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
 import { filterNav } from '@/lib/menuAccess';
@@ -71,8 +71,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
     };
   }, [openGroup, setOpenGroup]);
 
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    await logoutSession();
     router.push(isSuperAdmin ? '/super-admin/login' : '/login');
   };
 

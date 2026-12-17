@@ -39,7 +39,7 @@ export class AuthService {
   static async login(
     identifier: string,
     rawPassword: string,
-    scope?: { schoolCode?: string; schoolId?: string }
+    scope?: { schoolCode?: string; schoolId?: string; clientType?: 'web' | 'mobile' }
   ): Promise<LoginResult> {
     const schoolCode = scope?.schoolCode?.trim() || undefined;
     const schoolId = scope?.schoolId?.trim() || undefined;
@@ -92,10 +92,18 @@ export class AuthService {
       wingId: user.wing_id,
       classId: user.class_id,
       sectionId: user.section_id,
+      tokenVersion: user.token_version ?? 1,
     };
 
+    const expiresIn =
+      scope?.clientType === 'web'
+        ? env.JWT_WEB_EXPIRES_IN
+        : scope?.clientType === 'mobile'
+        ? env.JWT_MOBILE_EXPIRES_IN
+        : env.JWT_EXPIRES_IN;
+
     const token = jwt.sign(payload, env.JWT_SECRET, {
-      expiresIn: env.JWT_EXPIRES_IN as any,
+      expiresIn: expiresIn as any,
     });
 
     const schoolFeatures = user.menu_config?.features || {

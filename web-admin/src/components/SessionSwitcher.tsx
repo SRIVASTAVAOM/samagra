@@ -7,17 +7,13 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { CalendarRange, Check, ChevronDown, Loader2 } from 'lucide-react';
-import { API_BASE_URL, getCurrentUser } from '@/lib/api';
+import { API_BASE_URL, authFetch, getCurrentUser } from '@/lib/api';
 import { canOpenHref } from '@/lib/menuAccess';
 
 interface Session { id: string; label: string; is_current: boolean; is_active: boolean }
 
-function token() {
-  try { return localStorage.getItem('school_erp_token'); } catch { return null; }
-}
-
 async function call<T>(method: 'GET' | 'POST', path: string): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}/fees${path}`, { method, headers: { Authorization: `Bearer ${token() ?? ''}` } });
+  const res = await authFetch(`${API_BASE_URL}/fees${path}`, { method });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
   return (json.data !== undefined ? json.data : json) as T;
@@ -33,7 +29,7 @@ export function SessionSwitcher() {
     const u = getCurrentUser();
     const roles: string[] = u?.roles ?? [];
     // Only school admins; sessions stay null (nothing shown) for anyone else
-    if (!token() || !roles.includes('ADMIN') || roles.includes('SUPER_ADMIN') || !canOpenHref('/masters/session')) return;
+    if (!u || !roles.includes('ADMIN') || roles.includes('SUPER_ADMIN') || !canOpenHref('/masters/session')) return;
     let live = true;
     call<Session[]>('GET', '/sessions').then((r) => { if (live) setSessions(r); }).catch(() => { if (live) setSessions(null); });
     return () => { live = false; };

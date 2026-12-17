@@ -1885,6 +1885,9 @@ export class AdminRepository {
     if (updates.is_active !== undefined) {
       userFields.push(`is_active = $${uIdx++}`);
       userVals.push(Boolean(updates.is_active));
+      if (!Boolean(updates.is_active)) {
+        userFields.push('token_version = COALESCE(token_version, 1) + 1');
+      }
     }
     if (userFields.length > 0) {
       userVals.push(userId);
@@ -1892,6 +1895,9 @@ export class AdminRepository {
         `UPDATE users SET ${userFields.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${uIdx}`,
         userVals
       );
+      if (updates.is_active !== undefined) {
+        invalidateUserStatusCache(userId);
+      }
     }
 
     return await this.getStudentDetails(schoolId, studentId);
@@ -1918,11 +1924,12 @@ export class AdminRepository {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-        hash,
-        student.user_id,
-      ]);
+      await client.query(
+        'UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+        [hash, student.user_id]
+      );
       await client.query('COMMIT');
+      invalidateUserStatusCache(student.user_id);
       return {
         success: true,
         message: 'Student password reset successfully',
@@ -2596,6 +2603,7 @@ export class AdminRepository {
           email = COALESCE($2, email),
           phone = COALESCE($3, phone),
           is_active = COALESCE($4, is_active),
+          token_version = CASE WHEN $4 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = $5`,
         [
@@ -2609,7 +2617,10 @@ export class AdminRepository {
 
       if (data.password && data.password.trim()) {
         const hash = await bcrypt.hash(data.password.trim(), BCRYPT_SALT_ROUNDS);
-        await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, userId]);
+        await client.query(
+          'UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+          [hash, userId]
+        );
       }
 
       if (roleName) {
@@ -2624,6 +2635,7 @@ export class AdminRepository {
       }
 
       await client.query('COMMIT');
+      invalidateUserStatusCache(userId);
       return { success: true, message: 'Staff profile updated successfully' };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -2654,11 +2666,12 @@ export class AdminRepository {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-        hash,
-        staff.user_id,
-      ]);
+      await client.query(
+        'UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+        [hash, staff.user_id]
+      );
       await client.query('COMMIT');
+      invalidateUserStatusCache(staff.user_id);
       return {
         success: true,
         message: 'Staff password reset successfully',
@@ -2694,7 +2707,10 @@ export class AdminRepository {
       const userId = check.rows[0].user_id;
 
       await client.query('UPDATE staff_profiles SET is_active = FALSE WHERE id = $1', [staffId]);
-      await client.query('UPDATE users SET is_active = FALSE WHERE id = $1', [userId]);
+      await client.query(
+        'UPDATE users SET is_active = FALSE, token_version = COALESCE(token_version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1',
+        [userId]
+      );
 
       await client.query('COMMIT');
       invalidateUserStatusCache(userId);

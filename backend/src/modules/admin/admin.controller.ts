@@ -81,6 +81,177 @@ const saveTimetableGridSchema = z.object({
   message: 'class_id and section_id are required',
 });
 
+const uuidSchema = z.string().uuid('Invalid identifier format');
+
+const assignSubstitutionSchema = z
+  .object({
+    timetable_slot_id: z.string().uuid(),
+    substitution_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'substitution_date must be YYYY-MM-DD'),
+    original_teacher_id: z.string().uuid(),
+    substitute_teacher_id: z.string().uuid(),
+    remarks: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+
+const resetPasswordSchema = z
+  .object({
+    password: z.string().trim().min(6, 'Password must be at least 6 characters').max(72).optional(),
+  })
+  .strict();
+
+const updateUsernameSchema = z
+  .object({
+    username: z.string().trim().min(2, 'Username must be at least 2 characters').max(100),
+  })
+  .strict();
+
+const updateStudentSchema = z
+  .object({
+    first_name: z.string().trim().min(1).max(120).optional(),
+    last_name: z.string().trim().max(120).optional(),
+    email: z.string().trim().email('Invalid email format').max(255).nullable().or(z.literal('')).optional(),
+    phone: z.string().trim().max(32).nullable().optional(),
+    emergency_phone: z.string().trim().max(32).nullable().optional(),
+    class_id: z.string().uuid().nullable().optional(),
+    section_id: z.string().uuid().nullable().optional(),
+    is_active: z.boolean().optional(),
+    extra_data: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough();
+
+const createStudentSchema = z
+  .object({
+    first_name: z.string().trim().max(120).optional(),
+    last_name: z.string().trim().max(120).optional(),
+    stu_name: z.string().trim().max(200).optional(),
+    name: z.string().trim().max(200).optional(),
+    full_name: z.string().trim().max(200).optional(),
+    admission_number: z.string().trim().max(80).optional(),
+    admission_no: z.string().trim().max(80).optional(),
+    adm_no: z.string().trim().max(80).optional(),
+    adm_no_sch: z.string().trim().max(80).optional(),
+    reg_no: z.string().trim().max(80).optional(),
+    username: z.string().trim().max(100).optional(),
+    identifier: z.string().trim().max(100).optional(),
+    email: z.string().trim().email('Invalid email format').max(255).nullable().or(z.literal('')).optional(),
+    phone: z.string().trim().max(32).nullable().optional(),
+    emergency_phone: z.string().trim().max(32).nullable().optional(),
+    class_id: z.string().uuid().nullable().optional(),
+    section_id: z.string().uuid().nullable().optional(),
+    password: z.string().trim().min(6).max(72).optional(),
+    sessionId: z.string().uuid().nullable().optional(),
+    session_id: z.string().uuid().nullable().optional(),
+  })
+  .passthrough();
+
+const createStaffSchema = z
+  .object({
+    first_name: z.string().trim().min(1, 'First name is required').max(120),
+    last_name: z.string().trim().max(120).optional(),
+    employee_code: z.string().trim().min(1, 'Employee code is required').max(80),
+    identifier: z.string().trim().min(1, 'Username identifier is required').max(100),
+    email: z.string().trim().email('Invalid email format').max(255).nullable().or(z.literal('')).optional(),
+    phone: z.string().trim().max(32).nullable().optional(),
+    password: z.string().trim().min(6).max(72).optional(),
+    role: z.string().trim().max(40).optional(),
+  })
+  .passthrough();
+
+const updateStaffSchema = z
+  .object({
+    first_name: z.string().trim().min(1).max(120).optional(),
+    last_name: z.string().trim().max(120).optional(),
+    email: z.string().trim().email('Invalid email format').max(255).nullable().or(z.literal('')).optional(),
+    phone: z.string().trim().max(32).nullable().optional(),
+    password: z.string().trim().min(6).max(72).optional(),
+    is_active: z.boolean().optional(),
+    role: z.string().trim().max(40).optional(),
+  })
+  .passthrough();
+
+const bulkUploadStudentsSchema = z
+  .object({
+    students: z.array(z.record(z.string(), z.unknown())).min(1, 'Students list must not be empty').max(2000),
+    sessionId: z.string().uuid().nullable().optional(),
+    session_id: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+
+const bulkUploadStaffSchema = z
+  .object({
+    staff: z.array(z.record(z.string(), z.unknown())).min(1, 'Staff list must not be empty').max(1000),
+  })
+  .strict();
+
+const createAdminHomeworkSchema = z
+  .object({
+    class_id: z.string().uuid(),
+    section_id: z.string().uuid(),
+    subject_id: z.string().uuid(),
+    staff_id: z.string().uuid().nullable().optional(),
+    title: z.string().trim().min(1, 'Title is required').max(255),
+    description: z.string().trim().max(5000).optional(),
+    assigned_date: z.string().trim().max(32).optional(),
+    due_date: z.string().trim().min(1, 'Due date is required').max(32),
+    attachment_name: z.string().trim().max(255).nullable().optional(),
+    attachmentName: z.string().trim().max(255).nullable().optional(),
+    s3_attachment_key: z.string().trim().max(500).nullable().optional(),
+    s3AttachmentKey: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+
+const updateAdminHomeworkSchema = createAdminHomeworkSchema.partial().strict();
+
+const updateComplaintStatusSchema = z
+  .object({
+    status: z.enum(['PENDING', 'IN_REVIEW', 'RESOLVED']),
+    resolution_notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict();
+
+const saveAcademicAllocationsSchema = z
+  .object({
+    class_id: z.string().uuid(),
+    section_id: z.string().uuid(),
+    class_teacher_id: z.string().uuid().nullable().optional(),
+    subject_allocations: z
+      .array(
+        z
+          .object({
+            subject_id: z.string().uuid(),
+            teacher_id: z.string().uuid().nullable(),
+          })
+          .strict()
+      )
+      .max(100)
+      .optional(),
+  })
+  .strict();
+
+const updatePhotoUrlSchema = z
+  .object({
+    photo_url: z
+      .string()
+      .trim()
+      .min(1, 'Valid photo_url is required')
+      .max(2048)
+      .refine((val) => /^https?:\/\//i.test(val) || val.startsWith('/'), {
+        message: 'photo_url must be an http(s) URL or relative path',
+      }),
+  })
+  .strict();
+
+const updateTenantConfigSchema = z
+  .object({
+    name: z.string().trim().max(200).nullable().optional(),
+    contactEmail: z.string().trim().email('Invalid contact email format').max(255).nullable().or(z.literal('')).optional(),
+    contactPhone: z.string().trim().max(32).nullable().optional(),
+    address: z.string().trim().max(500).nullable().optional(),
+    branding: z.record(z.string(), z.unknown()).optional(),
+    features: z.record(z.string(), z.boolean()).optional(),
+  })
+  .strict();
+
 export class AdminController {
   /**
    * GET /api/v1/admin/dashboard/summary
@@ -146,14 +317,6 @@ export class AdminController {
         message: 'Master timetable grid updated successfully',
       });
     } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({
-          success: false,
-          error: 'Validation failed',
-          details: error.errors.map((e) => e.message),
-        });
-        return;
-      }
       sendErrorResponse(res, error, 'Failed to update timetable grid', { context: 'AdminController.saveTimetableGrid' });
     }
   }
@@ -205,7 +368,11 @@ export class AdminController {
   static async assignSubstitution(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const sub = await AdminService.assignSubstitution(user, req.body);
+      const payload = assignSubstitutionSchema.parse(req.body ?? {});
+      const sub = await AdminService.assignSubstitution(user, {
+        ...payload,
+        remarks: payload.remarks ?? undefined,
+      });
       res.status(201).json({
         success: true,
         message: 'Substitution assigned successfully and synced with teacher app',
@@ -222,7 +389,7 @@ export class AdminController {
   static async deleteSubstitution(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
+      const id = uuidSchema.parse(req.params.id);
       const deleted = await AdminService.deleteSubstitution(user, id);
       if (!deleted) {
         res.status(404).json({ success: false, error: 'Substitution not found' });
@@ -293,8 +460,9 @@ export class AdminController {
   static async updateStudent(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const updated = await AdminService.updateStudent(user, id, req.body);
+      const id = uuidSchema.parse(req.params.id);
+      const updates = updateStudentSchema.parse(req.body ?? {});
+      const updated = await AdminService.updateStudent(user, id, updates);
       res.status(200).json({ success: true, data: updated, message: 'Student updated successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update student', { context: 'AdminController.updateStudent' });
@@ -307,8 +475,8 @@ export class AdminController {
   static async resetStudentPassword(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const { password } = req.body;
+      const id = uuidSchema.parse(req.params.id);
+      const { password } = resetPasswordSchema.parse(req.body ?? {});
       const result = await AdminService.resetStudentPassword(user, id, password);
       res.status(200).json({ success: true, message: 'Student password reset successfully', data: result });
     } catch (error: any) {
@@ -322,8 +490,8 @@ export class AdminController {
   static async updateStudentUsername(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const { username } = req.body;
+      const id = uuidSchema.parse(req.params.id);
+      const { username } = updateUsernameSchema.parse(req.body ?? {});
       const result = await AdminService.updateStudentUsername(user, id, username);
       res.status(200).json({ success: true, message: 'Student login ID updated successfully', data: result });
     } catch (error: any) {
@@ -337,7 +505,8 @@ export class AdminController {
   static async createStudent(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const created = await AdminService.createStudent(user, req.body);
+      const payload = createStudentSchema.parse(req.body ?? {});
+      const created = await AdminService.createStudent(user, payload);
       res.status(201).json({ success: true, message: 'Student admission successfully created', data: created });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to create student admission', { context: 'AdminController.createStudent' });
@@ -367,7 +536,8 @@ export class AdminController {
   static async createStaff(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const created = await AdminService.createStaff(user, req.body);
+      const payload = createStaffSchema.parse(req.body ?? {});
+      const created = await AdminService.createStaff(user, payload);
       res.status(201).json({ success: true, message: 'Staff created successfully', data: created });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to create staff member', { context: 'AdminController.createStaff' });
@@ -380,8 +550,9 @@ export class AdminController {
   static async updateStaff(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const updated = await AdminService.updateStaff(user, id, req.body);
+      const id = uuidSchema.parse(req.params.id);
+      const payload = updateStaffSchema.parse(req.body ?? {});
+      const updated = await AdminService.updateStaff(user, id, payload);
       res.status(200).json({ success: true, message: 'Staff updated successfully', data: updated });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update staff member', { context: 'AdminController.updateStaff' });
@@ -394,8 +565,8 @@ export class AdminController {
   static async resetStaffPassword(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const { password } = req.body;
+      const id = uuidSchema.parse(req.params.id);
+      const { password } = resetPasswordSchema.parse(req.body ?? {});
       const result = await AdminService.resetStaffPassword(user, id, password);
       res.status(200).json({ success: true, message: 'Staff password reset successfully', data: result });
     } catch (error: any) {
@@ -409,7 +580,7 @@ export class AdminController {
   static async deleteStaff(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
+      const id = uuidSchema.parse(req.params.id);
       await AdminService.deleteStaff(user, id);
       res.status(200).json({ success: true, message: 'Staff member deactivated successfully' });
     } catch (error: any) {
@@ -441,7 +612,8 @@ export class AdminController {
   static async createAdminHomework(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const created = await AdminService.createAdminHomework(user, req.body);
+      const payload = createAdminHomeworkSchema.parse(req.body ?? {});
+      const created = await AdminService.createAdminHomework(user, payload);
       res.status(201).json({ success: true, data: created, message: 'Homework assigned successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to create homework', { context: 'AdminController.createAdminHomework' });
@@ -454,8 +626,9 @@ export class AdminController {
   static async updateAdminHomework(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const updated = await AdminService.updateAdminHomework(user, id, req.body);
+      const id = uuidSchema.parse(req.params.id);
+      const payload = updateAdminHomeworkSchema.parse(req.body ?? {});
+      const updated = await AdminService.updateAdminHomework(user, id, payload);
       res.status(200).json({ success: true, data: updated, message: 'Homework updated successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update homework', { context: 'AdminController.updateAdminHomework' });
@@ -468,7 +641,7 @@ export class AdminController {
   static async deleteAdminHomework(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
+      const id = uuidSchema.parse(req.params.id);
       await AdminService.deleteAdminHomework(user, id);
       res.status(200).json({ success: true, message: 'Homework deleted successfully' });
     } catch (error: any) {
@@ -495,8 +668,15 @@ export class AdminController {
   static async updateComplaintStatus(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const updated = await AdminService.updateComplaintStatus(user, id, req.body);
+      const id = uuidSchema.parse(req.params.id);
+      const payload = updateComplaintStatusSchema.parse({
+        ...(req.body ?? {}),
+        ...(typeof req.body?.status === 'string' ? { status: req.body.status.trim().toUpperCase() } : {}),
+      });
+      const updated = await AdminService.updateComplaintStatus(user, id, {
+        status: payload.status,
+        resolution_notes: payload.resolution_notes ?? undefined,
+      });
       res.status(200).json({ success: true, message: 'Grievance updated successfully', data: updated });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update grievance status', { context: 'AdminController.updateComplaintStatus' });
@@ -507,7 +687,7 @@ export class AdminController {
   static async bulkUploadStudents(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { students, sessionId, session_id } = req.body;
+      const { students, sessionId, session_id } = bulkUploadStudentsSchema.parse(req.body ?? {});
       const result = await AdminService.bulkUploadStudents(user, students, sessionId || session_id || null);
       res.status(200).json({ success: true, message: 'Students successfully processed and allocated', data: result });
     } catch (error: any) {
@@ -519,7 +699,7 @@ export class AdminController {
   static async bulkUploadStaff(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { staff } = req.body;
+      const { staff } = bulkUploadStaffSchema.parse(req.body ?? {});
       const result = await AdminService.bulkUploadStaff(user, staff);
       res.status(200).json({ success: true, message: 'Staff roster successfully processed', data: result });
     } catch (error: any) {
@@ -542,7 +722,8 @@ export class AdminController {
   static async saveAcademicAllocations(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const result = await AdminService.saveAcademicAllocations(user, req.body);
+      const payload = saveAcademicAllocationsSchema.parse(req.body ?? {});
+      const result = await AdminService.saveAcademicAllocations(user, payload);
       res.status(200).json({ success: true, message: 'Academic allocations successfully updated', data: result });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update academic allocations', { context: 'AdminController.saveAcademicAllocations' });
@@ -654,7 +835,7 @@ export class AdminController {
         return;
       }
 
-      const { name, contactEmail, contactPhone, address, branding, features } = req.body || {};
+      const { name, contactEmail, contactPhone, address, branding, features } = updateTenantConfigSchema.parse(req.body ?? {});
 
       const cleanOrNull = (val: unknown): string | null => {
         if (typeof val !== 'string') return null;
@@ -827,24 +1008,14 @@ export class AdminController {
   static async updateStudentPhoto(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const { photo_url } = req.body;
-
-      if (!photo_url || typeof photo_url !== 'string') {
-        res.status(400).json({ success: false, error: 'Valid photo_url is required' });
-        return;
-      }
-
-      console.info(`[Update Student Photo] Admin: ${user?.userId}, Target Student ID: ${id}, New Photo: ${photo_url}`);
+      const id = uuidSchema.parse(req.params.id);
+      const { photo_url } = updatePhotoUrlSchema.parse(req.body ?? {});
 
       const result = await AdminService.updateStudentPhoto(user, id, photo_url);
-      console.info(`[Update Student Photo Success] Student ID: ${id} updated in database.`);
 
       // Clean up previous Cloudinary photo asynchronously if present
       if (result && result.oldPhotoUrl && result.oldPhotoUrl !== photo_url && result.oldPhotoUrl.includes('cloudinary')) {
-        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch((delErr) => {
-          console.warn('[Old Student Photo Cleanup Warning]:', delErr?.message);
-        });
+        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch(() => {});
       }
 
       res.status(200).json({
@@ -853,7 +1024,6 @@ export class AdminController {
         message: 'Student photo updated successfully in database',
       });
     } catch (error: any) {
-      console.error(`[Update Student Photo Failed] Student ID: ${req.params.id}:`, error);
       sendErrorResponse(res, error, 'Failed to update student photo', { context: 'AdminController.updateStudentPhoto' });
     }
   }
@@ -864,16 +1034,12 @@ export class AdminController {
   static async deleteStudentPhoto(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      console.info(`[Delete Student Photo] Admin: ${user?.userId}, Target Student ID: ${id}`);
+      const id = uuidSchema.parse(req.params.id);
 
       const result = await AdminService.deleteStudentPhoto(user, id);
-      console.info(`[Delete Student Photo Success] Student ID: ${id} photo removed from database.`);
 
       if (result && result.oldPhotoUrl && result.oldPhotoUrl.includes('cloudinary')) {
-        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch((delErr) => {
-          console.warn('[Student Photo Cloudinary Delete Warning]:', delErr?.message);
-        });
+        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch(() => {});
       }
 
       res.status(200).json({
@@ -882,7 +1048,6 @@ export class AdminController {
         message: 'Student photo removed successfully',
       });
     } catch (error: any) {
-      console.error(`[Delete Student Photo Failed] Student ID: ${req.params.id}:`, error);
       sendErrorResponse(res, error, 'Failed to delete student photo', { context: 'AdminController.deleteStudentPhoto' });
     }
   }
@@ -893,23 +1058,13 @@ export class AdminController {
   static async updateStaffPhoto(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      const { photo_url } = req.body;
-
-      if (!photo_url || typeof photo_url !== 'string') {
-        res.status(400).json({ success: false, error: 'Valid photo_url is required' });
-        return;
-      }
-
-      console.info(`[Update Staff Photo] Admin: ${user?.userId}, Target Staff ID: ${id}, New Photo: ${photo_url}`);
+      const id = uuidSchema.parse(req.params.id);
+      const { photo_url } = updatePhotoUrlSchema.parse(req.body ?? {});
 
       const result = await AdminService.updateStaffPhoto(user, id, photo_url);
-      console.info(`[Update Staff Photo Success] Staff ID: ${id} updated in database.`);
 
       if (result && result.oldPhotoUrl && result.oldPhotoUrl !== photo_url && result.oldPhotoUrl.includes('cloudinary')) {
-        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch((delErr) => {
-          console.warn('[Old Staff Photo Cleanup Warning]:', delErr?.message);
-        });
+        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch(() => {});
       }
 
       res.status(200).json({
@@ -918,7 +1073,6 @@ export class AdminController {
         message: 'Staff photo updated successfully in database',
       });
     } catch (error: any) {
-      console.error(`[Update Staff Photo Failed] Staff ID: ${req.params.id}:`, error);
       sendErrorResponse(res, error, 'Failed to update staff photo', { context: 'AdminController.updateStaffPhoto' });
     }
   }
@@ -929,16 +1083,12 @@ export class AdminController {
   static async deleteStaffPhoto(req: Request, res: Response): Promise<void> {
     try {
       const user = (req as any).user;
-      const { id } = req.params;
-      console.info(`[Delete Staff Photo] Admin: ${user?.userId}, Target Staff ID: ${id}`);
+      const id = uuidSchema.parse(req.params.id);
 
       const result = await AdminService.deleteStaffPhoto(user, id);
-      console.info(`[Delete Staff Photo Success] Staff ID: ${id} photo removed from database.`);
 
       if (result && result.oldPhotoUrl && result.oldPhotoUrl.includes('cloudinary')) {
-        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch((delErr) => {
-          console.warn('[Staff Photo Cloudinary Delete Warning]:', delErr?.message);
-        });
+        CloudinaryService.deletePhoto(result.oldPhotoUrl).catch(() => {});
       }
 
       res.status(200).json({
@@ -947,7 +1097,6 @@ export class AdminController {
         message: 'Staff photo removed successfully',
       });
     } catch (error: any) {
-      console.error(`[Delete Staff Photo Failed] Staff ID: ${req.params.id}:`, error);
       sendErrorResponse(res, error, 'Failed to delete staff photo', { context: 'AdminController.deleteStaffPhoto' });
     }
   }

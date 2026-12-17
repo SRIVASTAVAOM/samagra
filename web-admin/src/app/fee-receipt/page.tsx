@@ -4,13 +4,14 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { feeApi, inr, fmtDate, title, modeLabel, rupeesInWords } from '@/lib/feeApi';
+import { getCurrentUser } from '@/lib/api';
 
 function ReceiptView() {
   const id = useSearchParams().get('id');
   const [r, setR] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    if (typeof window !== 'undefined' && !localStorage.getItem('school_erp_token')) { window.location.href = `${window.location.origin}/login`; return; }
+    if (typeof window !== 'undefined' && !getCurrentUser()) { window.location.href = `${window.location.origin}/login`; return; }
     if (!id) { setErr('No receipt selected.'); return; }
     feeApi('GET', `/receipts/${encodeURIComponent(id)}`).then(setR).catch((e) => setErr(e.message));
   }, [id]);

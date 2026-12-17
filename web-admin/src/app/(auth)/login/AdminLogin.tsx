@@ -250,10 +250,12 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
       const data = resolvedSchoolCode
         ? await apiRequest<LoginResponse['data']>('/auth/login', {
             method: 'POST',
+            headers: { 'X-Client-Platform': 'web' },
             body: JSON.stringify({
               identifier: identifier.trim(),
               password,
               school_code: resolvedSchoolCode,
+              clientType: 'web',
             }),
           })
         : await api.auth.login(identifier.trim(), password);
@@ -293,7 +295,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
         if (!isAdmin && isTeacher) {
           // Teachers use the web panel for Marks Entry only
           persistRememberMe(identifier.trim());
-          setSession(data.token, data.user);
+          setSession(data.user);
           router.push(TEACHER_HOME);
           return;
         }
@@ -309,7 +311,7 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
       }
 
       persistRememberMe(identifier.trim());
-      setSession(data.token, data.user);
+      setSession(data.user);
       router.push(isSuperAdminOnly ? '/super-admin' : '/dashboard');
     } catch (err) {
       setError((err instanceof Error && err.message) || 'Login failed. Please check your credentials.');

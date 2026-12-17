@@ -8,9 +8,8 @@ export default function RootPage() {
   const router = useRouter();
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
-    if (token) {
-      const user = getCurrentUser();
+    const user = getCurrentUser();
+    if (user) {
       if (user?.roles?.includes('SUPER_ADMIN')) {
         router.replace('/super-admin');
       } else {

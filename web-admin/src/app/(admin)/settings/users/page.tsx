@@ -7,7 +7,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyRound, Pencil, Plus, ShieldCheck, X } from 'lucide-react';
-import { API_BASE_URL, ApiError, clearSession } from '@/lib/api';
+import { API_BASE_URL, ApiError, authFetch, clearSession } from '@/lib/api';
 import { clearMenuAccess, getMenuAccess, loadMenuAccess } from '@/lib/menuAccess';
 import {
   Btn, Empty, Field, Input, Notice, PageHeader, Panel, Tag, cx, useDialog, useToast, ToastProvider, DialogProvider,
@@ -34,10 +34,8 @@ const dateTime = (v: string) => new Intl.DateTimeFormat('en-IN', {
 }).format(new Date(v));
 
 async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<T> {
-  let t: string | null = null;
-  try { t = localStorage.getItem('school_erp_token'); } catch { /* ignore */ }
-  const res = await fetch(`${API_BASE_URL}/admin-users${path}`, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t ?? ''}` }, body: body === undefined ? undefined : JSON.stringify(body),
+  const res = await authFetch(`${API_BASE_URL}/admin-users${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {

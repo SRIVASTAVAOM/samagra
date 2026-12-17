@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { canOpenHref } from '@/lib/menuAccess';
 import { Download, FileSpreadsheet, Printer, Search, Star } from 'lucide-react';
-import { API_BASE_URL, ApiError } from '@/lib/api';
+import { API_BASE_URL, ApiError, authFetch } from '@/lib/api';
 import { feeApi } from '@/lib/feeApi';
 import { Btn, Empty, Field, Input, Notice, PageHeader, Panel, Select, cx, useToast, ToastProvider } from '@/components/fees/ui';
 
@@ -26,7 +26,6 @@ const FAV_KEY = 'samagra_report_favs';
 const VIEW_KEY = 'samagra_report_views';
 const readJson = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') as T; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
-const token = () => { try { return localStorage.getItem('school_erp_token') ?? ''; } catch { return ''; } };
 const dmy = (v: unknown) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v ?? ''); };
 function show(c: Col, v: unknown) {
   if (v === null || v === undefined || v === '') return '';
@@ -37,7 +36,7 @@ function show(c: Col, v: unknown) {
 }
 
 async function fetchReport(id: string, qs: string, format?: 'xlsx' | 'pdf'): Promise<Response> {
-  const res = await fetch(`${API_BASE_URL}/student-reports/${id}?${qs}${format ? `&format=${format}` : ''}`, { headers: { Authorization: `Bearer ${token()}` } });
+  const res = await authFetch(`${API_BASE_URL}/student-reports/${id}?${qs}${format ? `&format=${format}` : ''}`);
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new ApiError(j.error || `Request failed (${res.status})`, res.status);
@@ -69,7 +68,7 @@ function Reports() {
   useEffect(() => {
     let live = true;
     Promise.all([
-      fetch(`${API_BASE_URL}/student-reports`, { headers: { Authorization: `Bearer ${token()}` } }).then(async (r) => {
+      authFetch(`${API_BASE_URL}/student-reports`).then(async (r) => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new ApiError(j.error || `Request failed (${r.status})`, r.status);
         return j.data as { reports: ReportDef[]; columns: { columns: Choice[]; fields: Choice[] } };

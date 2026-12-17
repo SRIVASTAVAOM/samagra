@@ -7,6 +7,7 @@ const router = Router();
 
 router.get('/school-branding', AuthController.schoolBranding);
 router.post('/login', loginRateLimiter, AuthController.login);
+router.post('/logout', AuthController.logout);
 router.get('/me', authenticateToken, AuthController.me);
 
 // Self-service password reset is currently locked down until OTP/out-of-band verification is wired

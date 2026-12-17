@@ -18,6 +18,7 @@ import {
 } from '../../config/modules.registry';
 import { feePool as pool } from '../fees/fee.lib';
 import { TokenPayload } from '../../types/auth.types';
+import { extractAuthToken } from '../../utils/authCookie';
 import { FEE_KEYS } from './menu.catalog';
 
 type Rule = { prefix: string; methods: 'ALL' | 'WRITE' | 'READ'; keys: string[] | null /* null = open */ };
@@ -127,12 +128,12 @@ export async function schoolModuleGuard(req: Request, res: Response, next: NextF
     return next();
   }
 
-  // When mounted at app level before route-level authenticateToken, verify Bearer token and check live DB state
-  const h = req.headers.authorization;
-  if (!h?.startsWith('Bearer ')) return next();
+  // When mounted at app level before route-level authenticateToken, verify Bearer or cookie token and check live DB state
+  const auth = extractAuthToken(req);
+  if (!auth) return next();
   let user: TokenPayload;
   try {
-    user = jwt.verify(h.slice(7), env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
+    user = jwt.verify(auth.token, env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
   } catch {
     return next();
   }
@@ -165,10 +166,10 @@ export async function schoolModuleGuard(req: Request, res: Response, next: NextF
 }
 
 export async function menuAccessGuard(req: Request, res: Response, next: NextFunction) {
-  const h = req.headers.authorization;
-  if (!h?.startsWith('Bearer ')) return next();
+  const auth = extractAuthToken(req);
+  if (!auth) return next();
   let user: TokenPayload;
-  try { user = jwt.verify(h.slice(7), env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload; } catch { return next(); }
+  try { user = jwt.verify(auth.token, env.JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload; } catch { return next(); }
   if (!user?.roles?.includes('ADMIN') || user.roles.includes('SUPER_ADMIN')) return next();
   const rule = ruleFor(req.method, req.path);
   if (!rule || rule.keys === null) return next();

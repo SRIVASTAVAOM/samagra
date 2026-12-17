@@ -15,7 +15,7 @@ import {
   SCHOOL_MODULES_UPDATED_EVENT,
   syncSchoolEnabledModules,
 } from '@/lib/schoolModules';
-import { getCurrentUser } from '@/lib/api';
+import { api, clearSession, getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
 
 /**
@@ -39,10 +39,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('school_erp_token') : null;
     const user = getCurrentUser();
 
-    if (!token || !user) {
+    if (!user) {
       if (pathname.startsWith('/super-admin')) {
         router.replace('/super-admin/login');
       } else {
@@ -90,10 +89,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return () => { live = false; };
     }
 
-    // Sync school-level enabledModules + admin user menuAccess before showing any page
+    // Sync school-level enabledModules + admin user menuAccess (and verify cookie session live via /auth/me)
     let live = true;
     (isSuperAdmin
-      ? Promise.resolve()
+      ? api.auth.me().catch(() => {
+          clearSession();
+          router.replace('/super-admin/login');
+        })
       : Promise.all([syncSchoolEnabledModules(), loadMenuAccess()])
     ).finally(() => { if (live) setAuthorized(true); });
     return () => { live = false; };

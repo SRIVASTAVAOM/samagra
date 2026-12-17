@@ -10,7 +10,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2, Upload, Copy } from 'lucide-react';
-import { API_BASE_URL, ApiError } from '@/lib/api';
+import { API_BASE_URL, ApiError, authFetch } from '@/lib/api';
 import { docUpload } from '@/lib/docApi';
 import {
   Btn, Empty, Field, Input, Notice, PageHeader, Panel, Select, Tabs, Tag, cx, useDialog, useToast, ToastProvider, DialogProvider,
@@ -37,10 +37,9 @@ interface Ctx {
   scales: Scale[]; groups: Group[]; signatures: Sig[]; signatureMap: SigMap[]; remarks: { id: number; text: string }[];
 }
 
-const token = () => { try { return localStorage.getItem('school_erp_token') ?? ''; } catch { return ''; } };
 async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}/exam-setup${path}`, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: body === undefined ? undefined : JSON.stringify(body),
+  const res = await authFetch(`${API_BASE_URL}/exam-setup${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(j.error || `Request failed (${res.status})`, res.status, j.details);
@@ -662,7 +661,7 @@ function SignatureImage({ assetId }: { assetId: number | null }) {
   useEffect(() => {
     if (!assetId) return;
     let live = true; let url = '';
-    fetch(`${API_BASE_URL}/documents/assets/${assetId}/file`, { headers: { Authorization: `Bearer ${token()}` } })
+    authFetch(`${API_BASE_URL}/documents/assets/${assetId}/file`)
       .then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b && live) { url = URL.createObjectURL(b); setSrc(url); } }).catch(() => undefined);
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [assetId]);

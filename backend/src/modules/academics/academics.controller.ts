@@ -1,7 +1,41 @@
 import { Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { AuthenticatedRequest } from '../../types/auth.types';
 import { AcademicsService } from './academics.service';
 import { sendErrorResponse } from '../../utils/errorResponse';
+
+const uuidSchema = z.string().uuid('Invalid subject identifier format');
+const subjectTypeSchema = z.enum([
+  'THEORY',
+  'PRACTICAL',
+  'CORE',
+  'ELECTIVE',
+  'CO_SCHOLASTIC',
+  'SCHOLASTIC',
+  'EXTRA_CURRICULAR',
+]);
+
+const createSubjectSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Subject name is required').max(100),
+    code: z.string().trim().min(1, 'Subject code is required').max(50),
+    type: subjectTypeSchema.optional(),
+    class_ids: z.array(z.string().uuid()).max(200).optional(),
+  })
+  .strict();
+
+const updateSubjectSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    code: z.string().trim().min(1).max(50).optional(),
+    type: subjectTypeSchema.optional(),
+    is_active: z.boolean().optional(),
+    class_ids: z.array(z.string().uuid()).max(200).optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update subject',
+  });
 
 export class AcademicsController {
   static async getClassesAndSections(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
@@ -34,7 +68,8 @@ export class AcademicsController {
 
   static async createSubject(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const newSub = await AcademicsService.createSubject(req.user!.schoolId, req.body);
+      const payload = createSubjectSchema.parse(req.body ?? {});
+      const newSub = await AcademicsService.createSubject(req.user!.schoolId, payload);
       res.status(201).json({ success: true, data: newSub, message: 'Subject created successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to create subject', { context: 'AcademicsController.createSubject' });
@@ -43,8 +78,9 @@ export class AcademicsController {
 
   static async updateSubject(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { id } = req.params;
-      const updated = await AcademicsService.updateSubject(req.user!.schoolId, id, req.body);
+      const id = uuidSchema.parse(req.params.id);
+      const payload = updateSubjectSchema.parse(req.body ?? {});
+      const updated = await AcademicsService.updateSubject(req.user!.schoolId, id, payload);
       res.status(200).json({ success: true, data: updated, message: 'Subject updated successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update subject', { context: 'AcademicsController.updateSubject' });
@@ -53,7 +89,7 @@ export class AcademicsController {
 
   static async deleteSubject(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { id } = req.params;
+      const id = uuidSchema.parse(req.params.id);
       await AcademicsService.deleteSubject(req.user!.schoolId, id);
       res.status(200).json({ success: true, message: 'Subject deleted successfully' });
     } catch (error: any) {

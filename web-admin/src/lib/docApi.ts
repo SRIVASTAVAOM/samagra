@@ -2,12 +2,7 @@
  * Document Template Engine API client (/api/v1/documents).
  * A Super Admin works on a chosen school: pass schoolId and it is sent as ?schoolId=.
  */
-import { API_BASE_URL, ApiError, clearSession } from './api';
-
-function token(): string | null {
-  if (typeof window === 'undefined') return null;
-  try { return localStorage.getItem('school_erp_token'); } catch { return null; }
-}
+import { API_BASE_URL, ApiError, authFetch, clearSession } from './api';
 
 function url(path: string, schoolId?: string | null) {
   if (!schoolId) return `${API_BASE_URL}/documents${path}`;
@@ -24,9 +19,9 @@ async function failure(res: Response): Promise<never> {
 }
 
 export async function docApi<T = unknown>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, schoolId?: string | null): Promise<T> {
-  const res = await fetch(url(path, schoolId), {
+  const res = await authFetch(url(path, schoolId), {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token() ?? ''}` },
+    headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) return failure(res);
@@ -36,9 +31,9 @@ export async function docApi<T = unknown>(method: 'GET' | 'POST' | 'PUT', path: 
 
 /** Fetches a PDF or file as a Blob (POST with a JSON body, or GET). */
 export async function docBlob(method: 'GET' | 'POST', path: string, body?: unknown, schoolId?: string | null): Promise<Blob> {
-  const res = await fetch(url(path, schoolId), {
+  const res = await authFetch(url(path, schoolId), {
     method,
-    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token() ?? ''}` },
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) return failure(res);
@@ -46,7 +41,7 @@ export async function docBlob(method: 'GET' | 'POST', path: string, body?: unkno
 }
 
 export async function docUpload<T = unknown>(path: string, form: FormData, schoolId?: string | null): Promise<T> {
-  const res = await fetch(url(path, schoolId), { method: 'POST', headers: { Authorization: `Bearer ${token() ?? ''}` }, body: form });
+  const res = await authFetch(url(path, schoolId), { method: 'POST', body: form });
   if (!res.ok) return failure(res);
   const json = await res.json().catch(() => ({}));
   return (json.data !== undefined ? json.data : json) as T;

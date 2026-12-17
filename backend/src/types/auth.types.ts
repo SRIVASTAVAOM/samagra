@@ -13,6 +13,7 @@ export interface TokenPayload {
   wingId: string | null;
   classId: string | null;
   sectionId: string | null;
+  tokenVersion?: number;
 }
 
 export interface AuthenticatedRequest extends Request {

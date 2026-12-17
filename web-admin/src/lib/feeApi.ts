@@ -2,18 +2,17 @@
  * Fee module API client and formatting helpers.
  * All endpoints live under /api/v1/fees on the backend.
  */
-import { API_BASE_URL, ApiError, clearSession } from './api';
-
-function token(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('school_erp_token');
-}
+import { API_BASE_URL, ApiError, authFetch, clearSession } from './api';
 
 export async function feeApi<T = any>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, opts: { auth?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const t = token();
-  if (opts.auth !== false && t) headers.Authorization = `Bearer ${t}`;
-  const res = await fetch(`${API_BASE_URL}/fees${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const fetcher = opts.auth === false ? fetch : authFetch;
+  const res = await fetcher(`${API_BASE_URL}/fees${path}`, {
+    method,
+    headers,
+    ...(opts.auth === false ? {} : { credentials: 'include' as const }),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && opts.auth !== false && typeof window !== 'undefined') {
@@ -28,7 +27,7 @@ export async function feeApi<T = any>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' |
 /** Downloads a report as CSV using the signed-in session. */
 export async function downloadCsv(path: string, filename: string) {
   const sep = path.includes('?') ? '&' : '?';
-  const res = await fetch(`${API_BASE_URL}/fees${path}${sep}format=csv`, { headers: { Authorization: `Bearer ${token() ?? ''}` } });
+  const res = await authFetch(`${API_BASE_URL}/fees${path}${sep}format=csv`);
   if (!res.ok) throw new ApiError(`Download failed (${res.status})`, res.status);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
