@@ -97,7 +97,7 @@ export class HomeworkRepository {
         ${studentId ? `shc.submission_attachment_name` : `NULL`} AS submission_attachment_name,
         ${studentId ? `shc.submitted_at` : `NULL`} AS submitted_at,
         (SELECT COUNT(*)::int FROM student_homework_completions WHERE homework_id = h.id AND status = 'COMPLETED') AS completed_count,
-        (SELECT COUNT(*)::int FROM student_profiles WHERE current_class_id = h.class_id AND current_section_id = h.section_id) AS total_students
+        (SELECT COUNT(*)::int FROM student_profiles stp_cnt JOIN users u_cnt ON u_cnt.id = stp_cnt.user_id WHERE stp_cnt.current_class_id = h.class_id AND stp_cnt.current_section_id = h.section_id AND stp_cnt.is_active = TRUE AND u_cnt.is_active = TRUE) AS total_students
       FROM homework_assignments h
       JOIN classes c ON h.class_id = c.id
       JOIN sections sec ON h.section_id = sec.id
@@ -127,7 +127,7 @@ export class HomeworkRepository {
         h.s3_attachment_key AS "attachmentUrl",
         h.s3_attachment_key, h.attachment_name, h.created_at,
         (SELECT COUNT(*)::int FROM student_homework_completions WHERE homework_id = h.id AND status = 'COMPLETED') AS completed_count,
-        (SELECT COUNT(*)::int FROM student_profiles WHERE current_class_id = h.class_id AND current_section_id = h.section_id) AS total_students
+        (SELECT COUNT(*)::int FROM student_profiles stp_cnt JOIN users u_cnt ON u_cnt.id = stp_cnt.user_id WHERE stp_cnt.current_class_id = h.class_id AND stp_cnt.current_section_id = h.section_id AND stp_cnt.is_active = TRUE AND u_cnt.is_active = TRUE) AS total_students
       FROM homework_assignments h
       JOIN classes c ON h.class_id = c.id
       JOIN sections sec ON h.section_id = sec.id
@@ -161,7 +161,7 @@ export class HomeworkRepository {
         ${studentId ? `shc.submission_attachment_name` : `NULL`} AS submission_attachment_name,
         ${studentId ? `shc.submitted_at` : `NULL`} AS submitted_at,
         (SELECT COUNT(*)::int FROM student_homework_completions WHERE homework_id = h.id AND status = 'COMPLETED') AS completed_count,
-        (SELECT COUNT(*)::int FROM student_profiles WHERE current_class_id = h.class_id AND current_section_id = h.section_id) AS total_students
+        (SELECT COUNT(*)::int FROM student_profiles stp_cnt JOIN users u_cnt ON u_cnt.id = stp_cnt.user_id WHERE stp_cnt.current_class_id = h.class_id AND stp_cnt.current_section_id = h.section_id AND stp_cnt.is_active = TRUE AND u_cnt.is_active = TRUE) AS total_students
       FROM homework_assignments h
       JOIN classes c ON h.class_id = c.id
       JOIN sections sec ON h.section_id = sec.id
@@ -315,6 +315,7 @@ export class HomeworkRepository {
         ON shc.homework_id = $1 AND shc.student_id = stp.id
       WHERE u.school_id = $2
         AND stp.is_active = TRUE
+        AND u.is_active = TRUE
         AND stp.current_class_id = $3
         AND ($4::uuid IS NULL OR stp.current_section_id = $4::uuid)
       ORDER BY stp.roll_number ASC NULLS LAST, stp.first_name ASC;

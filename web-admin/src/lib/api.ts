@@ -371,9 +371,11 @@ export const api = {
       search?: string;
       /** Students of this session; blank = current session */
       session_id?: string;
+      is_active?: boolean | 'all';
     }): Promise<any[]> => {
       const params = new URLSearchParams();
       if (filters?.session_id) params.set('session_id', filters.session_id);
+      if (filters?.is_active !== undefined) params.set('is_active', String(filters.is_active));
       if (filters?.class_id) params.set('class_id', filters.class_id);
       if (filters?.section_id) params.set('section_id', filters.section_id);
       if (filters?.class_ids && filters.class_ids.length > 0) {
@@ -410,6 +412,19 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
+    },
+
+    updateStudentStatus: async (
+      studentId: string,
+      is_active: boolean
+    ): Promise<{ id: string; user_id: string; is_active: boolean }> => {
+      return request<{ id: string; user_id: string; is_active: boolean }>(
+        `/admin/students/${encodeURIComponent(studentId)}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ is_active }),
+        }
+      );
     },
 
     uploadPhoto: async (file: File): Promise<{

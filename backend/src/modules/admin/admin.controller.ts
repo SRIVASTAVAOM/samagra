@@ -413,6 +413,16 @@ export class AdminController {
       const sectionIdsParam = (req.query.section_ids || req.query.sectionIds) as string | string[] | undefined;
       const search = req.query.search as string | undefined;
       const sessionId = (req.query.session_id || req.query.sessionId) as string | undefined;
+      const isActiveParam = (req.query.is_active ?? req.query.status) as string | undefined;
+      let isActive: boolean | null = true;
+      if (isActiveParam !== undefined) {
+        const normalizedStatus = isActiveParam.trim().toLowerCase();
+        if (normalizedStatus === 'false' || normalizedStatus === 'inactive') {
+          isActive = false;
+        } else if (normalizedStatus === 'all') {
+          isActive = null;
+        }
+      }
 
       const classIds = Array.isArray(classIdsParam)
         ? classIdsParam
@@ -433,6 +443,7 @@ export class AdminController {
         sectionIds,
         search,
         sessionId,
+        isActive,
       });
       res.status(200).json({ success: true, data: students });
     } catch (error: any) {
@@ -466,6 +477,25 @@ export class AdminController {
       res.status(200).json({ success: true, data: updated, message: 'Student updated successfully' });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to update student', { context: 'AdminController.updateStudent' });
+    }
+  }
+
+  /**
+   * PATCH /api/v1/admin/students/:studentId/status
+   */
+  static async updateStudentStatus(req: Request, res: Response): Promise<void> {
+    try {
+      const user = (req as any).user;
+      const studentId = uuidSchema.parse(req.params.studentId);
+      const { is_active } = z.object({ is_active: z.boolean() }).strict().parse(req.body ?? {});
+      const updated = await AdminService.updateStudentStatus(user, studentId, is_active);
+      res.status(200).json({
+        success: true,
+        data: updated,
+        message: is_active ? 'Student marked Active successfully' : 'Student marked Inactive successfully',
+      });
+    } catch (error: any) {
+      sendErrorResponse(res, error, 'Failed to update student status', { context: 'AdminController.updateStudentStatus' });
     }
   }
 

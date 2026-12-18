@@ -145,9 +145,11 @@ export async function studentsOf(db: Db, schoolId: string, sessionId: string, cl
   return many(db, `
     SELECT sp.id, sp.admission_number AS adm_no, sp.roll_number AS roll_no,
            TRIM(CONCAT(sp.first_name, ' ', sp.last_name)) AS name
-      FROM fee_enrollments e JOIN student_profiles sp ON sp.id = e.student_id
+      FROM fee_enrollments e
+      JOIN student_profiles sp ON sp.id = e.student_id
+      JOIN users u ON u.id = sp.user_id
      WHERE e.school_id = $1 AND e.session_id = $2 AND e.class_id = $3 AND e.section_id IS NOT DISTINCT FROM $4
-       AND e.exit_status IS NULL AND sp.is_active = TRUE
+       AND e.exit_status IS NULL AND sp.is_active = TRUE AND u.is_active = TRUE
      ORDER BY NULLIF(regexp_replace(COALESCE(sp.roll_number, ''), '\\D', '', 'g'), '')::int NULLS LAST, sp.roll_number, sp.first_name, sp.last_name`,
     [schoolId, sessionId, classId, sectionId]);
 }

@@ -100,7 +100,7 @@ export class AdminService {
 
   static async getStudentsList(
     user: TokenPayload,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
   ): Promise<any[]> {
     return AdminRepository.getStudentsList(user.schoolId, filters);
   }
@@ -119,6 +119,20 @@ export class AdminService {
     const updated = await AdminRepository.updateStudent(user.schoolId, studentId, updates);
     if (!updated) {
       const error: any = new Error('Student not found or unauthorized');
+      error.statusCode = 404;
+      throw error;
+    }
+    return updated;
+  }
+
+  static async updateStudentStatus(
+    user: TokenPayload,
+    studentId: string,
+    isActive: boolean
+  ): Promise<{ id: string; user_id: string; is_active: boolean }> {
+    const updated = await AdminRepository.updateStudentStatus(user.schoolId, studentId, isActive);
+    if (!updated) {
+      const error: any = new Error('Student not found');
       error.statusCode = 404;
       throw error;
     }

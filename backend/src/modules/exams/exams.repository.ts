@@ -353,10 +353,12 @@ export class ExamsRepository {
              concat(stf.first_name, ' ', stf.last_name) as entered_by_name,
              em.verified_at
       FROM student_profiles sp
+      JOIN users u ON sp.user_id = u.id
       LEFT JOIN exam_marks em ON em.exam_datesheet_id = $1 AND em.student_id = sp.id
       LEFT JOIN staff_profiles stf ON em.entered_by_staff_id = stf.id
       WHERE sp.current_class_id = $2
         AND sp.is_active = TRUE
+        AND u.is_active = TRUE
     `;
     const params: any[] = [datesheetId, classId];
     if (sectionId) {
@@ -551,6 +553,7 @@ export class ExamsRepository {
          FROM student_profiles sp
          JOIN users u ON sp.user_id = u.id
          WHERE sp.current_class_id = $1 AND sp.current_section_id = $2 AND u.school_id = $3
+           AND sp.is_active = TRUE AND u.is_active = TRUE
          ORDER BY sp.roll_number ASC;`,
         [classId, sectionId, schoolId]
       );

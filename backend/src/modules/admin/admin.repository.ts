@@ -1405,12 +1405,14 @@ export class AdminRepository {
    */
   static async getStudentsList(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
   ): Promise<any[]> {
     // Session-wise: once the school has sessions, the list is the students of one session
     // (the chosen one, else the current session), with that session's class and section.
     const hasSessions = (await pool.query('SELECT 1 FROM academic_years WHERE school_id = $1 LIMIT 1', [schoolId])).rows.length > 0;
     if (hasSessions) return this.getSessionStudents(schoolId, filters);
+
+    const isActiveFilter = filters.isActive === undefined ? true : filters.isActive;
 
     const classIds = filters.classIds && filters.classIds.length > 0
       ? filters.classIds
@@ -1483,8 +1485,11 @@ export class AdminRepository {
         GROUP BY student_id
       ) fee ON fee.student_id = sp.id
       WHERE u.school_id = $1
-        AND sp.is_active = TRUE
-        AND u.is_active = TRUE
+        AND (
+          $5::boolean IS NULL
+          OR ($5::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
+          OR ($5::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
+        )
         AND LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
         AND NOT EXISTS (
           SELECT 1 FROM issued_documents d
@@ -1506,6 +1511,7 @@ export class AdminRepository {
       classIds,
       sectionIds,
       filters.search ? filters.search.trim() : null,
+      isActiveFilter,
     ]);
     return rows;
   }
@@ -1513,8 +1519,9 @@ export class AdminRepository {
   /** Students of one session (fee_enrollments), with that session's class, section, attendance and fees. */
   private static async getSessionStudents(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
   ): Promise<any[]> {
+    const isActiveFilter = filters.isActive === undefined ? true : filters.isActive;
     const classIds = filters.classIds?.length ? filters.classIds : filters.classId ? [filters.classId] : null;
     const sectionIds = filters.sectionIds?.length ? filters.sectionIds : filters.sectionId ? [filters.sectionId] : null;
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1592,8 +1599,11 @@ export class AdminRepository {
          GROUP BY v.enrollment_id
       ) fee ON fee.enrollment_id = e.id
       WHERE u.school_id = $1
-        AND sp.is_active = TRUE
-        AND u.is_active = TRUE
+        AND (
+          $6::boolean IS NULL
+          OR ($6::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
+          OR ($6::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
+        )
         AND e.exit_status IS NULL
         AND e.exit_date IS NULL
         AND NOT EXISTS (
@@ -1611,7 +1621,7 @@ export class AdminRepository {
         )
       ORDER BY c.sort_order NULLS LAST, NULLIF(regexp_replace(c.name, '\\D', '', 'g'), '')::int NULLS FIRST, c.name ASC, s.name ASC, sp.roll_number ASC, sp.first_name ASC;
     `;
-    const { rows } = await pool.query(query, [schoolId, classIds, sectionIds, filters.search ? filters.search.trim() : null, sessionId]);
+    const { rows } = await pool.query(query, [schoolId, classIds, sectionIds, filters.search ? filters.search.trim() : null, sessionId, isActiveFilter]);
     return rows;
   }
 
@@ -1818,6 +1828,9 @@ export class AdminRepository {
     if (updates.photo_self_edit_used !== undefined) {
       pushField('photo_self_edit_used', Boolean(updates.photo_self_edit_used));
     }
+    if (updates.is_active !== undefined) {
+      pushField('is_active', Boolean(updates.is_active));
+    }
     if (updates.extra_data !== undefined && typeof updates.extra_data === 'object') {
       profileFields.push(`extra_data = COALESCE(extra_data, '{}'::jsonb) || $${pIdx++}::jsonb`);
       profileVals.push(JSON.stringify(updates.extra_data));
@@ -1901,6 +1914,54 @@ export class AdminRepository {
     }
 
     return await this.getStudentDetails(schoolId, studentId);
+  }
+
+  static async updateStudentStatus(
+    schoolId: string,
+    studentId: string,
+    isActive: boolean
+  ): Promise<{ id: string; user_id: string; is_active: boolean } | null> {
+    const client = await pool.connect();
+    let userId: string | null = null;
+    try {
+      await client.query('BEGIN');
+      const checkRes = await client.query(
+        `SELECT sp.id, sp.user_id
+           FROM student_profiles sp
+           JOIN users u ON u.id = sp.user_id
+          WHERE sp.id = $1 AND u.school_id = $2
+          LIMIT 1`,
+        [studentId, schoolId]
+      );
+      if (checkRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      userId = checkRes.rows[0].user_id;
+
+      await client.query(
+        `UPDATE student_profiles
+            SET is_active = $1, updated_at = CURRENT_TIMESTAMP
+          WHERE id = $2`,
+        [isActive, studentId]
+      );
+      await client.query(
+        `UPDATE users
+            SET is_active = $1,
+                token_version = CASE WHEN $1 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE id = $2 AND school_id = $3`,
+        [isActive, userId, schoolId]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (userId) invalidateUserStatusCache(userId);
+    return { id: studentId, user_id: userId!, is_active: isActive };
   }
 
   /**
@@ -2751,7 +2812,7 @@ export class AdminRepository {
         CONCAT(sp.first_name, ' ', sp.last_name) AS teacher_name,
         sp.employee_code AS teacher_emp_code,
         (SELECT COUNT(*) FROM student_homework_completions shc WHERE shc.homework_id = ha.id AND shc.status = 'COMPLETED')::int AS completed_submissions_count,
-        (SELECT COUNT(*) FROM student_profiles stp WHERE stp.current_class_id = ha.class_id AND stp.current_section_id = ha.section_id AND stp.is_active = TRUE)::int AS total_students_count
+        (SELECT COUNT(*) FROM student_profiles stp JOIN users u_stp ON u_stp.id = stp.user_id WHERE stp.current_class_id = ha.class_id AND stp.current_section_id = ha.section_id AND stp.is_active = TRUE AND u_stp.is_active = TRUE)::int AS total_students_count
       FROM homework_assignments ha
       JOIN classes c ON ha.class_id = c.id
       JOIN sections s ON ha.section_id = s.id
@@ -3035,6 +3096,36 @@ export class AdminRepository {
   /**
    * 17. Bulk Upload Students with Auto-Class/Section Resolution
    */
+  private static parseIsShownValue(row: Record<string, any>): { ok: true; isActive: boolean } | { ok: false; error: string } {
+    if (!row || typeof row !== 'object') return { ok: true, isActive: true };
+    let rawVal: unknown = undefined;
+    let foundShown = false;
+    for (const [k, v] of Object.entries(row)) {
+      const normKey = k.trim().toLowerCase().replace(/[\s._-]+/g, '_').replace(/^_+|_+$/g, '');
+      if (normKey === 'is_shown' || normKey === 'isshown') {
+        rawVal = v;
+        foundShown = true;
+        break;
+      }
+      if (!foundShown && (normKey === 'is_active' || normKey === 'isactive')) {
+        rawVal = v;
+      }
+    }
+    if (rawVal === undefined || rawVal === null) return { ok: true, isActive: true };
+    if (typeof rawVal === 'boolean') return { ok: true, isActive: rawVal };
+    if (typeof rawVal === 'number') {
+      if (rawVal === 1) return { ok: true, isActive: true };
+      if (rawVal === 0) return { ok: true, isActive: false };
+      return { ok: false, error: 'is shown must be YES or NO' };
+    }
+    const str = String(rawVal).trim();
+    if (str === '') return { ok: true, isActive: true };
+    const upper = str.toUpperCase();
+    if (['YES', 'Y', 'TRUE', '1', 'ACTIVE'].includes(upper)) return { ok: true, isActive: true };
+    if (['NO', 'N', 'FALSE', '0', 'INACTIVE'].includes(upper)) return { ok: true, isActive: false };
+    return { ok: false, error: 'is shown must be YES or NO' };
+  }
+
   static async bulkUploadStudents(schoolId: string, students: any[], sessionId: string | null = null): Promise<any> {
     await this.ensureStudentPhotoColumns();
     const client = await pool.connect();
@@ -3076,6 +3167,20 @@ export class AdminRepository {
         cls: rowClass(row),
         sec: rowSection(row),
       })));
+      const rowIsActiveFlags: boolean[] = [];
+      students.forEach((row: any, i: number) => {
+        const parsedShown = this.parseIsShownValue(row);
+        if (!parsedShown.ok) {
+          problems.push({
+            row: i + 1,
+            name: String(row.stu_name || row.name || [row.first_name, row.last_name].filter(Boolean).join(' ') || '').trim() || undefined,
+            message: parsedShown.error,
+          });
+          rowIsActiveFlags.push(true);
+        } else {
+          rowIsActiveFlags.push(parsedShown.isActive);
+        }
+      });
       if (problems.length) throw fileRejected(problems);
 
       // Student role id
@@ -3086,12 +3191,18 @@ export class AdminRepository {
 
       let createdCount = 0;
       let updatedCount = 0;
+      let activeCount = 0;
+      let inactiveCount = 0;
+      const statusChangedUserIds: string[] = [];
       const passwordHashCache = new Map<string, string>();
       const classBreakdown: { [key: string]: number } = {};
       const admissionNumbers: string[] = [];
 
       let rowIdx = 0;
       for (const row of students) {
+        const isShown = rowIsActiveFlags[rowIdx] ?? true;
+        if (isShown) activeCount++;
+        else inactiveCount++;
         rowIdx++;
         const placed = matchClassSection(master, rowClass(row), rowSection(row));
         if (!placed.ok) throw fileRejected([{ row: rowIdx, message: placed.error }]);
@@ -3222,11 +3333,18 @@ export class AdminRepository {
           const userId = existingUserRes.rows[0].user_id;
           let profileId = existingUserRes.rows[0].profile_id;
 
-          // Update contact fields for this school's user only
+          // Update contact fields and active status for this school's user only
           await client.query(
-            'UPDATE users SET phone = COALESCE($1, phone), email = COALESCE($2, email), is_active = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $3 AND school_id = $4',
-            [safeUserPhone, safeUserEmail, userId, schoolId]
+            `UPDATE users
+             SET phone = COALESCE($1, phone),
+                 email = COALESCE($2, email),
+                 is_active = $5,
+                 token_version = CASE WHEN $5 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $3 AND school_id = $4`,
+            [safeUserPhone, safeUserEmail, userId, schoolId, isShown]
           );
+          statusChangedUserIds.push(userId);
 
           if (!profileId) {
             // Check if profile exists in THIS school by admission_number
@@ -3268,7 +3386,7 @@ export class AdminRepository {
                 father_pan = COALESCE($22, father_pan),
                 pan_mother = COALESCE($23, pan_mother),
                 extra_data = COALESCE(extra_data, '{}'::jsonb) || $24::jsonb,
-                is_active = TRUE,
+                is_active = $28,
                 updated_at = CURRENT_TIMESTAMP
               WHERE id = $14`,
               [
@@ -3299,6 +3417,7 @@ export class AdminRepository {
                 guardianName,
                 medicalNotes,
                 photoUrl,
+                isShown,
               ]
             );
           } else {
@@ -3312,7 +3431,7 @@ export class AdminRepository {
                 father_pan, pan_mother, extra_data
               ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $26, $15, $27, $28, TRUE,
+                $12, $13, $14, $26, $15, $27, $28, $29,
                 $16, $17, $18, $19, $20, $21, $22,
                 $23, $24, $25::jsonb
               )`,
@@ -3345,6 +3464,7 @@ export class AdminRepository {
                 guardianName,
                 medicalNotes,
                 photoUrl,
+                isShown,
               ]
             );
           }
@@ -3357,9 +3477,9 @@ export class AdminRepository {
           }
           const userInsert = await client.query(
             `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-             VALUES ($1, $2, $3, $4, $5, TRUE)
+             VALUES ($1, $2, $3, $4, $5, $6)
              RETURNING id`,
-            [schoolId, studentIdentifier, safeUserEmail, safeUserPhone, passwordHash]
+            [schoolId, studentIdentifier, safeUserEmail, safeUserPhone, passwordHash, isShown]
           );
           const newUserId = userInsert.rows[0].id;
 
@@ -3405,7 +3525,7 @@ export class AdminRepository {
                 father_pan = COALESCE($22, father_pan),
                 pan_mother = COALESCE($23, pan_mother),
                 extra_data = COALESCE(extra_data, '{}'::jsonb) || $24::jsonb,
-                is_active = TRUE,
+                is_active = $28,
                 updated_at = CURRENT_TIMESTAMP
               WHERE id = $14`,
               [
@@ -3436,6 +3556,7 @@ export class AdminRepository {
                 guardianName,
                 medicalNotes,
                 photoUrl,
+                isShown,
               ]
             );
             updatedCount++;
@@ -3450,7 +3571,7 @@ export class AdminRepository {
                 father_pan, pan_mother, extra_data
               ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $26, $15, $27, $28, TRUE,
+                $12, $13, $14, $26, $15, $27, $28, $29,
                 $16, $17, $18, $19, $20, $21, $22,
                 $23, $24, $25::jsonb
               )`,
@@ -3483,6 +3604,7 @@ export class AdminRepository {
                 guardianName,
                 medicalNotes,
                 photoUrl,
+                isShown,
               ]
             );
             createdCount++;
@@ -3502,11 +3624,16 @@ export class AdminRepository {
       const enrolled = await enrollStudents(client, { schoolId, studentIds: ids, sessionId });
 
       await client.query('COMMIT');
+      for (const uid of statusChangedUserIds) {
+        invalidateUserStatusCache(uid);
+      }
       return {
         success: true,
         total: students.length,
         created: createdCount,
         updated: updatedCount,
+        active_count: activeCount,
+        inactive_count: inactiveCount,
         session_id: enrolled.sessionId,
         breakdown: classBreakdown,
       };

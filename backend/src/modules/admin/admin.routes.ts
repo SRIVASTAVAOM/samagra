@@ -53,6 +53,7 @@ router.post('/students', AdminController.createStudent);
 router.post('/students/bulk-upload', AdminController.bulkUploadStudents);
 router.get('/students/:id', AdminController.getStudentDetails);
 router.patch('/students/:id', AdminController.updateStudent);
+router.patch('/students/:studentId/status', AdminController.updateStudentStatus);
 router.patch('/students/:id/photo', AdminController.updateStudentPhoto);
 router.delete('/students/:id/photo', AdminController.deleteStudentPhoto);
 router.post('/students/:id/reset-password', AdminController.resetStudentPassword);

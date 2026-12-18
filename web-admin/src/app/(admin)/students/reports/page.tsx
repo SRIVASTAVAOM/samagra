@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { canOpenHref } from '@/lib/menuAccess';
 import { Download, FileSpreadsheet, Printer, Search, Star } from 'lucide-react';
-import { API_BASE_URL, ApiError, authFetch } from '@/lib/api';
+import { API_BASE_URL, ApiError, api, authFetch } from '@/lib/api';
 import { feeApi } from '@/lib/feeApi';
 import { Btn, Empty, Field, Input, Notice, PageHeader, Panel, Select, cx, useToast, ToastProvider } from '@/components/fees/ui';
 
@@ -157,6 +157,7 @@ function ReportView({ def, years, classes, choices }: { def: ReportDef; years: Y
   const [v, setV] = useState<Record<string, string>>(initial);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const set = (k: string, val: string) => setV((x) => ({ ...x, [k]: val, ...(k === 'classId' ? { sectionId: '' } : {}) }));
   const cls = classes.find((c) => c.id === v.classId);
   const missingRequired = def.filters.find((f) => f.required && !v[f.key]);
@@ -190,7 +191,35 @@ function ReportView({ def, years, classes, choices }: { def: ReportDef; years: Y
     } catch (e: unknown) { toast((e as Error).message, true); } finally { setBusy(null); }
   };
 
+  const handleToggleStudentStatus = async (row: Record<string, unknown>) => {
+    const studentId = typeof row.id === 'string' ? row.id : '';
+    if (!studentId || typeof row.is_active !== 'boolean') return;
+    const nextActive = !row.is_active;
+    const studentName = String(row.name || row.adm_no || 'this student');
+    const msg = nextActive
+      ? `Mark ${studentName} as Active? The student will reappear in teacher rosters and regain app login.`
+      : `Mark ${studentName} as Inactive? The student will be hidden from teacher rosters and logged out immediately.`;
+    if (!window.confirm(msg)) return;
+    setTogglingId(studentId);
+    try {
+      await api.admin.updateStudentStatus(studentId, nextActive);
+      setResult((prev) =>
+        prev ? { ...prev, rows: prev.rows.filter((r) => r.id !== studentId) } : prev
+      );
+      toast(`${studentName} marked ${nextActive ? 'Active' : 'Inactive'}.`);
+    } catch (e: unknown) {
+      toast((e as Error).message || 'Failed to update student status', true);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   const dayCols = result?.columns.filter((c) => /^d\d{1,2}$/.test(c.key)).length ?? 0;
+  const hasStatusActions = Boolean(
+    def.id === 'exits' &&
+      (v.type === 'ACTIVE' || v.type === 'INACTIVE') &&
+      result?.rows.some((r) => typeof r.id === 'string' && typeof r.is_active === 'boolean')
+  );
   return (
     <div className="space-y-4 min-w-0">
       <Panel title={def.name} actions={
@@ -255,19 +284,49 @@ function ReportView({ def, years, classes, choices }: { def: ReportDef; years: Y
                       <th key={c.key} className={cx('whitespace-nowrap border-b border-slate-200 font-semibold', dayCols ? 'px-1.5 py-1.5' : 'px-3 py-2',
                         c.type === 'number' || c.type === 'percent' ? 'text-right' : /^d\d/.test(c.key) ? 'text-center' : 'text-left')}>{c.label}</th>
                     ))}
+                    {hasStatusActions && (
+                      <th className="whitespace-nowrap border-b border-slate-200 px-3 py-2 text-right font-semibold">Action</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {result.rows.map((r, i) => (
-                    <tr key={i} className="border-b border-slate-100 even:bg-slate-50/50 hover:bg-indigo-50/40">
+                    <tr key={typeof r.id === 'string' ? r.id : i} className="border-b border-slate-100 even:bg-slate-50/50 hover:bg-indigo-50/40">
                       {result.columns.map((c) => {
                         const val = show(c, r[c.key]);
                         const day = /^d\d{1,2}$/.test(c.key);
+                        if (hasStatusActions && c.key === 'type' && typeof r.is_active === 'boolean') {
+                          return (
+                            <td key={c.key} className="px-3 py-1.5">
+                              <span className={cx(
+                                'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold',
+                                r.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                              )}>
+                                {r.is_active ? 'Active' : 'Inactive'}
+                              </span>
+                            </td>
+                          );
+                        }
                         return (
                           <td key={c.key} className={cx(dayCols ? 'px-1.5 py-1' : 'px-3 py-1.5', c.type === 'number' || c.type === 'percent' ? 'text-right tabular-nums' : day ? 'text-center' : '',
                             day && val === 'A' && 'font-semibold text-red-600', day && val === 'P' && 'text-emerald-700', c.key === 'name' && 'whitespace-nowrap')}>{val}</td>
                         );
                       })}
+                      {hasStatusActions && typeof r.id === 'string' && typeof r.is_active === 'boolean' && (
+                        <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                          <Btn
+                            size="sm"
+                            disabled={togglingId === r.id}
+                            onClick={() => handleToggleStudentStatus(r)}
+                          >
+                            {togglingId === r.id
+                              ? 'Updating…'
+                              : r.is_active
+                              ? 'Mark Inactive'
+                              : 'Mark Active'}
+                          </Btn>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {result.totals && (

@@ -555,7 +555,7 @@ export default function StudentsDirectoryPage() {
       'Modern Academy', 'Grade 9', '2023-2024', 'CBSE', 'All',
       '', '', '', '', '',
       '', '', '', '', '',
-      '', '', '', '', 'Yes', 'Yes',
+      '', '', '', '', 'Yes', 'No',
       'No', 'Standard', '2026-2027', '887766554433', '223344556677', 'PQRPM5678L',
       'OBC', 'Quarterly', 'diya.verma@school.edu', '42', '148', 'amit.verma@gmail.com', 'pooja.verma@gmail.com',
       'amit.verma@gmail.com', 'Indian', 'Indian', '665544332211',
@@ -750,8 +750,23 @@ export default function StudentsDirectoryPage() {
             rowObj.mot_mobile ||
             phone;
 
+          const rawShown = (rowObj.is_shown ?? rowObj.isshown ?? rowObj.is_active ?? rowObj.isactive ?? '').toString().trim();
+          let isActiveRow = true;
+          if (rawShown !== '') {
+            const upperShown = rawShown.toUpperCase();
+            if (['YES', 'Y', 'TRUE', '1', 'ACTIVE'].includes(upperShown)) {
+              isActiveRow = true;
+            } else if (['NO', 'N', 'FALSE', '0', 'INACTIVE'].includes(upperShown)) {
+              isActiveRow = false;
+            } else {
+              throw new Error(`Row ${i}: is shown must be YES or NO (found "${rawShown}")`);
+            }
+          }
+
           parsed.push({
             ...rowObj, // preserves all 94 original fields!
+            is_shown: isActiveRow ? 'Yes' : 'No',
+            is_active: isActiveRow,
             admission_no: admNo,
             adm_no: admNo,
             roll_no: rowObj.roll_no || rowObj.roll_number || rowObj.rollno || '',
@@ -3399,6 +3414,11 @@ export default function StudentsDirectoryPage() {
                 </div>
                 <p>
                   Total Processed: <strong>{bulkSuccess.total || csvPreview.length}</strong> | Created: <strong>{bulkSuccess.created}</strong> | Updated: <strong>{bulkSuccess.updated}</strong>
+                  {bulkSuccess.active_count !== undefined && (
+                    <>
+                      {' '}| Active: <strong className="text-emerald-700">{bulkSuccess.active_count}</strong> | Inactive: <strong className="text-rose-700">{bulkSuccess.inactive_count ?? 0}</strong>
+                    </>
+                  )}
                 </p>
                 {bulkSuccess.breakdown && (
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -3449,7 +3469,7 @@ export default function StudentsDirectoryPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                      Preview Data ({csvPreview.length} rows detected)
+                      Preview Data ({csvPreview.length} rows detected — Active: {csvPreview.filter((r) => r.is_active !== false).length}, Inactive: {csvPreview.filter((r) => r.is_active === false).length})
                     </span>
                     <span className="ml-2 text-xs text-slate-500">Showing first 5 preview rows</span>
                   </div>
@@ -3484,6 +3504,7 @@ export default function StudentsDirectoryPage() {
                         <th className="p-2.5">Section</th>
                         <th className="p-2.5">Father</th>
                         <th className="p-2.5">Phone</th>
+                        <th className="p-2.5">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3496,6 +3517,11 @@ export default function StudentsDirectoryPage() {
                           <td className="p-2.5">{row.section_name || row.sec || row.section || '—'}</td>
                           <td className="p-2.5">{row.fat_name || row.father_name || '—'}</td>
                           <td className="p-2.5 font-mono">{row.mobile || row.phone || '—'}</td>
+                          <td className="p-2.5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {row.is_active === false ? 'Inactive' : 'Active'}
+                            </span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -4354,7 +4380,14 @@ export default function StudentsDirectoryPage() {
                   </div>
                   <div className="text-[11px] space-y-1 text-emerald-800">
                     <p>Total Records Processed: <strong>{bulkSuccess.total || csvPreview.length}</strong></p>
-                    <p>New Students Created: <strong>{bulkSuccess.created}</strong> | Updated: <strong>{bulkSuccess.updated}</strong></p>
+                    <p>
+                      New Students Created: <strong>{bulkSuccess.created}</strong> | Updated: <strong>{bulkSuccess.updated}</strong>
+                      {bulkSuccess.active_count !== undefined && (
+                        <>
+                          {' '}| Active: <strong>{bulkSuccess.active_count}</strong> | Inactive: <strong>{bulkSuccess.inactive_count ?? 0}</strong>
+                        </>
+                      )}
+                    </p>
                     {bulkSuccess.breakdown && (
                       <div className="mt-2 pt-2 border-t border-emerald-200 flex flex-wrap gap-2">
                         {Object.entries(bulkSuccess.breakdown).map(([cls, count]) => (
@@ -4373,7 +4406,7 @@ export default function StudentsDirectoryPage() {
                 <div className="space-y-2">
                   {renderUnmatchedMappingCard()}
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                    <span>Detected Records Preview ({csvPreview.length} students found)</span>
+                    <span>Detected Records Preview ({csvPreview.length} students — Active: {csvPreview.filter((r) => r.is_active !== false).length}, Inactive: {csvPreview.filter((r) => r.is_active === false).length})</span>
                     <span className="text-[11px] font-normal text-slate-500">
                       Showing first {Math.min(5, csvPreview.length)} rows
                     </span>
@@ -4387,6 +4420,7 @@ export default function StudentsDirectoryPage() {
                           <th className="px-3 py-2">Class &amp; Sec</th>
                           <th className="px-3 py-2">Roll No</th>
                           <th className="px-3 py-2">Phone</th>
+                          <th className="px-3 py-2">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -4401,6 +4435,11 @@ export default function StudentsDirectoryPage() {
                             </td>
                             <td className="px-3 py-2 font-mono">{row.roll_no || '—'}</td>
                             <td className="px-3 py-2 font-mono text-slate-600">{row.phone || row.emergency_phone || '—'}</td>
+                            <td className="px-3 py-2">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {row.is_active === false ? 'Inactive' : 'Active'}
+                              </span>
+                            </td>
                           </tr>
                         ))}
                       </tbody>

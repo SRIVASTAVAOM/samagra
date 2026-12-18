@@ -345,11 +345,45 @@ export const REPORTS: ReportDef[] = [
   },
   {
     id: 'exits', group: 'Promotion & exits', name: 'TC / Left / Passed Out',
-    description: 'Students who left in a session, with TC number and date.',
-    filters: [SESSION, { key: 'type', label: 'Type', type: 'select', default: '', options: [['', 'All'], ['TC', 'TC'], ['LEFT', 'Left'], ['PASSED_OUT', 'Passed Out']] }, CLASS],
+    description: 'Students who left in a session, or active/inactive status list.',
+    filters: [SESSION, { key: 'type', label: 'Type', type: 'select', default: '', options: [['', 'All'], ['TC', 'TC'], ['LEFT', 'Left'], ['PASSED_OUT', 'Passed Out'], ['ACTIVE', 'Active'], ['INACTIVE', 'Inactive']] }, CLASS],
     async run(c) {
       const y = await session(c); const cs = await classSec(c);
-      const type = ['TC', 'LEFT', 'PASSED_OUT'].includes(c.p.type) ? c.p.type : null;
+      const rawType = String(c.p.type || '').trim().toUpperCase();
+      if (rawType === 'ACTIVE' || rawType === 'INACTIVE') {
+        const wantActive = rawType === 'ACTIVE';
+        const rows = await many(c.db, `
+          SELECT sp.id, sp.user_id, sp.admission_number AS adm_no,
+                 TRIM(CONCAT(sp.first_name, ' ', COALESCE(sp.last_name, ''))) AS name,
+                 cl.name AS class_name, s.name AS section, sp.father_name,
+                 (u.is_active AND sp.is_active) AS is_active,
+                 CASE WHEN (u.is_active AND sp.is_active) THEN 'Active' ELSE 'Inactive' END AS type,
+                 cl.sort_order AS cs, NULLIF(regexp_replace(cl.name, '\\D', '', 'g'), '')::int AS cn
+            FROM fee_enrollments e
+            JOIN student_profiles sp ON sp.id = e.student_id
+            JOIN users u ON u.id = sp.user_id
+            JOIN classes cl ON cl.id = e.class_id
+            LEFT JOIN sections s ON s.id = e.section_id
+           WHERE e.school_id = $1 AND e.session_id = $2
+             AND ($3::uuid IS NULL OR e.class_id = $3)
+             AND ${wantActive ? '(u.is_active = TRUE AND sp.is_active = TRUE)' : '(u.is_active = FALSE OR sp.is_active = FALSE)'}
+           ORDER BY cs NULLS LAST, cn NULLS FIRST, sp.first_name ASC, sp.last_name ASC`, [c.schoolId, y.id, cs.classId]);
+        return {
+          title: 'TC / Left / Passed Out',
+          subtitle: [`Session ${y.label}`, cs.label, wantActive ? 'Active' : 'Inactive', `${rows.length} students`],
+          columns: [
+            { key: 'adm_no', label: 'Adm. No.' },
+            { key: 'name', label: 'Student' },
+            { key: 'class_name', label: 'Class' },
+            { key: 'section', label: 'Sec.' },
+            { key: 'father_name', label: 'Father' },
+            { key: 'type', label: 'Status' },
+          ],
+          rows: rows.map(({ cs: _a, cn: _b, ...r }) => r),
+          landscape: true,
+        };
+      }
+      const type = ['TC', 'LEFT', 'PASSED_OUT'].includes(rawType) ? rawType : null;
       const rows = await many(c.db, `
         SELECT st.adm_no, st.name, cl.name AS class_name, s.name AS section, st.father_name,
                CASE e.exit_status WHEN 'TC' THEN 'TC' WHEN 'LEFT' THEN 'Left' ELSE 'Passed Out' END AS type,
