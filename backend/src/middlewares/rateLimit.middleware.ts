@@ -5,6 +5,7 @@ export interface RateLimiterOptions {
   windowMs: number;
   max: number;
   message: string;
+  skipSuccessfulRequests?: boolean;
 }
 
 /**
@@ -17,6 +18,9 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimitRequest
     max: options.max,
     standardHeaders: true,
     legacyHeaders: false,
+    ...(options.skipSuccessfulRequests !== undefined
+      ? { skipSuccessfulRequests: options.skipSuccessfulRequests }
+      : {}),
     handler: (_req, res) => {
       res.status(429).json({
         success: false,
@@ -36,10 +40,11 @@ export const apiRateLimiter = createRateLimiter({
   message: 'Too many requests from this IP. Please try again later.',
 });
 
-/** Strict limiter on POST /api/v1/auth/login (10 requests / 15 min per IP in non-test). */
+/** Strict limiter on POST /api/v1/auth/login (30 failed requests / 15 min per IP in non-test). */
 export const loginRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: isTestEnv ? 10_000 : 10,
+  max: isTestEnv ? 10_000 : 30,
+  skipSuccessfulRequests: true,
   message: 'Too many login attempts from this IP. Please try again after 15 minutes.',
 });
 

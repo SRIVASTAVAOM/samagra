@@ -73,6 +73,10 @@ export class AuthService {
       throw new Error('SCHOOL_SUSPENDED');
     }
 
+    if (!user.password_hash || typeof user.password_hash !== 'string' || !user.password_hash.trim()) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+
     let isMatch = await bcrypt.compare(rawPassword, user.password_hash);
     if (!isMatch && rawPassword.trim() !== rawPassword) {
       isMatch = await bcrypt.compare(rawPassword.trim(), user.password_hash);

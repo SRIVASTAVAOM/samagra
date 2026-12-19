@@ -18,7 +18,6 @@ const loginSchema = z
     clientType: z.enum(['web', 'mobile']).optional(),
     client_type: z.enum(['web', 'mobile']).optional(),
   })
-  .strict()
   .refine((data) => Boolean(data.identifier || data.username), {
     message: 'Identifier (Email, Phone or ID) is required',
     path: ['identifier'],
