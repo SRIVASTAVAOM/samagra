@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { SessionSelect, resolveSession, useSessions } from '@/components/common/SessionSelect';
 import { api, apiRequest } from '@/lib/api';
+import { STUDENT_SEARCH_EVENT } from '@/components/header/HeaderSearch';
 import { ClassItem } from '@/lib/types';
 
 /**
@@ -292,7 +293,18 @@ export default function StudentsDirectoryPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  
+  // Header search opens this page with ?search=… (or sends the term while it is already open)
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('search');
+    const t = fromUrl ? setTimeout(() => setSearch(fromUrl), 0) : undefined;
+    const onSearch = (e: Event) => setSearch(String((e as CustomEvent<string>).detail ?? ''));
+    window.addEventListener(STUDENT_SEARCH_EVENT, onSearch);
+    return () => {
+      if (t) clearTimeout(t);
+      window.removeEventListener(STUDENT_SEARCH_EVENT, onSearch);
+    };
+  }, []);
+
   // Multi-select Class and Section states
   const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
