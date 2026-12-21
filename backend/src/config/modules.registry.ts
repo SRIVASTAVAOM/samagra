@@ -109,11 +109,11 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
   {
     key: 'staff',
     label: 'Staff Management',
-    description: 'Staff directory and credentials',
+    description: 'Staff directory, credentials and payroll',
     category: 'People',
     isCore: true,
-    apiPrefixes: ['/api/v1/admin/staff'],
-    webPaths: ['/staff'],
+    apiPrefixes: ['/api/v1/admin/staff', '/api/v1/payroll'],
+    webPaths: ['/staff', '/staff/payroll'],
   },
 
   // Toggleable Modules
