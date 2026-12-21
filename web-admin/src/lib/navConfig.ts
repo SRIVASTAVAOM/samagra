@@ -119,6 +119,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Staff List', href: '/staff', icon: UserCog },
       { name: 'Staff Leaves', href: '/leaves/staff', icon: CalendarCheck2 },
+      { name: 'Payroll', href: '/staff/payroll', icon: Wallet },
     ],
   },
   {

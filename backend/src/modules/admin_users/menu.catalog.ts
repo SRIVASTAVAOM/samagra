@@ -44,6 +44,7 @@ export const MENU: MenuGroup[] = [
   { title: 'Staff', items: [
     { key: '/staff', label: 'Staff List' },
     { key: '/leaves/staff', label: 'Staff Leaves' },
+    { key: '/staff/payroll', label: 'Payroll' },
   ] },
   { title: 'Masters', items: [
     { key: '/masters/session', label: 'Session' },

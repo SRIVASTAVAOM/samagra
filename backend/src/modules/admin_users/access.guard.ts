@@ -58,6 +58,8 @@ const RULES: Rule[] = [
   { prefix: '/api/v1/visitors', methods: 'ALL', keys: ['/front-desk/add-visitor'] },
   { prefix: '/api/v1/half-days', methods: 'ALL', keys: ['/front-desk/half-day'] },
   { prefix: '/api/v1/hrm', methods: 'ALL', keys: ['/front-desk/hrm'] },
+  // Salary data is private: reading needs the Payroll menu too
+  { prefix: '/api/v1/payroll', methods: 'ALL', keys: ['/staff/payroll'] },
 
   { prefix: '/api/v1/admin/students', methods: 'WRITE', keys: ['/students'] },
   { prefix: '/api/v1/admin/staff', methods: 'WRITE', keys: ['/staff'] },
