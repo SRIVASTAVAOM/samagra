@@ -22,9 +22,21 @@ type HalfDay = {
   picked_by_mobile: string | null;
   approved_by: string | null;
   remarks: string | null;
+  transport_info: TransportInfo;
 };
 
-type PersonOption = { id: string; name: string; refNo: string; detail: string; guardian?: string; phone?: string };
+/** Student's current Fees > Transport assignment; null = no transport. */
+type TransportInfo = { stop: string; route: string | null; bus_no: string | null } | null;
+
+type PersonOption = { id: string; name: string; refNo: string; detail: string; guardian?: string; phone?: string; transport?: TransportInfo };
+
+/** Short form for the search list: "Yes (STOP NAME)" or "No". */
+const transportText = (t?: TransportInfo) => (t?.stop ? `Yes (${t.stop})` : 'No');
+/** Full form for the form and gate pass: "Yes (STOP NAME) · Route: X · Bus: Y" or "No". */
+const transportDetail = (t?: TransportInfo) =>
+  t?.stop
+    ? [`Yes (${t.stop})`, t.route ? `Route: ${t.route}` : '', t.bus_no ? `Bus: ${t.bus_no}` : ''].filter(Boolean).join(' · ')
+    : 'No';
 
 const REASONS_STUDENT = ['Not feeling well', 'Family function', 'Medical appointment', 'Urgent family work', 'Out of station', 'Other'];
 const REASONS_STAFF = ['Personal work', 'Medical appointment', 'Family emergency', 'Official work outside', 'Bank / government office', 'Other'];
@@ -50,6 +62,7 @@ const emptyForm = () => ({
   picked_by_mobile: '',
   approved_by: '',
   remarks: '',
+  transport: null as TransportInfo,
 });
 type Form = ReturnType<typeof emptyForm>;
 
@@ -117,6 +130,7 @@ function PersonSearch({ type, value, error, onType, onPick }: {
             detail: [r.class_name, r.section_name].filter(Boolean).join(' - '),
             guardian: String(r.father_name ?? r.guardian_name ?? ''),
             phone: String(r.emergency_phone || r.phone || ''),
+            transport: ((r as Record<string, unknown>).transport_info as TransportInfo) ?? null,
           })));
         } else {
           const rows = await apiRequest<Array<Record<string, string | null>>>(`/admin/staff?search=${encodeURIComponent(q)}&is_active=true`);
@@ -176,6 +190,9 @@ function PersonSearch({ type, value, error, onType, onPick }: {
                     Admission No. {r.refNo || '—'} · {r.detail || 'Class not set'}
                   </div>
                   {r.guardian && <div className="text-xs text-slate-500">Father / Guardian: {r.guardian}</div>}
+                  <div className={`text-xs ${r.transport?.stop ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
+                    Transport: {transportText(r.transport)}
+                  </div>
                 </>
               ) : (
                 <div className="text-xs text-slate-500">{[r.refNo, r.detail].filter(Boolean).join(' · ')}</div>
@@ -200,6 +217,7 @@ function GatePass({ pass, copy, school }: { pass: HalfDay; copy: string; school:
         ['Reason', pass.reason],
         ['Picked up by', `${pass.picked_by_name ?? '—'}${pass.picked_by_relation ? ` (${pass.picked_by_relation})` : ''}`],
         ['Mobile no.', pass.picked_by_mobile ?? '—'],
+        ['Transport', transportDetail(pass.transport_info)],
       ]
     : [
         ['Staff name', pass.person_name],
@@ -394,7 +412,7 @@ export default function HalfDayPage() {
               type={type}
               value={form.person_name}
               error={errors.person_name}
-              onType={v => { set('person_name', v); set('person_id', ''); }}
+              onType={v => { set('person_name', v); set('person_id', ''); set('transport', null); }}
               onPick={p => {
                 setForm(f => ({
                   ...f,
@@ -402,6 +420,7 @@ export default function HalfDayPage() {
                   person_name: p.name,
                   ref_no: p.refNo,
                   class_or_designation: p.detail,
+                  transport: p.transport ?? null,
                   ...(type === 'STUDENT' && p.guardian && !f.picked_by_name ? { picked_by_name: p.guardian, picked_by_relation: 'Father' } : {}),
                   ...(type === 'STUDENT' && p.phone && /^[6-9]\d{9}$/.test(p.phone) && !f.picked_by_mobile ? { picked_by_mobile: p.phone } : {}),
                 }));
@@ -433,6 +452,14 @@ export default function HalfDayPage() {
 
           {type === 'STUDENT' ? (
             <>
+              <div className="sm:col-span-2">
+                <Field label="Transport">
+                  <input className={`${inputCls()} bg-slate-50`} readOnly tabIndex={-1}
+                    value={form.person_id ? transportDetail(form.transport) : ''}
+                    title={form.person_id ? transportDetail(form.transport) : undefined}
+                    placeholder="Shown after selecting a student" />
+                </Field>
+              </div>
               <Field label="Picked up by" required error={errors.picked_by_name}>
                 <input className={inputCls(errors.picked_by_name)} value={form.picked_by_name} onChange={e => set('picked_by_name', e.target.value)} maxLength={120} />
               </Field>

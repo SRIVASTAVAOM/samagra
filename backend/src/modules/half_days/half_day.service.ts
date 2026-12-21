@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pool } from '../../config/db.config';
 import { TokenPayload } from '../../types/auth.types';
+import { currentTransportForStudentSql } from '../fees/transport_stop.sql';
 
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
@@ -49,8 +50,11 @@ export const createHalfDaySchema = z
 
 export type CreateHalfDayInput = z.infer<typeof createHalfDaySchema>;
 
+// transport_info: the student's current { stop, route, bus_no } from Fees > Transport (NULL = no transport / staff).
 const COLUMNS = `id, pass_no, person_type, student_id, staff_id, person_name, ref_no, class_or_designation, reason,
-  leave_at, return_time, picked_by_name, picked_by_relation, picked_by_mobile, approved_by, remarks, created_at`;
+  leave_at, return_time, picked_by_name, picked_by_relation, picked_by_mobile, approved_by, remarks, created_at,
+  CASE WHEN half_days.student_id IS NULL THEN NULL
+       ELSE ${currentTransportForStudentSql('half_days.student_id', 'half_days.school_id')} END AS transport_info`;
 
 export class HalfDayService {
   /** Passes of one IST date (default today), newest first. */

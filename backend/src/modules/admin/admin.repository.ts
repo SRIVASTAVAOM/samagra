@@ -3,6 +3,7 @@ import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
 import bcrypt from 'bcrypt';
 import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
+import { currentTransportSql } from '../fees/transport_stop.sql';
 import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 
@@ -1459,6 +1460,7 @@ export class AdminRepository {
         c.name AS class_name,
         s.id AS section_id,
         s.name AS section_name,
+        NULL::json AS transport_info,
         COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
         COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
         COALESCE(fee.total_paid, 0.0) AS total_fee_paid
@@ -1576,6 +1578,7 @@ export class AdminRepository {
         e.exit_status,
         e.exit_date::text AS exit_date,
         e.is_new_admission,
+        ${currentTransportSql('e.id')} AS transport_info,
         COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
         COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
         COALESCE(fee.total_paid, 0.0) AS total_fee_paid
