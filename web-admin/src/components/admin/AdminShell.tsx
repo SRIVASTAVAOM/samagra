@@ -54,6 +54,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     const hasRole = user.roles?.some((r: string) => permittedRoles.includes(r));
 
     if (!hasRole) {
+      if (user.roles?.includes('MANAGEMENT')) { router.replace('/management'); return; }
       if (pathname.startsWith('/super-admin')) {
         router.replace('/super-admin/login');
       } else {

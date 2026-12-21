@@ -31,7 +31,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         }
 
         final hasValidRole = upperRoles.any((r) =>
-            ['STUDENT', 'TEACHER', 'ADMIN', 'PRINCIPAL', 'STAFF'].contains(r));
+            ['STUDENT', 'TEACHER', 'ADMIN', 'PRINCIPAL', 'STAFF', 'MANAGEMENT'].contains(r));
 
         if (!hasValidRole) {
           await authRepository.logout();
@@ -39,7 +39,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         } else {
           final activeRole = upperRoles.contains('ADMIN') || upperRoles.contains('PRINCIPAL')
               ? 'ADMIN'
-              : (upperRoles.contains('STUDENT') ? 'STUDENT' : 'TEACHER');
+              : upperRoles.contains('MANAGEMENT')
+                  ? 'MANAGEMENT'
+                  : (upperRoles.contains('STUDENT') ? 'STUDENT' : 'TEACHER');
 
           emit(Authenticated(
             user: user,
@@ -75,7 +77,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       }
 
       final hasValidRole = upperRoles.any((r) =>
-          ['STUDENT', 'TEACHER', 'ADMIN', 'PRINCIPAL', 'STAFF'].contains(r));
+          ['STUDENT', 'TEACHER', 'ADMIN', 'PRINCIPAL', 'STAFF', 'MANAGEMENT'].contains(r));
 
       if (!hasValidRole) {
         await authRepository.logout();
@@ -87,7 +89,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       final activeRole = upperRoles.contains('ADMIN') || upperRoles.contains('PRINCIPAL')
           ? 'ADMIN'
-          : (upperRoles.contains('STUDENT') ? 'STUDENT' : 'TEACHER');
+          : upperRoles.contains('MANAGEMENT')
+              ? 'MANAGEMENT'
+              : (upperRoles.contains('STUDENT') ? 'STUDENT' : 'TEACHER');
 
       emit(Authenticated(
         user: user,
