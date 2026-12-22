@@ -4,16 +4,17 @@ import {
   getDefaultEnabledModules,
   isModuleEnabled,
   normalizeEnabledModules,
+  OPT_IN_MODULE_KEYS,
   resolveModuleForApiPath,
   validateEnabledModulesInput,
 } from '../src/config/modules.registry';
 
 describe('modules.registry', () => {
-  test('getDefaultEnabledModules returns all module keys as true', () => {
+  test('getDefaultEnabledModules returns all module keys as true, except the opt-in ones', () => {
     const defaults = getDefaultEnabledModules();
     expect(Object.keys(defaults)).toHaveLength(ALL_MODULE_KEYS.length);
     for (const key of ALL_MODULE_KEYS) {
-      expect(defaults[key]).toBe(true);
+      expect(defaults[key]).toBe(!OPT_IN_MODULE_KEYS.has(key));
     }
   });
 
@@ -22,6 +23,18 @@ describe('modules.registry', () => {
     expect(normalizeEnabledModules(undefined)).toEqual(getDefaultEnabledModules());
     expect(isModuleEnabled(null, 'fees')).toBe(true);
     expect(isModuleEnabled(undefined, 'front_desk')).toBe(true);
+  });
+
+  test('opt-in modules stay OFF until they are turned on, and never change the others', () => {
+    for (const key of OPT_IN_MODULE_KEYS) {
+      expect(isModuleEnabled(null, key)).toBe(false);
+      expect(isModuleEnabled({}, key)).toBe(false);
+      expect(normalizeEnabledModules({ fees: true })[key]).toBe(false);
+      expect(normalizeEnabledModules({ [key]: true })[key]).toBe(true);
+      expect(isModuleEnabled({ [key]: true }, key)).toBe(true);
+    }
+    expect(resolveModuleForApiPath('/api/v1/timetable-generation/plans')).toBe('timetable_generation');
+    expect(resolveModuleForApiPath('/api/v1/admin/timetable/grid')).toBe('timetable');
   });
 
   test('Core modules cannot be turned OFF via normalizeEnabledModules or isModuleEnabled', () => {
