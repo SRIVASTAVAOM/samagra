@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AdminService } from './admin.service';
+import { hidePrivateStaffDetails } from './staff_details';
+import { importStaff } from './staff_import';
 import { pool } from '../../config/db.config';
 import { CloudinaryService } from '../../services/cloudinary.service';
 import multer from 'multer';
@@ -553,7 +555,7 @@ export class AdminController {
       const isActiveParam = req.query.is_active as string | undefined;
       const isActive =
         isActiveParam === 'true' ? true : isActiveParam === 'false' ? false : undefined;
-      const staff = await AdminService.getAllStaff(user, search, isActive);
+      const staff = await hidePrivateStaffDetails(user.userId, await AdminService.getAllStaff(user, search, isActive));
       res.status(200).json({ success: true, data: staff });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to fetch staff list', { context: 'AdminController.getAllStaff' });
@@ -730,7 +732,7 @@ export class AdminController {
     try {
       const user = (req as any).user;
       const { staff } = bulkUploadStaffSchema.parse(req.body ?? {});
-      const result = await AdminService.bulkUploadStaff(user, staff);
+      const result = await importStaff(user.schoolId, staff, { userId: user.userId, identifier: user.identifier });
       res.status(200).json({ success: true, message: 'Staff roster successfully processed', data: result });
     } catch (error: any) {
       sendErrorResponse(res, error, 'Failed to process staff bulk upload', { context: 'AdminController.bulkUploadStaff' });
