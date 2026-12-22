@@ -34,6 +34,7 @@ describe('modules.registry', () => {
       expect(isModuleEnabled({ [key]: true }, key)).toBe(true);
     }
     expect(resolveModuleForApiPath('/api/v1/timetable-generation/plans')).toBe('timetable_generation');
+    expect(resolveModuleForApiPath('/api/v1/exam-sitting/exams')).toBe('exam_sitting');
     expect(resolveModuleForApiPath('/api/v1/admin/timetable/grid')).toBe('timetable');
   });
 

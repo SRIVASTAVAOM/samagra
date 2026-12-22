@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   CalendarDays,
   CalendarCog,
+  Armchair,
   BookOpen,
   FolderOpen,
   UserCog,
@@ -104,6 +105,7 @@ export const schoolNav: NavGroup[] = [
     items: [
       { name: 'Class Timetable', href: '/timetable', icon: CalendarDays },
       { name: 'Timetable Generation', href: '/academics/timetable-generation', icon: CalendarCog },
+      { name: 'Exam Sitting Arrangement', href: '/academics/exam-sitting', icon: Armchair },
       { name: 'Homework', href: '/homework', icon: BookOpen },
       { name: 'Log Diary', href: '/log-diary', icon: NotebookPen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },

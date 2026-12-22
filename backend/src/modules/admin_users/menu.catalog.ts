@@ -34,6 +34,7 @@ export const MENU: MenuGroup[] = [
   { title: 'Academics', items: [
     { key: '/timetable', label: 'Class Timetable' },
     { key: '/academics/timetable-generation', label: 'Timetable Generation' },
+    { key: '/academics/exam-sitting', label: 'Exam Sitting Arrangement' },
     { key: '/homework', label: 'Homework' },
     { key: '/academics/study-material', label: 'Study Material' },
     { key: '/academics/exam-setup', label: 'Exam Setup' },
