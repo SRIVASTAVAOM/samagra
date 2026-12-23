@@ -10,7 +10,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Wallet, GraduationCap, Users, ShieldCheck, History, LogOut } from 'lucide-react';
 import { apiRequest, clearSession, getCurrentUser, logoutSession } from '@/lib/api';
 import { TenantProvider, useTenant } from '@/context/TenantContext';
-import { MgContext, type MgMe, errText } from './shared';
+import { MgContext, Notice, type MgMe, errText } from './shared';
 
 const NAV = [
   { href: '/management', label: 'Dashboard', short: 'Home', icon: LayoutDashboard },
@@ -62,7 +62,7 @@ function Frame({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   };
 
-  if (!allowed) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">Loading...</div>;
+  if (!allowed) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-600">Loading...</div>;
 
   const nav = NAV.filter((n) => !n.fees || me?.feesEnabled !== false);
   const isOn = (href: string) => (href === '/management' ? pathname === href : pathname.startsWith(href));
@@ -70,31 +70,27 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   return (
     <MgContext.Provider value={{ me, sessionId, setSessionId }}>
-      <div className="min-h-screen bg-slate-50 md:flex">
+      <div className="min-h-screen w-full bg-slate-50 md:flex">
         {/* Sidebar (desktop) */}
-        <aside className="hidden md:flex md:flex-col w-60 shrink-0 bg-white border-r border-slate-200 h-screen sticky top-0">
-          <div className="p-4 border-b border-slate-100 flex items-center gap-2.5">
+        <aside className="hidden md:flex md:flex-col w-56 shrink-0 bg-indigo-800 text-white h-screen sticky top-0">
+          <div className="px-5 pt-6 pb-5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={branding.logoUrl} alt="" className="w-9 h-9 rounded-lg object-contain bg-slate-50" />
-            <div className="min-w-0">
-              <div className="text-sm font-black text-slate-900 truncate">{schoolName}</div>
-              <div className="text-[11px] text-indigo-600 font-bold uppercase tracking-wide">Management</div>
-            </div>
+            <img src={branding.logoUrl} alt="" className="w-12 h-12 rounded-md object-contain bg-white p-1" />
+            <div className="text-base font-bold leading-snug mt-3 break-words">{schoolName}</div>
+            <div className="text-sm text-indigo-200">Management</div>
           </div>
-          <nav className="flex-1 p-3 space-y-1">
+          <nav className="flex-1 overflow-y-auto" aria-label="Management">
             {nav.map((n) => (
-              <Link key={n.href} href={n.href}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition ${isOn(n.href) ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}>
-                <n.icon className="w-4 h-4" /> {n.label}
+              <Link key={n.href} href={n.href} aria-current={isOn(n.href) ? 'page' : undefined}
+                className={`flex items-center gap-3 pl-4 pr-5 h-11 text-[15px] border-l-4 transition-colors ${isOn(n.href) ? 'border-purple-400 bg-indigo-700 font-bold' : 'border-transparent text-indigo-100 hover:bg-indigo-700'}`}>
+                <n.icon className="w-[18px] h-[18px]" strokeWidth={1.75} /> {n.label}
               </Link>
             ))}
           </nav>
-          <div className="p-3 border-t border-slate-100">
-            <div className="px-3 pb-2">
-              <div className="text-xs font-bold text-slate-800 truncate">{me?.full_name || me?.identifier || ''}</div>
-              <div className="text-[11px] text-slate-500 truncate">{me?.designation || 'Management'}</div>
-            </div>
-            <button onClick={logout} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer">
+          <div className="px-5 py-4 border-t border-indigo-600">
+            <div className="text-sm font-semibold truncate">{me?.full_name || me?.identifier || ''}</div>
+            <div className="text-[13px] text-indigo-200 truncate">{me?.designation || 'Management'}</div>
+            <button onClick={logout} className="mt-3 flex items-center gap-2 text-sm font-semibold text-indigo-100 hover:text-white cursor-pointer">
               <LogOut className="w-4 h-4" /> Logout
             </button>
           </div>
@@ -102,40 +98,40 @@ function Frame({ children }: { children: React.ReactNode }) {
 
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Top bar */}
-          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2.5 flex items-center gap-3">
-            <div className="md:hidden flex items-center gap-2 min-w-0 flex-1">
+          <header className="sticky top-0 z-30 bg-indigo-800 text-white md:bg-white md:text-slate-900 md:border-b md:border-slate-300 px-4 sm:px-6 h-14 flex items-center gap-3">
+            <div className="md:hidden flex items-center gap-2.5 min-w-0 flex-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={branding.logoUrl} alt="" className="w-8 h-8 rounded-lg object-contain bg-slate-50" />
-              <div className="text-sm font-black text-slate-900 truncate">{schoolName}</div>
+              <img src={branding.logoUrl} alt="" className="w-8 h-8 rounded object-contain bg-white p-0.5" />
+              <div className="text-[15px] font-bold truncate">{schoolName}</div>
             </div>
             <div className="hidden md:block flex-1" />
             {me && me.sessions.length > 0 && (
-              <label className="flex items-center gap-1.5 text-xs text-slate-500">
+              <label className="flex items-center gap-2 text-sm md:text-slate-600">
                 <span className="hidden sm:inline">Session</span>
-                <select value={sessionId} onChange={(e) => setSessionId(e.target.value)}
-                  className="text-xs font-semibold px-2 py-1.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <select value={sessionId} onChange={(e) => setSessionId(e.target.value)} aria-label="Session"
+                  className="h-9 text-sm font-semibold px-2 rounded-md border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-400">
                   {me.sessions.map((s) => <option key={s.id} value={s.id}>{s.label}{s.is_current ? ' (current)' : ''}</option>)}
                 </select>
               </label>
             )}
-            <button onClick={logout} className="md:hidden p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer" aria-label="Logout">
-              <LogOut className="w-4 h-4" />
+            <button onClick={logout} className="md:hidden p-2 -mr-2 cursor-pointer" aria-label="Logout">
+              <LogOut className="w-5 h-5" />
             </button>
           </header>
 
-          <main className="flex-1 p-3 sm:p-5 pb-24 md:pb-6 max-w-7xl w-full mx-auto">
-            {error ? <div className="p-3 rounded-lg border bg-rose-50 border-rose-200 text-xs text-rose-700">{error}</div> : (me && sessionId ? children : (
-              <div className="py-16 text-center text-sm text-slate-400">{me ? 'This school has no session yet' : 'Loading...'}</div>
+          <main className="flex-1 px-4 sm:px-6 pt-6 pb-28 md:pb-10 max-w-6xl w-full">
+            {error ? <Notice kind="error">{error}</Notice> : (me && sessionId ? children : (
+              <div className="py-16 text-sm text-slate-600">{me ? 'This school has no session yet' : 'Loading...'}</div>
             ))}
           </main>
         </div>
 
         {/* Bottom tabs (phone) */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
+        <nav aria-label="Management" className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-300 grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
           {nav.map((n) => (
-            <Link key={n.href} href={n.href}
-              className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${isOn(n.href) ? 'text-indigo-700' : 'text-slate-500'}`}>
-              <n.icon className="w-5 h-5" /> {n.short}
+            <Link key={n.href} href={n.href} aria-current={isOn(n.href) ? 'page' : undefined}
+              className={`flex flex-col items-center gap-1 pt-2 pb-2.5 text-[11px] border-t-[3px] -mt-px ${isOn(n.href) ? 'border-purple-500 text-slate-900 font-bold' : 'border-transparent text-slate-600 font-medium'}`}>
+              <n.icon className="w-5 h-5" strokeWidth={1.75} /> {n.short}
             </Link>
           ))}
         </nav>
