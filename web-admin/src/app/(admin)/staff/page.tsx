@@ -37,8 +37,13 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { UserAvatar } from '@/components/UserAvatar';
+import { downloadStaffSampleCsv, parseStaffCsv, type StaffCsvRow } from '@/lib/staffCsv';
+import {
+  StaffExtraFields, StaffExtraView, StaffUploadResult, emptyStaffExtra, staffExtraOf,
+  type StaffExtra, type StaffUploadResultData,
+} from '@/components/staff/StaffExtraDetails';
 
-interface StaffItem {
+interface StaffItem extends Partial<Record<Exclude<keyof StaffExtra, 'date_of_birth' | 'emergency_phone'>, string | number | null>> {
   id: string;
   user_id: string;
   employee_code: string;
@@ -111,6 +116,7 @@ export default function StaffListPage() {
     section_id: '',
     subject_id: '',
     is_class_teacher: true,
+    ...emptyStaffExtra,
   });
 
   const selectedClassSections = useMemo(() => {
@@ -127,29 +133,12 @@ export default function StaffListPage() {
 
   // Bulk Staff Upload State
   const [isBulkStaffModalOpen, setIsBulkStaffModalOpen] = useState(false);
-  const [staffCsvPreview, setStaffCsvPreview] = useState<any[]>([]);
+  const [staffCsvPreview, setStaffCsvPreview] = useState<StaffCsvRow[]>([]);
+  const [staffCsvNote, setStaffCsvNote] = useState('');
   const [staffCsvFileName, setStaffCsvFileName] = useState('');
   const [bulkStaffUploading, setBulkStaffUploading] = useState(false);
   const [bulkStaffError, setBulkStaffError] = useState<string | null>(null);
-  const [bulkStaffSuccess, setBulkStaffSuccess] = useState<any | null>(null);
-
-  const downloadStaffSampleTemplate = () => {
-    const csvContent =
-      'employee_code,first_name,last_name,email,phone,qualification,department,designation,gender,role,class_name,section_name,subject_name,is_class_teacher\n' +
-      'EMP001,Vikram,Sharma,vikram@school.edu,9876500001,M.Sc Mathematics,Mathematics,PGT Faculty,MALE,TEACHER,Grade 10,Section A,Mathematics,true\n' +
-      'EMP002,Priya,Verma,priya@school.edu,9876500002,M.Sc Physics,Science,TGT Faculty,FEMALE,TEACHER,Grade 10,Section A,Science,false\n' +
-      'EMP003,Sunita,Joshi,sunita@school.edu,9876500003,M.A English,Languages,TGT Faculty,FEMALE,TEACHER,Grade 9,Section B,English,true\n' +
-      'EMP004,Rajesh,Gupta,rajesh@school.edu,9876500004,M.Com,Social Science,Senior Teacher,MALE,TEACHER,Grade 10,Section A,Social Science,false';
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', 'teachers_staff_sample_template.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const [bulkStaffSuccess, setBulkStaffSuccess] = useState<StaffUploadResultData | null>(null);
 
   const handleStaffCsvFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -157,55 +146,22 @@ export default function StaffListPage() {
     setStaffCsvFileName(file.name);
     setBulkStaffError(null);
     setBulkStaffSuccess(null);
+    setStaffCsvPreview([]);
+    setStaffCsvNote('');
+    // Lets the same file be chosen again after it is corrected
+    e.target.value = '';
 
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
         const text = evt.target?.result as string;
         if (!text) throw new Error('File is empty');
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        if (lines.length < 2) {
-          throw new Error('CSV must contain a header row and at least 1 data row.');
-        }
-
-        const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/['"]/g, ''));
-        const parsed: any[] = [];
-
-        for (let i = 1; i < lines.length; i++) {
-          const rowValues = lines[i].split(',').map((v) => v.trim().replace(/^["']|["']$/g, ''));
-          if (rowValues.length < 2 || rowValues.every((v) => !v)) continue;
-
-          const rowObj: any = {};
-          headers.forEach((hdr, idx) => {
-            rowObj[hdr] = rowValues[idx] || '';
-          });
-
-          parsed.push({
-            employee_code: rowObj.employee_code || rowObj.emp_code || '',
-            first_name: rowObj.first_name || rowObj.name || 'Staff',
-            last_name: rowObj.last_name || '',
-            email: rowObj.email || '',
-            phone: rowObj.phone || '',
-            qualification: rowObj.qualification || '',
-            department: rowObj.department || 'Academics',
-            designation: rowObj.designation || 'Teacher',
-            gender: (rowObj.gender || 'MALE').toUpperCase(),
-            role: (rowObj.role || 'TEACHER').toUpperCase(),
-            class_name: rowObj.class_name || rowObj.class || '',
-            section_name: rowObj.section_name || rowObj.section || '',
-            subject_name: rowObj.subject_name || rowObj.subject || '',
-            is_class_teacher:
-              rowObj.is_class_teacher === 'true' ||
-              rowObj.is_class_teacher === 'TRUE' ||
-              rowObj.is_class_teacher === '1',
-          });
-        }
-
-        if (parsed.length === 0) {
-          throw new Error('No valid faculty records found in the CSV file.');
-        }
-
-        setStaffCsvPreview(parsed);
+        const parsed = parseStaffCsv(text);
+        setStaffCsvPreview(parsed.rows);
+        setStaffCsvNote([
+          parsed.samplesLeftOut ? `${parsed.samplesLeftOut} example row(s) left out.` : '',
+          parsed.unknownColumns.length ? `These columns are not used: ${parsed.unknownColumns.join(', ')}.` : '',
+        ].filter(Boolean).join(' '));
       } catch (err: any) {
         setBulkStaffError(err?.message || 'Failed to parse CSV file');
       }
@@ -219,8 +175,10 @@ export default function StaffListPage() {
       setBulkStaffUploading(true);
       setBulkStaffError(null);
       const res = await api.admin.bulkUploadStaff(staffCsvPreview);
-      setBulkStaffSuccess(res.data || res);
-      setSuccessMessage(`Successfully imported ${staffCsvPreview.length} faculty members!`);
+      const result: StaffUploadResultData = res.data || res;
+      setBulkStaffSuccess(result);
+      setStaffCsvPreview([]);
+      if (result.created) setSuccessMessage(`${result.created} staff added.`);
       await fetchStaff();
     } catch (err: any) {
       setBulkStaffError(err?.message || 'Failed to upload staff records');
@@ -381,6 +339,7 @@ export default function StaffListPage() {
       section_id: '',
       subject_id: '',
       is_class_teacher: true,
+      ...emptyStaffExtra,
     });
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -409,6 +368,7 @@ export default function StaffListPage() {
       section_id: '',
       subject_id: '',
       is_class_teacher: false,
+      ...staffExtraOf(staff),
     });
     setEditPhotoUrl(staff.photo_url || staff.avatar_url || '');
     setErrorMessage(null);
@@ -508,7 +468,8 @@ export default function StaffListPage() {
     try {
       setSaving(true);
       setErrorMessage(null);
-      await api.admin.updateStaff(selectedStaff.id, formData);
+      // A blank password means "keep the current one", so it is not sent
+      await api.admin.updateStaff(selectedStaff.id, { ...formData, password: formData.password.trim() || undefined });
       setSuccessMessage(`Staff details for "${formData.first_name}" updated successfully!`);
       setIsEditModalOpen(false);
       fetchStaff();
@@ -1316,6 +1277,8 @@ export default function StaffListPage() {
                   </div>
                 </div>
               </div>
+
+              <StaffExtraView staff={viewingStaff} />
             </div>
 
             {/* Modal Footer */}
@@ -1699,6 +1662,8 @@ export default function StaffListPage() {
                 </div>
               </div>
 
+              <StaffExtraFields value={formData} onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))} />
+
               {/* Modal Footer */}
               <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
                 <button
@@ -1943,6 +1908,8 @@ export default function StaffListPage() {
                 </div>
               </div>
 
+              <StaffExtraFields value={formData} onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))} />
+
               {/* Modal Footer */}
               <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
                 <button
@@ -2009,12 +1976,13 @@ export default function StaffListPage() {
                     Step 1: Download Official CSV Template
                   </h4>
                   <p className="text-[11px] text-indigo-800/80 mt-0.5">
-                    Pre-formatted template with faculty info, role, plus optional <strong>Class, Section, Subject &amp; Class Teacher</strong> columns.
+                    All 30 columns. Only <strong>employee_code</strong> and <strong>first_name</strong> are required; dates as 15-08-1990.
+                    In Excel, format Aadhaar, bank account, UAN and ESI columns as <strong>Text</strong> before typing.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={downloadStaffSampleTemplate}
+                  onClick={downloadStaffSampleCsv}
                   className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5 shadow-xs transition cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -2067,19 +2035,10 @@ export default function StaffListPage() {
                 </div>
               )}
 
-              {/* Success Result Summary */}
-              {bulkStaffSuccess && (
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-xs text-emerald-900">
-                  <div className="flex items-center gap-2 font-bold text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Upload Completed Successfully!</span>
-                  </div>
-                  <div className="text-[11px] space-y-1 text-emerald-800">
-                    <p>Total Records Processed: <strong>{bulkStaffSuccess.total || staffCsvPreview.length}</strong></p>
-                    <p>New Teachers Created: <strong>{bulkStaffSuccess.created}</strong> | Skipped: <strong>{bulkStaffSuccess.skipped || 0}</strong></p>
-                  </div>
-                </div>
-              )}
+              {/* Result: who was added, who was not and why */}
+              {bulkStaffSuccess && <StaffUploadResult result={bulkStaffSuccess} />}
+
+              {staffCsvNote && <p className="text-[11px] text-slate-500">{staffCsvNote}</p>}
 
               {/* Preview Table */}
               {staffCsvPreview.length > 0 && (
@@ -2126,7 +2085,7 @@ export default function StaffListPage() {
                               )}
                             </td>
                             <td className="px-3 py-2">
-                              {row.is_class_teacher ? (
+                              {['true', '1', 'yes', 'y'].includes((row.is_class_teacher || '').toLowerCase()) ? (
                                 <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
                                   Yes
                                 </span>

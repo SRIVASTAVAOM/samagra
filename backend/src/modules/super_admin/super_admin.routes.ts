@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { SuperAdminController } from './super_admin.controller';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
+import managementUsersRoutes from './management_users.routes';
 
 const router = Router();
 
@@ -39,6 +40,9 @@ router.patch('/schools/:id/config', SuperAdminController.updateSchoolConfig as a
 
 // 7. Instant Reset & Recovery of Default Accounts (admin, teacher, student)
 router.post('/restore-credentials', SuperAdminController.restoreCredentials as any);
+
+// 8. Management users of a school (create, edit, active/inactive, reset password)
+router.use('/schools/:schoolId/management', managementUsersRoutes);
 
 export default router;
 

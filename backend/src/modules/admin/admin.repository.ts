@@ -6,6 +6,8 @@ import { enrollStudents, moveCurrentEnrollment } from '../fees/enrollment.sync';
 import { currentTransportSql } from '../fees/transport_stop.sql';
 import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
+import { readStaffDate, readStaffDetails, saveStaffDetails, staffDetailsSql } from './staff_details';
+import { importStaff } from './staff_import';
 
 const ASSIGNABLE_STAFF_ROLES = new Set(['ADMIN', 'TEACHER']);
 
@@ -2066,6 +2068,7 @@ export class AdminRepository {
         sp.photo_url AS avatar_url,
         TO_CHAR(sp.joining_date, 'YYYY-MM-DD') AS joining_date,
         TO_CHAR(sp.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+        ${staffDetailsSql('sp')},
         sp.is_active,
         u.email,
         u.identifier,
@@ -2385,6 +2388,9 @@ export class AdminRepository {
    */
   static async createStaff(schoolId: string, data: any): Promise<any> {
     const roleName = getAssignableStaffRole(data.role || 'TEACHER');
+    const details = readStaffDetails(data);
+    const birthDate = readStaffDate('Date of birth', data.date_of_birth);
+    const joiningDate = readStaffDate('Joining date', data.joining_date);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -2489,9 +2495,9 @@ export class AdminRepository {
           data.first_name.trim(),
           data.last_name ? data.last_name.trim() : '',
           data.gender || 'MALE',
-          parseSafeDate(data.date_of_birth),
+          birthDate,
           data.qualification || null,
-          parseSafeDate(data.joining_date) || new Date().toISOString().split('T')[0],
+          joiningDate || new Date().toISOString().split('T')[0],
           data.emergency_phone || null,
           cleanPhone,
           data.blood_group || null,
@@ -2500,6 +2506,8 @@ export class AdminRepository {
           true,
         ]
       );
+
+      await saveStaffDetails(client, staffRes.rows[0].id, details);
 
       if (data.wing_id) {
         await client.query(
@@ -2555,6 +2563,7 @@ export class AdminRepository {
       const { login_password: _ignoredLoginPassword, ...safeStaffRow } = staffRes.rows[0];
       return {
         ...safeStaffRow,
+        ...details,
         identifier: staffIdentifier,
         // Returned ONCE on staff creation for admin onboarding handoff; never persisted in plaintext.
         temporaryPassword: password,
@@ -2573,6 +2582,9 @@ export class AdminRepository {
    */
   static async updateStaff(schoolId: string, staffId: string, data: any): Promise<any> {
     const roleName = data.role ? getAssignableStaffRole(data.role) : undefined;
+    const details = readStaffDetails(data);
+    const birthDate = readStaffDate('Date of birth', data.date_of_birth);
+    const joiningDate = readStaffDate('Joining date', data.joining_date);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -2648,9 +2660,9 @@ export class AdminRepository {
           data.last_name !== undefined ? data.last_name.trim() : null,
           nextEmpCode,
           data.gender ?? null,
-          data.date_of_birth ?? null,
+          birthDate,
           data.qualification ?? null,
-          data.joining_date ?? null,
+          joiningDate,
           data.emergency_phone ?? null,
           data.phone ?? null,
           data.blood_group ?? null,
@@ -2660,6 +2672,8 @@ export class AdminRepository {
           staffId,
         ]
       );
+
+      await saveStaffDetails(client, staffId, details);
 
       await client.query(
         `UPDATE users SET
@@ -3652,207 +3666,7 @@ export class AdminRepository {
    * 18. Bulk Upload Staff / Teachers
    */
   static async bulkUploadStaff(schoolId: string, staffList: any[]): Promise<any> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
-      const schoolRes = await client.query('SELECT code FROM schools WHERE id = $1 LIMIT 1', [schoolId]);
-      if (schoolRes.rows.length === 0) {
-        const err: any = new Error('School not found.');
-        err.statusCode = 404;
-        throw err;
-      }
-      const schoolCode: string = schoolRes.rows[0].code || 'school';
-
-      const teacherRoleRes = await client.query("SELECT id FROM roles WHERE name = 'TEACHER' LIMIT 1");
-      const defaultRoleId = teacherRoleRes.rows[0]?.id;
-
-      let createdCount = 0;
-      let skippedCount = 0;
-
-      for (const row of staffList) {
-        const empCode = (row.employee_code || row.emp_code || `EMP${Date.now()}${Math.floor(Math.random() * 1000)}`).toString().trim();
-        const firstName = (row.first_name || row.name || 'Staff').toString().trim();
-        const lastName = (row.last_name || '').toString().trim();
-        const email = row.email ? row.email.toString().trim().toLowerCase() : null;
-        const phone = row.phone ? String(row.phone).trim() : null;
-        const qualification = row.qualification || null;
-        const department = row.department || 'Academics';
-        const designation = row.designation || 'Teacher';
-        const gender = row.gender ? String(row.gender).trim().toUpperCase() : 'MALE';
-        const joiningDate = parseSafeDate(row.joining_date) || new Date().toISOString().split('T')[0];
-        const rawPassword = row.password || 'Staff@123';
-        const roleName = (row.role || 'TEACHER').toUpperCase();
-        const staffIdentifier = buildSamagraIdentifier(empCode, schoolCode, 'staff');
-
-        // Check if employee code, identifier, or email exists strictly inside THIS school
-        const userCheck = await client.query(
-          `SELECT u.id
-           FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.school_id = $1
-             AND (
-               LOWER(TRIM(u.identifier)) = LOWER(TRIM($2))
-               OR LOWER(TRIM(u.identifier)) = LOWER(TRIM($3))
-               OR LOWER(TRIM(sp.employee_code)) = LOWER(TRIM($3))
-               OR ($4::text IS NOT NULL AND u.email IS NOT NULL AND LOWER(TRIM(u.email)) = LOWER(TRIM($4)))
-             )
-           LIMIT 1`,
-          [schoolId, staffIdentifier, empCode, email]
-        );
-
-        if (userCheck.rows.length > 0) {
-          skippedCount++;
-          continue;
-        }
-
-        let safeStaffPhone = phone;
-        if (safeStaffPhone) {
-          const phoneCheck = await client.query('SELECT id FROM users WHERE phone = $1', [safeStaffPhone]);
-          if (phoneCheck.rows.length > 0) {
-            safeStaffPhone = null; // Stored safely on staff_profiles.phone
-          }
-        }
-
-        let safeStaffEmail = email;
-        if (safeStaffEmail) {
-          const emailCheck = await client.query('SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))', [safeStaffEmail]);
-          if (emailCheck.rows.length > 0) {
-            safeStaffEmail = null; // Avoid cross-school global email collision during bulk upload
-          }
-        }
-
-        const passwordHash = await bcrypt.hash(rawPassword, BCRYPT_SALT_ROUNDS);
-        const userRes = await client.query(
-          `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-           VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
-          [schoolId, staffIdentifier, safeStaffEmail, safeStaffPhone, passwordHash]
-        );
-        const userId = userRes.rows[0].id;
-
-        const roleRes = await client.query('SELECT id FROM roles WHERE name = $1', [roleName]);
-        const roleId = roleRes.rows[0]?.id || defaultRoleId;
-        if (roleId) {
-          await client.query(
-            'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-            [userId, roleId]
-          );
-        }
-
-        const staffRes = await client.query(
-          `INSERT INTO staff_profiles (
-            school_id, user_id, employee_code, first_name, last_name, gender,
-            qualification, joining_date, phone, emergency_phone, department,
-            designation, is_active
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE)
-          RETURNING id`,
-          [
-            schoolId,
-            userId,
-            empCode,
-            firstName,
-            lastName,
-            gender,
-            qualification,
-            joiningDate,
-            phone,
-            phone,
-            department,
-            designation,
-          ]
-        );
-        const staffId = staffRes.rows[0].id;
-
-        // Auto-assign Class Teacher and/or Subject Teacher if class_name & section_name are given in CSV row
-        const rawClassName = (row.class_name || row.class || '').trim();
-        const rawSectionName = (row.section_name || row.section || '').trim();
-        const rawSubjectName = (row.subject_name || row.subject || '').trim();
-
-        if (rawClassName && rawSectionName) {
-          const clsRes = await client.query(
-            'SELECT id FROM classes WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1',
-            [schoolId, rawClassName]
-          );
-          if (clsRes.rows.length > 0) {
-            const classId = clsRes.rows[0].id;
-            const secRes = await client.query(
-              'SELECT id FROM sections WHERE class_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1',
-              [classId, rawSectionName]
-            );
-            if (secRes.rows.length > 0) {
-              const sectionId = secRes.rows[0].id;
-
-              const isClassTeacher =
-                row.is_class_teacher === true ||
-                row.is_class_teacher === 'true' ||
-                row.is_class_teacher === 'TRUE' ||
-                row.is_class_teacher === '1' ||
-                row.role === 'CLASS_TEACHER';
-
-              if (isClassTeacher) {
-                await client.query(
-                  `DELETE FROM staff_assignments 
-                   WHERE class_id = $1 AND section_id = $2 AND assignment_type = 'CLASS_TEACHER'`,
-                  [classId, sectionId]
-                );
-                await client.query(
-                  `INSERT INTO staff_assignments (staff_id, class_id, section_id, assignment_type)
-                   VALUES ($1, $2, $3, 'CLASS_TEACHER')`,
-                  [staffId, classId, sectionId]
-                );
-              }
-
-              if (rawSubjectName) {
-                const subRes = await client.query(
-                  'SELECT id FROM subjects WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1',
-                  [schoolId, rawSubjectName]
-                );
-                if (subRes.rows.length > 0) {
-                  const subjectId = subRes.rows[0].id;
-                  const ayRes = await client.query(
-                    'SELECT id FROM academic_years WHERE school_id = $1 ORDER BY is_current DESC LIMIT 1',
-                    [schoolId]
-                  );
-                  if (ayRes.rows.length > 0) {
-                    await client.query(
-                      `INSERT INTO class_subjects (class_id, subject_id)
-                       VALUES ($1, $2)
-                       ON CONFLICT DO NOTHING;`,
-                      [classId, subjectId]
-                    );
-                    await client.query(
-                      `DELETE FROM teacher_subject_allocations 
-                       WHERE class_id = $1 AND section_id = $2 AND subject_id = $3`,
-                      [classId, sectionId, subjectId]
-                    );
-                    await client.query(
-                      `INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id)
-                       VALUES ($1, $2, $3, $4, $5)`,
-                      [staffId, classId, sectionId, subjectId, ayRes.rows[0].id]
-                    );
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        createdCount++;
-      }
-
-      await client.query('COMMIT');
-      return {
-        success: true,
-        total: staffList.length,
-        created: createdCount,
-        skipped: skippedCount,
-      };
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+    return importStaff(schoolId, staffList);
   }
 
   /**

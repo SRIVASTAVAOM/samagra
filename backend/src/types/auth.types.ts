@@ -1,7 +1,7 @@
 import { Request } from 'express';
 import type { ModuleKey } from '../config/modules.registry';
 
-export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT';
+export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT' | 'MANAGEMENT';
 
 export interface TokenPayload {
   userId: string;

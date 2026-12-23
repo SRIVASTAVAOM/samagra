@@ -6,6 +6,7 @@ import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/bloc/auth_state.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/management/presentation/management_shell.dart';
 import '../../features/student/presentation/student_shell.dart';
 import '../../features/teacher/presentation/teacher_shell.dart';
 
@@ -24,6 +25,8 @@ class AppRouter {
       case 'TEACHER':
       case 'STAFF':
         return '/teacher';
+      case 'MANAGEMENT':
+        return '/management';
       default:
         return '/login';
     }
@@ -57,6 +60,9 @@ class AppRouter {
       // Role Route Guards (Cross-Role Protection):
       // Prevent unauthorized cross-role route navigation on client side
       if (location.startsWith('/student') && authState.activeRole != 'STUDENT') {
+        return roleHome;
+      }
+      if (location.startsWith('/management') && authState.activeRole != 'MANAGEMENT') {
         return roleHome;
       }
       if (location.startsWith('/admin') &&
@@ -118,6 +124,16 @@ class AppRouter {
                authState.user.roles.any((r) =>
                    ['TEACHER', 'STAFF'].contains(r.toUpperCase())))) {
             return TeacherShell(user: authState.user);
+          }
+          return const LoginScreen();
+        },
+      ),
+      GoRoute(
+        path: '/management',
+        builder: (context, state) {
+          final authState = authBloc.state;
+          if (authState is Authenticated && authState.activeRole == 'MANAGEMENT') {
+            return ManagementShell(user: authState.user);
           }
           return const LoginScreen();
         },

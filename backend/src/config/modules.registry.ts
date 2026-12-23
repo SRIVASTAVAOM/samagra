@@ -18,6 +18,8 @@ export type ModuleKey =
   | 'homework'
   | 'log_diary'
   | 'timetable'
+  | 'timetable_generation'
+  | 'exam_sitting'
   | 'notices'
   | 'feedback'
   | 'documents';
@@ -231,6 +233,24 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
     webPaths: ['/timetable'],
   },
   {
+    key: 'timetable_generation',
+    label: 'Timetable Generation',
+    description: 'Makes the school timetable automatically (off until turned on here)',
+    category: 'Academics',
+    isCore: false,
+    apiPrefixes: ['/api/v1/timetable-generation'],
+    webPaths: ['/academics/timetable-generation'],
+  },
+  {
+    key: 'exam_sitting',
+    label: 'Exam Sitting Arrangement',
+    description: 'Exam rooms, seating, duty chart and roll numbers (off until turned on here)',
+    category: 'Academics',
+    isCore: false,
+    apiPrefixes: ['/api/v1/exam-sitting'],
+    webPaths: ['/academics/exam-sitting'],
+  },
+  {
     key: 'notices',
     label: 'Notices & Notifications',
     description: 'School circulars and push notifications',
@@ -268,12 +288,16 @@ export const CORE_MODULE_KEYS: ReadonlySet<ModuleKey> = new Set(
   MODULES_REGISTRY.filter((m) => m.isCore).map((m) => m.key)
 );
 
-/** Returns a fresh Record with every module enabled (`true`). */
+/** Extra modules: OFF for every school until Super Admin turns them on. All other modules stay ON by default. */
+export const OPT_IN_MODULE_KEYS: ReadonlySet<ModuleKey> = new Set<ModuleKey>(['timetable_generation', 'exam_sitting']);
+
+/** Returns a fresh Record with every module enabled (`true`), except the opt-in ones. */
 export function getDefaultEnabledModules(): Record<ModuleKey, boolean> {
   const result = {} as Record<ModuleKey, boolean>;
   for (const mod of MODULES_REGISTRY) {
     result[mod.key] = true;
   }
+  for (const key of OPT_IN_MODULE_KEYS) result[key] = false;
   return result;
 }
 
@@ -347,6 +371,9 @@ export function isModuleEnabled(
 ): boolean {
   if (CORE_MODULE_KEYS.has(moduleKey)) {
     return true;
+  }
+  if (OPT_IN_MODULE_KEYS.has(moduleKey)) {
+    return enabledModules?.[moduleKey] === true;
   }
   if (!enabledModules) {
     return true;

@@ -3,13 +3,15 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, LogOut, Menu } from 'lucide-react';
+import { ChevronDown, Menu } from 'lucide-react';
 import { getCurrentUser, logoutSession } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, TEACHER_HOME, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
-import { filterNav } from '@/lib/menuAccess';
+import { canOpenHref, filterNav } from '@/lib/menuAccess';
 import { getStoredSchoolEnabledModules, SCHOOL_MODULES_UPDATED_EVENT } from '@/lib/schoolModules';
 import { HeaderActions } from '@/components/Topbar';
+import { HeaderSearch } from '@/components/header/HeaderSearch';
+import { UserMenu } from '@/components/header/UserMenu';
 
 type HeaderNavProps = {
   /** Opens the slide-in menu drawer on screens where the header menu does not fit (below xl). */
@@ -18,13 +20,16 @@ type HeaderNavProps = {
   onToggleLayout: () => void;
 };
 
-/** Top header menu: one button per menu group, its sub-menus open in a dropdown on click. */
+/**
+ * Two-row header. Top: school, search, session and user menu.
+ * Bottom: one button per menu group, its sub-menus open in a dropdown on click.
+ */
 export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { branding } = useTenant();
   // The admin shell only renders this after its client-side auth check, so reading the user here is safe.
-  const [user] = React.useState<{ roles?: string[] } | null>(() => getCurrentUser());
+  const [user] = React.useState<{ roles?: string[]; displayName?: string | null; identifier?: string } | null>(() => getCurrentUser());
   const [schoolModules, setSchoolModules] = React.useState<Record<string, boolean> | null>(() =>
     getStoredSchoolEnabledModules()
   );
@@ -55,6 +60,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
     return isSuperAdmin ? superAdminNav : teacher ? teacherNav : filterNav(schoolNav, undefined, schoolModules);
   }, [isSuperAdmin, teacher, schoolModules]);
   const currentHref = activeHref(pathname, groups);
+  // Students appear in the search only for users who can open Student List
+  const searchStudents = !isSuperAdmin && !teacher && canOpenHref('/students', undefined, schoolModules);
 
   // Close the open dropdown on outside click and Escape.
   React.useEffect(() => {
@@ -77,59 +84,76 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
   };
 
   return (
-    <header
-      className="no-print relative z-40 h-16 shrink-0 flex items-center gap-2 px-3 xl:px-4"
-      style={{ background: '#eaf4ff', borderBottom: '1px solid #cfe3fb' }}
-    >
-      <button
-        type="button"
-        onClick={onMenuClick}
-        aria-label="Open navigation menu"
-        className="xl:hidden p-2 rounded-md text-[#0f1d3a] hover:bg-white transition-colors cursor-pointer"
+    <header className="no-print relative z-40 shrink-0">
+      {/* Row 1: school, search, session, actions, user */}
+      <div
+        className="h-14 flex items-center gap-2 sm:gap-3 px-3 xl:px-5 bg-white text-slate-900 border-b border-slate-200"
       >
-        <Menu className="w-5 h-5" />
-      </button>
+        <button
+          type="button"
+          onClick={onMenuClick}
+          aria-label="Open navigation menu"
+          className="xl:hidden p-2 -ml-1 rounded-md text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
 
-      {/* Brand */}
-      {/* Logo click opens the dashboard (Dashboard has no separate header menu item) */}
-      <Link
-        href={isSuperAdmin ? '/super-admin' : teacher ? TEACHER_HOME : '/dashboard'}
-        title="Dashboard"
-        aria-label="Go to dashboard"
-        className="flex items-center gap-2 min-w-0 shrink-0 mr-2 rounded-xl"
-      >
-        <span className="w-11 h-11 rounded-xl bg-white ring-1 ring-[#cfe3fb] flex items-center justify-center overflow-hidden shrink-0">
-          <img
-            src={logoSrc}
-            alt={branding?.name || 'Samagra'}
-            onError={() => {
-              if (logoSrc !== '/samagra-mark.png') setLogoFailed(true);
-            }}
-            className="h-[38px] w-[38px] shrink-0 rounded-lg object-contain"
-          />
-        </span>
-        <span className="min-w-0 hidden sm:block">
-          <span className="block text-[#0f1d3a] font-bold text-base leading-tight truncate max-w-[170px]">
-            {isSuperAdmin ? 'SAMAGRA HQ' : (branding?.name || 'School Name')}
+        {/* Logo click opens the dashboard */}
+        <Link
+          href={isSuperAdmin ? '/super-admin' : teacher ? TEACHER_HOME : '/dashboard'}
+          title="Dashboard"
+          aria-label="Go to dashboard"
+          className="flex items-center gap-2.5 min-w-0 shrink rounded-xl"
+        >
+          <span className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+            <img
+              src={logoSrc}
+              alt={branding?.name || 'Samagra'}
+              onError={() => {
+                if (logoSrc !== '/samagra-mark.png') setLogoFailed(true);
+              }}
+              className="h-[34px] w-[34px] shrink-0 rounded-lg object-contain"
+            />
           </span>
-          <span className="block text-[#0060e0] text-[11px] font-medium">{isSuperAdmin ? 'Platform HQ' : 'School ERP'}</span>
-        </span>
-      </Link>
+          <span className="min-w-0 hidden sm:block">
+            <span className="block font-bold text-[15px] leading-tight line-clamp-2 max-w-[280px]">
+              {isSuperAdmin ? 'SAMAGRA HQ' : (branding?.name || 'School Name')}
+            </span>
+            <span className="block text-slate-500 text-[11px]">{isSuperAdmin ? 'Platform HQ' : 'School ERP'}</span>
+          </span>
+        </Link>
 
-      {/* Menu groups (only where they fit; smaller screens use the drawer) */}
-      <nav ref={navRef} aria-label="Main menu" className="hidden xl:flex items-center justify-center gap-0.5 flex-1 min-w-0 mx-2">
-        {/* Dashboard is reached from the logo, so it is not listed in the header menu. */}
-        {groups.filter(g => isSuperAdmin || g.title !== 'Dashboard').map(group => {
+        <div className="flex-1 min-w-0 flex justify-end lg:justify-center px-1">
+          <div className="hidden md:block w-full max-w-[340px]">
+            <HeaderSearch groups={groups} students={searchStudents} />
+          </div>
+        </div>
+
+        {!isSuperAdmin && <HeaderActions layout={layout} onToggleLayout={onToggleLayout} tone="light" />}
+
+        <UserMenu user={user} showProfile={!isSuperAdmin} onLogout={handleLogout} />
+      </div>
+
+      {/* Row 2: menu groups (only where they fit; smaller screens use the drawer) */}
+      <nav
+        ref={navRef}
+        aria-label="Main menu"
+        className="hidden xl:flex items-stretch gap-1 h-11 px-5 bg-slate-50 border-b border-slate-200"
+      >
+        {groups.map(group => {
           const GroupIcon = group.icon;
           const groupActive = group.items.some(i => i.href && i.href === currentHref);
-          const baseBtn = `flex items-center gap-1 px-1.5 min-[1440px]:gap-1.5 min-[1440px]:px-2 py-1.5 rounded-md text-[13px] whitespace-nowrap transition-colors cursor-pointer
-            ${groupActive ? 'bg-white text-[#0f1d3a] font-semibold shadow-sm ring-1 ring-[#f7920c]/40' : 'text-[#1e293b] font-medium hover:text-[#0f1d3a] hover:bg-white/80'}`;
+          const baseBtn = `relative flex items-center gap-1.5 px-3 text-[13px] whitespace-nowrap transition-colors cursor-pointer
+            after:absolute after:left-2 after:right-2 after:bottom-0 after:h-[2.5px] after:rounded-full
+            ${groupActive
+              ? 'text-[#0284c7] font-semibold after:bg-[#0284c7]'
+              : 'text-slate-700 font-medium hover:text-slate-900 hover:bg-white after:bg-transparent'}`;
 
           // A one-item group (Dashboard) is a plain link, no dropdown.
           if (group.items.length === 1 && group.items[0].href) {
             return (
               <Link key={group.title} href={group.items[0].href} className={baseBtn} aria-current={groupActive ? 'page' : undefined}>
-                <GroupIcon className={`w-4 h-4 ${groupActive ? 'text-[#f7920c]' : 'text-[#0060e0]'}`} />
+                <GroupIcon className={`w-4 h-4 ${groupActive ? 'text-[#0284c7]' : 'text-slate-400'}`} />
                 {group.title}
               </Link>
             );
@@ -137,20 +161,20 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
 
           const isOpen = openGroup === group.title;
           return (
-            <div key={group.title} className="relative">
+            <div key={group.title} className="relative flex">
               <button
                 type="button"
-                className={baseBtn}
+                className={`${baseBtn} ${isOpen ? 'bg-white' : ''}`}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
                 onClick={() => setOpenGroup(isOpen ? null : group.title)}
               >
                 {group.title}
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''} ${groupActive ? 'text-[#f7920c]' : 'text-slate-500'}`} />
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''} ${groupActive ? 'text-[#0284c7]' : 'text-slate-400'}`} />
               </button>
 
               {isOpen && (
-                <div role="menu" className="absolute left-0 top-full mt-1.5 min-w-[220px] rounded-lg bg-white shadow-lg ring-1 ring-slate-200 py-1.5 z-50">
+                <div role="menu" className="absolute left-0 top-full mt-1 min-w-[220px] rounded-lg bg-white shadow-lg ring-1 ring-slate-200 py-1.5 z-50">
                   {group.items.map((item, idx) => {
                     const Icon = item.icon;
                     const heading = item.section && item.section !== group.items[idx - 1]?.section ? (
@@ -171,8 +195,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
                     return (
                       <React.Fragment key={item.href}>{heading}<Link href={item.href} role="menuitem" onClick={() => setOpenGroup(null)} aria-current={active ? 'page' : undefined}
                         className={`flex items-center gap-2.5 px-3 py-2 text-[13px] transition-colors
-                          ${active ? 'bg-amber-50 text-slate-900 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}>
-                        <Icon className={`w-4 h-4 ${active ? 'text-[#f7920c]' : 'text-slate-400'}`} />
+                          ${active ? 'bg-sky-50 text-slate-900 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}>
+                        <Icon className={`w-4 h-4 ${active ? 'text-[#0284c7]' : 'text-slate-400'}`} />
                         {item.name}
                       </Link></React.Fragment>
                     );
@@ -183,25 +207,6 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
           );
         })}
       </nav>
-
-      <div className="flex-1 xl:hidden" />
-
-      {!isSuperAdmin && <HeaderActions layout={layout} onToggleLayout={onToggleLayout} tone="light" />}
-
-      {/* Logout: red icon chip that fills the whole pill on hover */}
-      <button
-        type="button"
-        onClick={handleLogout}
-        title="Log out"
-        aria-label="Log out"
-        className="group flex items-center gap-2 h-8 pl-1 pr-1 min-[1440px]:pr-3 rounded-full bg-white ring-1 ring-[#cfe3fb] text-slate-700 text-xs font-semibold
-          hover:bg-red-500 hover:ring-red-500 hover:text-white transition-colors cursor-pointer shrink-0"
-      >
-        <span className="w-6 h-6 rounded-full bg-red-500 group-hover:bg-white/20 flex items-center justify-center transition-colors">
-          <LogOut className="w-3.5 h-3.5 text-white" />
-        </span>
-        <span className="hidden min-[1440px]:inline">Logout</span>
-      </button>
     </header>
   );
 }

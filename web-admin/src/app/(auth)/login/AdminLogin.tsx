@@ -292,6 +292,13 @@ export default function AdminLogin({ isSuperAdminOnly = false }: AdminLoginProps
           return;
         }
 
+        if ((userRoles as string[]).includes('MANAGEMENT') && !isAdmin) {
+          persistRememberMe(identifier.trim());
+          setSession(data.user);
+          router.push('/management');
+          return;
+        }
+
         if (!isAdmin && isTeacher) {
           // Teachers use the web panel for Marks Entry only
           persistRememberMe(identifier.trim());

@@ -29,6 +29,13 @@ import { SuperAdminMetrics, SchoolRecord, OnboardSchoolPayload } from '@/lib/typ
 import { compressSchoolImage, type SchoolImageKind } from '@/lib/imageUpload';
 import PlatformTicketsPanel from '@/components/super-admin/PlatformTicketsPanel';
 import ModuleTogglesPanel, { type SuperAdminModuleDef } from '@/components/super-admin/ModuleTogglesPanel';
+import ManagementUsersModal, {
+  OnboardManagementFields,
+  createManagementUser,
+  draftProblem,
+  emptyManagementDraft,
+  type ManagementDraft,
+} from '@/components/super-admin/ManagementUsersModal';
 
 type OnboardSchoolFormData = OnboardSchoolPayload & { campusImageUrl: string };
 
@@ -296,6 +303,12 @@ export default function SuperAdminPage() {
     }
   };
 
+  // Management users (optional at onboarding, or later from the school row)
+  const [managementSchool, setManagementSchool] = useState<{ id: string; name: string } | null>(null);
+  const [onboardMgmtEnabled, setOnboardMgmtEnabled] = useState(false);
+  const [onboardMgmt, setOnboardMgmt] = useState<ManagementDraft>(emptyManagementDraft());
+  const [managementNote, setManagementNote] = useState<{ ok: boolean; text: string } | null>(null);
+
   // Onboard Form State
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -391,6 +404,12 @@ export default function SuperAdminPage() {
         setSubmitting(false);
         return;
       }
+      const mgmtProblem = onboardMgmtEnabled ? draftProblem(onboardMgmt) : null;
+      if (mgmtProblem) {
+        setFormError(`Management ID: ${mgmtProblem}`);
+        setSubmitting(false);
+        return;
+      }
       const logoUrl = formData.logoUrl?.trim() || '';
       const campusImageUrl = formData.campusImageUrl?.trim() || '';
       const res = await api.superAdmin.onboardSchool({
@@ -418,6 +437,20 @@ export default function SuperAdminPage() {
           officeHours: '',
         },
       } as OnboardSchoolPayload & { enabledModules: Record<string, boolean> });
+
+      // Optional management ID: the school stays created even if this fails.
+      setManagementNote(null);
+      if (onboardMgmtEnabled) {
+        try {
+          await createManagementUser(res.school.id, onboardMgmt);
+          setManagementNote({ ok: true, text: `Management ID bhi ban gayi: ${onboardMgmt.fullName.trim()} (${onboardMgmt.username.trim()})` });
+        } catch (mErr) {
+          const msg = mErr instanceof Error ? mErr.message : 'error';
+          setManagementNote({ ok: false, text: `School ban gaya, lekin management ID nahi bani: ${msg}. School list ke "Management" button se dobara add karein.` });
+        }
+        setOnboardMgmtEnabled(false);
+        setOnboardMgmt(emptyManagementDraft());
+      }
 
       setOnboardModalOpen(false);
       setCredentialsModal({
@@ -879,6 +912,12 @@ export default function SuperAdminPage() {
                                 🎨 Brand & Modules
                               </button>
                               <button
+                                onClick={() => setManagementSchool({ id: school.id, name: school.name })}
+                                className="px-2.5 py-1 rounded text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+                              >
+                                Management
+                              </button>
+                              <button
                                 onClick={() => setSelectedSchool(school)}
                                 className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
                               >
@@ -1099,6 +1138,14 @@ export default function SuperAdminPage() {
                 />
               </div>
 
+              {/* Optional Management ID */}
+              <OnboardManagementFields
+                enabled={onboardMgmtEnabled}
+                onEnabled={setOnboardMgmtEnabled}
+                value={onboardMgmt}
+                onChange={setOnboardMgmt}
+              />
+
               {/* School Module Toggles */}
               <div className="pt-4 border-t border-slate-100 space-y-2">
                 <div>
@@ -1140,6 +1187,15 @@ export default function SuperAdminPage() {
         </div>
       )}
 
+      {/* Management users of a school */}
+      {managementSchool && (
+        <ManagementUsersModal
+          schoolId={managementSchool.id}
+          schoolName={managementSchool.name}
+          onClose={() => setManagementSchool(null)}
+        />
+      )}
+
       {/* Onboard Success Credentials Dialogue */}
       {credentialsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
@@ -1157,6 +1213,11 @@ export default function SuperAdminPage() {
             </div>
 
             <div className="p-6 space-y-4">
+              {managementNote && (
+                <div className={`p-3 rounded-lg text-xs border ${managementNote.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                  {managementNote.text}
+                </div>
+              )}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 font-mono text-xs">
                 <div>
                   <div className="text-[10px] text-slate-400 uppercase font-sans font-bold">
