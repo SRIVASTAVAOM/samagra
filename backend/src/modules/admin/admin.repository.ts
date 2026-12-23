@@ -1408,7 +1408,7 @@ export class AdminRepository {
    */
   static async getStudentsList(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null; exited?: boolean }
   ): Promise<any[]> {
     // Session-wise: once the school has sessions, the list is the students of one session
     // (the chosen one, else the current session), with that session's class and section.
@@ -1462,6 +1462,7 @@ export class AdminRepository {
         c.name AS class_name,
         s.id AS section_id,
         s.name AS section_name,
+        ${filters.exited ? "'TC' AS exit_status," : ''}
         NULL::json AS transport_info,
         COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
         COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
@@ -1494,10 +1495,12 @@ export class AdminRepository {
           OR ($5::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
           OR ($5::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
         )
-        AND LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
+        AND ${filters.exited ? 'NOT ' : ''}(
+        LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
         AND NOT EXISTS (
           SELECT 1 FROM issued_documents d
           WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         )
         AND ($2::uuid[] IS NULL OR sp.current_class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR sp.current_section_id = ANY($3::uuid[]))
@@ -1523,7 +1526,7 @@ export class AdminRepository {
   /** Students of one session (fee_enrollments), with that session's class, section, attendance and fees. */
   private static async getSessionStudents(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null; exited?: boolean }
   ): Promise<any[]> {
     const isActiveFilter = filters.isActive === undefined ? true : filters.isActive;
     const classIds = filters.classIds?.length ? filters.classIds : filters.classId ? [filters.classId] : null;
@@ -1609,11 +1612,13 @@ export class AdminRepository {
           OR ($6::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
           OR ($6::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
         )
-        AND e.exit_status IS NULL
+        AND ${filters.exited ? 'NOT ' : ''}(
+        e.exit_status IS NULL
         AND e.exit_date IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM issued_documents d
           WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         )
         AND ($2::uuid[] IS NULL OR e.class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR e.section_id = ANY($3::uuid[]))
