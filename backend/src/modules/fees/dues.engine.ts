@@ -12,7 +12,7 @@
 import { PoolClient } from 'pg';
 import { many, one } from './fee.lib';
 
-export interface GenerateScope { schoolId: string; sessionId: string; classId?: string | null; enrollmentId?: number | null }
+export interface GenerateScope { schoolId: string; sessionId: string; classId?: string | null; enrollmentId?: number | null; enrollmentIds?: number[] | null }
 
 // Paid amount of due `d` (active receipts only)
 const PAID = `(SELECT COALESCE(SUM(ri.amount),0) FROM receipt_items ri JOIN receipts r ON r.id = ri.receipt_id AND r.status = 'ACTIVE' WHERE ri.due_id = d.id)`;
@@ -22,7 +22,7 @@ export async function generateDues(c: PoolClient, s: GenerateScope) {
   // One generation per academic year at a time
   await c.query('SELECT pg_advisory_xact_lock(1001, hashtext($1::text))', [s.sessionId]);
   const transportHead = await one(c, `SELECT id FROM fee_heads WHERE school_id = $1 AND code = 'TRANSPORT'`, [s.schoolId]);
-  const p = [s.schoolId, s.sessionId, s.classId ?? null, s.enrollmentId ?? null];
+  const p = [s.schoolId, s.sessionId, s.classId ?? null, s.enrollmentId ?? null, s.enrollmentIds && s.enrollmentIds.length ? s.enrollmentIds : null];
 
   await c.query(`CREATE TEMP TABLE IF NOT EXISTS tmp_scope (en_id BIGINT PRIMARY KEY) ON COMMIT DROP`);
   await c.query(`CREATE TEMP TABLE IF NOT EXISTS tmp_expected (en_id BIGINT, head_id BIGINT, period_id BIGINT, amount NUMERIC(12,2), source VARCHAR(10)) ON COMMIT DROP`);
@@ -31,7 +31,10 @@ export async function generateDues(c: PoolClient, s: GenerateScope) {
   await c.query(`
     INSERT INTO tmp_scope
     SELECT e.id FROM fee_enrollments e
-     WHERE e.school_id = $1 AND e.session_id = $2 AND ($3::uuid IS NULL OR e.class_id = $3) AND ($4::bigint IS NULL OR e.id = $4)`, p);
+     WHERE e.school_id = $1 AND e.session_id = $2
+       AND ($3::uuid IS NULL OR e.class_id = $3)
+       AND ($4::bigint IS NULL OR e.id = $4)
+       AND ($5::bigint[] IS NULL OR e.id = ANY($5::bigint[]))`, p);
 
   // Block collections on these students while syncing
   await c.query('SELECT 1 FROM fee_enrollments WHERE id IN (SELECT en_id FROM tmp_scope) FOR UPDATE');
@@ -85,14 +88,26 @@ export async function generateDues(c: PoolClient, s: GenerateScope) {
       FROM student_fee_dues d JOIN tmp_expected e ON ${MATCH}
      WHERE d.gross_amount <> e.amount`);
   const conflicts: any[] = [];
-  let updated = 0;
+  const toUpdateIds: string[] = [];
+  const toUpdateAmounts: string[] = [];
   for (const r of changed) {
     if (Number(r.new_amount) >= Number(r.paid) + Number(r.kept_conc)) {
-      await c.query('UPDATE student_fee_dues SET gross_amount = $2 WHERE id = $1', [r.due_id, r.new_amount]);
-      updated++;
+      toUpdateIds.push(String(r.due_id));
+      toUpdateAmounts.push(String(r.new_amount));
     } else {
       conflicts.push({ ...r, reason: 'New amount is lower than the amount already paid; review manually' });
     }
+  }
+  let updated = 0;
+  if (toUpdateIds.length > 0) {
+    const upd = await c.query(
+      `UPDATE student_fee_dues d
+          SET gross_amount = u.amount
+         FROM UNNEST($1::bigint[], $2::numeric(12,2)[]) AS u(id, amount)
+        WHERE d.id = u.id`,
+      [toUpdateIds, toUpdateAmounts]
+    );
+    updated = upd.rowCount ?? toUpdateIds.length;
   }
 
   // 4. Dues no longer expected — void if unpaid, otherwise report
@@ -101,14 +116,18 @@ export async function generateDues(c: PoolClient, s: GenerateScope) {
       FROM student_fee_dues d JOIN tmp_scope sc ON sc.en_id = d.enrollment_id
      WHERE d.source IN ('STRUCTURE','TRANSPORT') AND NOT d.is_void
        AND NOT EXISTS (SELECT 1 FROM tmp_expected e WHERE ${MATCH})`);
-  let voided = 0;
+  const toVoidIds: string[] = [];
   for (const r of stale) {
     if (Number(r.paid) === 0) {
-      await c.query('UPDATE student_fee_dues SET is_void = TRUE WHERE id = $1', [r.due_id]);
-      voided++;
+      toVoidIds.push(String(r.due_id));
     } else {
       conflicts.push({ ...r, reason: 'Due is no longer in the structure/transport but has payments' });
     }
+  }
+  let voided = 0;
+  if (toVoidIds.length > 0) {
+    const vd = await c.query('UPDATE student_fee_dues SET is_void = TRUE WHERE id = ANY($1::bigint[])', [toVoidIds]);
+    voided = vd.rowCount ?? toVoidIds.length;
   }
 
   // 5. Category concessions on unpaid dues

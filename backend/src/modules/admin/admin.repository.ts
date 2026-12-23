@@ -9,6 +9,7 @@ import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 import { readStaffDate, readStaffDetails, saveStaffDetails, staffDetailsSql } from './staff_details';
 import { importStaff } from './staff_import';
 import { getActiveBulkImportTracer } from '../../utils/bulkImportTracer';
+import { buildMultiRowValues, chunkArray } from '../../utils/batchSql';
 
 const ASSIGNABLE_STAFF_ROLES = new Set(['ADMIN', 'TEACHER']);
 
@@ -3217,20 +3218,63 @@ export class AdminRepository {
       const classBreakdown: { [key: string]: number } = {};
       const admissionNumbers: string[] = [];
 
+      interface PreparedStudentRow {
+        rowIdx: number;
+        isShown: boolean;
+        classId: string;
+        sectionId: string | null;
+        firstName: string;
+        lastName: string;
+        admissionNumber: string;
+        studentIdentifier: string;
+        rollNumber: string | null;
+        gender: string;
+        dob: string | null;
+        admissionDate: string | null;
+        phone: string | null;
+        emergencyPhone: string | null;
+        email: string | null;
+        fatherName: string | null;
+        motherName: string | null;
+        guardianName: string | null;
+        bloodGroup: string | null;
+        medicalNotes: string | null;
+        photoUrl: string | null;
+        password: string;
+        address: string | null;
+        caste: string | null;
+        religion: string | null;
+        nationality: string;
+        studentAadhar: string | null;
+        aadharFather: string | null;
+        aadharMother: string | null;
+        fatherPan: string | null;
+        panMother: string | null;
+        extraDataJson: string;
+        safeUserPhone: string | null;
+        safeUserEmail: string | null;
+        existingUserId: string | null;
+        existingProfileId: string | null;
+        userId: string | null;
+      }
+
+      // 1. Parse & normalize all rows in memory
+      const prepared: PreparedStudentRow[] = [];
       let rowIdx = 0;
       for (const row of students) {
         const isShown = rowIsActiveFlags[rowIdx] ?? true;
         if (isShown) activeCount++;
         else inactiveCount++;
         rowIdx++;
-        tracer?.startRow(rowIdx);
-        try {
         const placed = matchClassSection(master, rowClass(row), rowSection(row));
-        if (!placed.ok) throw fileRejected([{ row: rowIdx, message: placed.error }]);
+        if (!placed.ok) {
+          const err = fileRejected([{ row: rowIdx, message: placed.error }]);
+          tracer?.recordError(err, { row_index: rowIdx, phase: 'student_row' });
+          throw err;
+        }
         const rawClassName = placed.cls.name;
         const rawSectionName = placed.sec?.name ?? '';
-        
-        // Name parsing: support stu_name (e.g. "Aarav Sharma")
+
         let firstName = (row.first_name || '').toString().trim();
         let lastName = (row.last_name || '').toString().trim();
         if (!firstName && row.stu_name) {
@@ -3244,7 +3288,6 @@ export class AdminRepository {
         }
         if (!firstName) firstName = 'Student';
 
-        // Clean and ensure collision-free admission number
         let rawAdm = (
           row.adm_no ||
           row.adm_no_sch ||
@@ -3256,7 +3299,6 @@ export class AdminRepository {
           row['adm no'] ||
           ''
         ).toString().trim();
-
         if (!rawAdm) {
           rawAdm = `ADM-${Date.now()}-${rowIdx}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
         }
@@ -3279,370 +3321,359 @@ export class AdminRepository {
           : phone;
         const rawEmail = row.stu_email || row.email || null;
         const email = rawEmail && String(rawEmail).trim() !== '' ? String(rawEmail).trim().toLowerCase() : null;
-        const fatherName = row.fat_name || row.father_name || row.father || null;
-        const motherName = row.mot_name || row.mother_name || row.mother || null;
-        const guardianName = row.guardian_name || row.guard_name || null;
-        const bloodGroup = row.blood_group || row.bloodgroup || null;
-        const medicalNotes = row.medical_notes || row.medicalNotes || null;
-        const rawPhoto = row.photo_url || row.avatar_url || row.photo_stu || null;
-        const photoUrl = rawPhoto && String(rawPhoto).trim() !== '' ? String(rawPhoto).trim() : null;
-        const password = row.password || 'Student@123';
-
-        // Additional legacy ERP profile fields
-        const address = row.address || row.address_co || null;
-        const caste = row.caste || row.category || null;
-        const religion = row.religion || null;
-        const nationality = row.nationality || row.father_nationality || 'Indian';
-        const studentAadhar = row.student_aadhar || null;
-        const aadharFather = row.aadhar_father || null;
-        const aadharMother = row.aadhar_mother || null;
-        const fatherPan = row.father_pan || null;
-        const panMother = row.pan_mother || null;
-
-        // Build comprehensive extra_data preserving ALL 94 columns
         const extraData: Record<string, any> = row.extra_data && typeof row.extra_data === 'object' ? { ...row.extra_data } : {};
         for (const [k, v] of Object.entries(row)) {
           if (v !== undefined && v !== null && v !== '' && k !== 'password' && k !== 'extra_data') {
             extraData[k] = v;
           }
         }
+        const rawPhoto = row.photo_url || row.avatar_url || row.photo_stu || null;
 
-        // 1-2. Class and section from the master (checked above)
-        const classId: string = placed.cls.id;
-        const sectionId: string | null = placed.sec?.id ?? null;
-
-        // 3. User Credentials & Profile: Strictly scoped to THIS school (prevents cross-tenant hijacking)
-        const studentIdentifier = buildSamagraIdentifier(admissionNumber, schoolCode, 'student');
-
-        const existingUserRes = await client.query(
-          `SELECT u.id AS user_id, sp.id AS profile_id
-           FROM users u
-           LEFT JOIN student_profiles sp ON sp.user_id = u.id
-           WHERE u.school_id = $1
-             AND (
-               LOWER(TRIM(u.identifier)) = LOWER(TRIM($2))
-               OR LOWER(TRIM(u.identifier)) = LOWER(TRIM($3))
-               OR LOWER(TRIM(sp.admission_number)) = LOWER(TRIM($3))
-             )
-           LIMIT 1`,
-          [schoolId, studentIdentifier, admissionNumber]
-        );
-
-        let safeUserPhone = phone;
-        if (safeUserPhone) {
-          const phoneCheck = await client.query(
-            'SELECT id FROM users WHERE phone = $1 AND NOT (school_id = $2 AND (LOWER(TRIM(identifier)) = LOWER(TRIM($3)) OR LOWER(TRIM(identifier)) = LOWER(TRIM($4))))',
-            [safeUserPhone, schoolId, studentIdentifier, admissionNumber]
-          );
-          if (phoneCheck.rows.length > 0) {
-            safeUserPhone = null; // Avoid users_phone_key collision; stored in emergency_phone
-          }
-        }
-
-        let safeUserEmail = email;
-        if (safeUserEmail) {
-          const emailCheck = await client.query(
-            'SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) AND NOT (school_id = $2 AND (LOWER(TRIM(identifier)) = LOWER(TRIM($3)) OR LOWER(TRIM(identifier)) = LOWER(TRIM($4))))',
-            [safeUserEmail, schoolId, studentIdentifier, admissionNumber]
-          );
-          if (emailCheck.rows.length > 0) {
-            safeUserEmail = null; // Avoid unique email collision during bulk upload
-          }
-        }
-
-        if (existingUserRes.rows.length > 0) {
-          const userId = existingUserRes.rows[0].user_id;
-          let profileId = existingUserRes.rows[0].profile_id;
-
-          // Update contact fields and active status for this school's user only
-          await client.query(
-            `UPDATE users
-             SET phone = COALESCE($1, phone),
-                 email = COALESCE($2, email),
-                 is_active = $5,
-                 token_version = CASE WHEN $5 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = $3 AND school_id = $4`,
-            [safeUserPhone, safeUserEmail, userId, schoolId, isShown]
-          );
-          statusChangedUserIds.push(userId);
-
-          if (!profileId) {
-            // Check if profile exists in THIS school by admission_number
-            const profCheck = await client.query(
-              'SELECT id FROM student_profiles WHERE school_id = $1 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($2)) LIMIT 1',
-              [schoolId, admissionNumber]
-            );
-            if (profCheck.rows.length > 0) {
-              profileId = profCheck.rows[0].id;
-            }
-          }
-
-          if (profileId) {
-            await client.query(
-              `UPDATE student_profiles SET
-                first_name = $1,
-                last_name = $2,
-                admission_number = $3,
-                roll_number = COALESCE($4, roll_number),
-                current_class_id = $5,
-                current_section_id = $6,
-                gender = COALESCE($7, gender),
-                date_of_birth = COALESCE($8, date_of_birth),
-                emergency_phone = COALESCE($9, emergency_phone),
-                father_name = COALESCE($10, father_name),
-                mother_name = COALESCE($11, mother_name),
-                guardian_name = COALESCE($25, guardian_name),
-                blood_group = COALESCE($12, blood_group),
-                medical_notes = COALESCE($26, medical_notes),
-                photo_url = COALESCE($27, photo_url),
-                admission_date = COALESCE($13, admission_date),
-                address = COALESCE($15, address),
-                caste = COALESCE($16, caste),
-                religion = COALESCE($17, religion),
-                nationality = COALESCE($18, nationality),
-                student_aadhar = COALESCE($19, student_aadhar),
-                aadhar_father = COALESCE($20, aadhar_father),
-                aadhar_mother = COALESCE($21, aadhar_mother),
-                father_pan = COALESCE($22, father_pan),
-                pan_mother = COALESCE($23, pan_mother),
-                extra_data = COALESCE(extra_data, '{}'::jsonb) || $24::jsonb,
-                is_active = $28,
-                updated_at = CURRENT_TIMESTAMP
-              WHERE id = $14`,
-              [
-                firstName,
-                lastName,
-                admissionNumber,
-                rollNumber,
-                classId,
-                sectionId,
-                gender,
-                dob,
-                emergencyPhone,
-                fatherName,
-                motherName,
-                bloodGroup,
-                admissionDate,
-                profileId,
-                address,
-                caste,
-                religion,
-                nationality,
-                studentAadhar,
-                aadharFather,
-                aadharMother,
-                fatherPan,
-                panMother,
-                JSON.stringify(extraData),
-                guardianName,
-                medicalNotes,
-                photoUrl,
-                isShown,
-              ]
-            );
-          } else {
-            await client.query(
-              `INSERT INTO student_profiles (
-                school_id, user_id, admission_number, roll_number, first_name, last_name,
-                current_class_id, current_section_id, gender, date_of_birth, admission_date,
-                emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
-                is_active,
-                address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
-                father_pan, pan_mother, extra_data
-              ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $26, $15, $27, $28, $29,
-                $16, $17, $18, $19, $20, $21, $22,
-                $23, $24, $25::jsonb
-              )`,
-              [
-                schoolId,
-                userId,
-                admissionNumber,
-                rollNumber,
-                firstName,
-                lastName,
-                classId,
-                sectionId,
-                gender,
-                dob,
-                admissionDate,
-                emergencyPhone,
-                fatherName,
-                motherName,
-                bloodGroup,
-                address,
-                caste,
-                religion,
-                nationality,
-                studentAadhar,
-                aadharFather,
-                aadharMother,
-                fatherPan,
-                panMother,
-                JSON.stringify(extraData),
-                guardianName,
-                medicalNotes,
-                photoUrl,
-                isShown,
-              ]
-            );
-          }
-          updatedCount++;
-        } else {
-          let passwordHash = passwordHashCache.get(password);
-          if (!passwordHash) {
-            passwordHash = tracer
-              ? await tracer.measureBcrypt(() => bcrypt.hash(password, BCRYPT_SALT_ROUNDS), 'student_password')
-              : await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
-            passwordHashCache.set(password, passwordHash);
-          } else {
-            tracer?.recordBcryptCacheHit();
-          }
-          const userInsert = await client.query(
-            `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING id`,
-            [schoolId, studentIdentifier, safeUserEmail, safeUserPhone, passwordHash, isShown]
-          );
-          const newUserId = userInsert.rows[0].id;
-
-          if (studentRoleId) {
-            await client.query(
-              'INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-              [newUserId, studentRoleId]
-            );
-          }
-
-          // Check if profile exists in THIS school by user_id OR (school_id, admission_number)
-          const profCheck = await client.query(
-            'SELECT id FROM student_profiles WHERE user_id = $1 OR (school_id = $2 AND LOWER(TRIM(admission_number)) = LOWER(TRIM($3))) LIMIT 1',
-            [newUserId, schoolId, admissionNumber]
-          );
-
-          if (profCheck.rows.length > 0) {
-            await client.query(
-              `UPDATE student_profiles SET
-                first_name = $1,
-                last_name = $2,
-                admission_number = $3,
-                roll_number = COALESCE($4, roll_number),
-                current_class_id = $5,
-                current_section_id = $6,
-                gender = COALESCE($7, gender),
-                date_of_birth = COALESCE($8, date_of_birth),
-                emergency_phone = COALESCE($9, emergency_phone),
-                father_name = COALESCE($10, father_name),
-                mother_name = COALESCE($11, mother_name),
-                guardian_name = COALESCE($25, guardian_name),
-                blood_group = COALESCE($12, blood_group),
-                medical_notes = COALESCE($26, medical_notes),
-                photo_url = COALESCE($27, photo_url),
-                admission_date = COALESCE($13, admission_date),
-                address = COALESCE($15, address),
-                caste = COALESCE($16, caste),
-                religion = COALESCE($17, religion),
-                nationality = COALESCE($18, nationality),
-                student_aadhar = COALESCE($19, student_aadhar),
-                aadhar_father = COALESCE($20, aadhar_father),
-                aadhar_mother = COALESCE($21, aadhar_mother),
-                father_pan = COALESCE($22, father_pan),
-                pan_mother = COALESCE($23, pan_mother),
-                extra_data = COALESCE(extra_data, '{}'::jsonb) || $24::jsonb,
-                is_active = $28,
-                updated_at = CURRENT_TIMESTAMP
-              WHERE id = $14`,
-              [
-                firstName,
-                lastName,
-                admissionNumber,
-                rollNumber,
-                classId,
-                sectionId,
-                gender,
-                dob,
-                emergencyPhone,
-                fatherName,
-                motherName,
-                bloodGroup,
-                admissionDate,
-                profCheck.rows[0].id,
-                address,
-                caste,
-                religion,
-                nationality,
-                studentAadhar,
-                aadharFather,
-                aadharMother,
-                fatherPan,
-                panMother,
-                JSON.stringify(extraData),
-                guardianName,
-                medicalNotes,
-                photoUrl,
-                isShown,
-              ]
-            );
-            updatedCount++;
-          } else {
-            await client.query(
-              `INSERT INTO student_profiles (
-                school_id, user_id, admission_number, roll_number, first_name, last_name,
-                current_class_id, current_section_id, gender, date_of_birth, admission_date,
-                emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
-                is_active,
-                address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
-                father_pan, pan_mother, extra_data
-              ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                $12, $13, $14, $26, $15, $27, $28, $29,
-                $16, $17, $18, $19, $20, $21, $22,
-                $23, $24, $25::jsonb
-              )`,
-              [
-                schoolId,
-                newUserId,
-                admissionNumber,
-                rollNumber,
-                firstName,
-                lastName,
-                classId,
-                sectionId,
-                gender,
-                dob,
-                admissionDate,
-                emergencyPhone,
-                fatherName,
-                motherName,
-                bloodGroup,
-                address,
-                caste,
-                religion,
-                nationality,
-                studentAadhar,
-                aadharFather,
-                aadharMother,
-                fatherPan,
-                panMother,
-                JSON.stringify(extraData),
-                guardianName,
-                medicalNotes,
-                photoUrl,
-                isShown,
-              ]
-            );
-            createdCount++;
-          }
-        }
+        prepared.push({
+          rowIdx,
+          isShown,
+          classId: placed.cls.id,
+          sectionId: placed.sec?.id ?? null,
+          firstName,
+          lastName,
+          admissionNumber,
+          studentIdentifier: buildSamagraIdentifier(admissionNumber, schoolCode, 'student'),
+          rollNumber,
+          gender,
+          dob,
+          admissionDate,
+          phone,
+          emergencyPhone,
+          email,
+          fatherName: row.fat_name || row.father_name || row.father || null,
+          motherName: row.mot_name || row.mother_name || row.mother || null,
+          guardianName: row.guardian_name || row.guard_name || null,
+          bloodGroup: row.blood_group || row.bloodgroup || null,
+          medicalNotes: row.medical_notes || row.medicalNotes || null,
+          photoUrl: rawPhoto && String(rawPhoto).trim() !== '' ? String(rawPhoto).trim() : null,
+          password: row.password || 'Student@123',
+          address: row.address || row.address_co || null,
+          caste: row.caste || row.category || null,
+          religion: row.religion || null,
+          nationality: row.nationality || row.father_nationality || 'Indian',
+          studentAadhar: row.student_aadhar || null,
+          aadharFather: row.aadhar_father || null,
+          aadharMother: row.aadhar_mother || null,
+          fatherPan: row.father_pan || null,
+          panMother: row.pan_mother || null,
+          extraDataJson: JSON.stringify(extraData),
+          safeUserPhone: phone,
+          safeUserEmail: email,
+          existingUserId: null,
+          existingProfileId: null,
+          userId: null,
+        });
 
         const breakdownKey = `${rawClassName} - ${rawSectionName}`;
         classBreakdown[breakdownKey] = (classBreakdown[breakdownKey] || 0) + 1;
-        tracer?.endRow(rowIdx);
-        } catch (rowErr) {
-          tracer?.recordError(rowErr, { row_index: rowIdx, phase: 'student_row' });
-          throw rowErr;
+      }
+
+      // 2. Pre-fetch all existing accounts, profiles, and global phone/email collisions in batch
+      const allIdentifiers = [...new Set(prepared.flatMap((p) => [p.studentIdentifier.toLowerCase(), p.admissionNumber.toLowerCase()]))];
+      const allAdmissions = [...new Set(prepared.map((p) => p.admissionNumber.toLowerCase()))];
+      const allPhones = [...new Set(prepared.map((p) => p.phone).filter((v): v is string => !!v))];
+      const allEmails = [...new Set(prepared.map((p) => p.email).filter((v): v is string => !!v))];
+
+      const existingUsersRes = await client.query(
+        `SELECT u.id AS user_id,
+                LOWER(TRIM(u.identifier)) AS identifier,
+                sp.id AS profile_id,
+                LOWER(TRIM(sp.admission_number)) AS admission_number
+           FROM users u
+           LEFT JOIN student_profiles sp ON sp.user_id = u.id
+          WHERE u.school_id = $1
+            AND (
+              LOWER(TRIM(u.identifier)) = ANY($2::text[])
+              OR LOWER(TRIM(sp.admission_number)) = ANY($3::text[])
+            )`,
+        [schoolId, allIdentifiers, allAdmissions]
+      );
+      const existingProfilesRes = await client.query(
+        `SELECT id, user_id, LOWER(TRIM(admission_number)) AS admission_number
+           FROM student_profiles
+          WHERE school_id = $1 AND LOWER(TRIM(admission_number)) = ANY($2::text[])`,
+        [schoolId, allAdmissions]
+      );
+      const existingPhonesRes = allPhones.length
+        ? await client.query('SELECT id, school_id, LOWER(TRIM(identifier)) AS identifier, phone FROM users WHERE phone = ANY($1::text[])', [allPhones])
+        : { rows: [] as any[] };
+      const existingEmailsRes = allEmails.length
+        ? await client.query('SELECT id, school_id, LOWER(TRIM(identifier)) AS identifier, LOWER(TRIM(email)) AS email FROM users WHERE LOWER(TRIM(email)) = ANY($1::text[])', [allEmails])
+        : { rows: [] as any[] };
+
+      const userByIdentifier = new Map<string, { userId: string; profileId: string | null }>();
+      const userByAdm = new Map<string, { userId: string; profileId: string | null }>();
+      for (const r of existingUsersRes.rows) {
+        const entry = { userId: r.user_id as string, profileId: (r.profile_id as string) ?? null };
+        if (r.identifier) userByIdentifier.set(r.identifier, entry);
+        if (r.admission_number) userByAdm.set(r.admission_number, entry);
+      }
+
+      const profileByAdm = new Map<string, string>();
+      const profileByUserId = new Map<string, string>();
+      for (const r of existingProfilesRes.rows) {
+        if (r.admission_number) profileByAdm.set(r.admission_number, r.id);
+        if (r.user_id) profileByUserId.set(r.user_id, r.id);
+      }
+
+      const phoneOwners = new Map<string, Array<{ school_id: string; identifier: string }>>();
+      for (const r of existingPhonesRes.rows) {
+        const list = phoneOwners.get(r.phone) ?? [];
+        list.push({ school_id: r.school_id, identifier: r.identifier });
+        phoneOwners.set(r.phone, list);
+      }
+      const emailOwners = new Map<string, Array<{ school_id: string; identifier: string }>>();
+      for (const r of existingEmailsRes.rows) {
+        const list = emailOwners.get(r.email) ?? [];
+        list.push({ school_id: r.school_id, identifier: r.identifier });
+        emailOwners.set(r.email, list);
+      }
+
+      const claimedPhones = new Set<string>();
+      const claimedEmails = new Set<string>();
+      const usersToUpdate: PreparedStudentRow[] = [];
+      const usersToCreate: PreparedStudentRow[] = [];
+      const seenNewIdentifiers = new Set<string>();
+
+      for (const p of prepared) {
+        const idKey = p.studentIdentifier.toLowerCase();
+        const admKey = p.admissionNumber.toLowerCase();
+        const match = userByIdentifier.get(idKey) ?? userByIdentifier.get(admKey) ?? userByAdm.get(admKey) ?? null;
+
+        if (p.safeUserPhone) {
+          const owners = phoneOwners.get(p.safeUserPhone) ?? [];
+          const conflict = owners.some(
+            (o) => !(o.school_id === schoolId && (o.identifier === idKey || o.identifier === admKey))
+          );
+          if (conflict || (!match && claimedPhones.has(p.safeUserPhone))) {
+            p.safeUserPhone = null;
+          } else {
+            claimedPhones.add(p.safeUserPhone);
+          }
         }
+        if (p.safeUserEmail) {
+          const owners = emailOwners.get(p.safeUserEmail) ?? [];
+          const conflict = owners.some(
+            (o) => !(o.school_id === schoolId && (o.identifier === idKey || o.identifier === admKey))
+          );
+          if (conflict || (!match && claimedEmails.has(p.safeUserEmail))) {
+            p.safeUserEmail = null;
+          } else {
+            claimedEmails.add(p.safeUserEmail);
+          }
+        }
+
+        if (match) {
+          p.existingUserId = match.userId;
+          p.userId = match.userId;
+          p.existingProfileId = match.profileId ?? profileByAdm.get(admKey) ?? null;
+          usersToUpdate.push(p);
+          statusChangedUserIds.push(match.userId);
+        } else if (seenNewIdentifiers.has(idKey)) {
+          // Duplicate admission number within the same uploaded file — treat as update once created
+          usersToUpdate.push(p);
+        } else {
+          seenNewIdentifiers.add(idKey);
+          usersToCreate.push(p);
+        }
+      }
+
+      // 3. Pre-compute unique BCrypt hashes for new users only
+      for (const p of usersToCreate) {
+        if (!passwordHashCache.has(p.password)) {
+          const hash = tracer
+            ? await tracer.measureBcrypt(() => bcrypt.hash(p.password, BCRYPT_SALT_ROUNDS), 'student_password')
+            : await bcrypt.hash(p.password, BCRYPT_SALT_ROUNDS);
+          passwordHashCache.set(p.password, hash);
+        } else {
+          tracer?.recordBcryptCacheHit();
+        }
+      }
+
+      // 4a. Batch UPDATE existing users (deduplicated by userId)
+      const uniqueUserUpdates = new Map<string, PreparedStudentRow>();
+      for (const p of usersToUpdate) {
+        if (p.existingUserId) uniqueUserUpdates.set(p.existingUserId, p);
+      }
+      for (const chunk of chunkArray([...uniqueUserUpdates.values()], 250)) {
+        const params: unknown[] = [];
+        for (const p of chunk) {
+          params.push(p.existingUserId, p.safeUserPhone, p.safeUserEmail, p.isShown, schoolId);
+        }
+        await client.query(
+          `UPDATE users u
+              SET phone = COALESCE(v.phone, u.phone),
+                  email = COALESCE(v.email, u.email),
+                  is_active = v.is_active,
+                  token_version = CASE WHEN v.is_active IS FALSE THEN COALESCE(u.token_version, 1) + 1 ELSE u.token_version END,
+                  updated_at = CURRENT_TIMESTAMP
+             FROM (VALUES ${buildMultiRowValues(chunk.length, 5, ['::uuid', '', '', '::boolean', '::uuid'])})
+               AS v(id, phone, email, is_active, school_id)
+            WHERE u.id = v.id AND u.school_id = v.school_id`,
+          params
+        );
+      }
+
+      // 4b. Batch INSERT new users + dynamic RETURNING id mapping
+      const newUserIdByIdentifier = new Map<string, string>();
+      for (const chunk of chunkArray(usersToCreate, 250)) {
+        const params: unknown[] = [];
+        for (const p of chunk) {
+          params.push(
+            schoolId,
+            p.studentIdentifier,
+            p.safeUserEmail,
+            p.safeUserPhone,
+            passwordHashCache.get(p.password)!,
+            p.isShown
+          );
+        }
+        const insertedUsers = await client.query(
+          `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
+           VALUES ${buildMultiRowValues(chunk.length, 6, ['::uuid', '', '', '', '', '::boolean'])}
+           RETURNING id, identifier`,
+          params
+        );
+        for (const r of insertedUsers.rows) {
+          newUserIdByIdentifier.set(String(r.identifier).toLowerCase(), r.id);
+        }
+        if (studentRoleId && insertedUsers.rows.length > 0) {
+          const roleParams: unknown[] = [];
+          for (const r of insertedUsers.rows) roleParams.push(r.id, studentRoleId);
+          await client.query(
+            `INSERT INTO user_roles (user_id, role_id)
+             VALUES ${buildMultiRowValues(insertedUsers.rows.length, 2, ['::uuid', '::uuid'])}
+             ON CONFLICT DO NOTHING`,
+            roleParams
+          );
+        }
+      }
+
+      // 5. Partition profile writes into UPDATE vs INSERT and execute in chunks
+      const profilesToUpdate: Array<{ id: string; p: PreparedStudentRow }> = [];
+      const profilesToInsert: Array<{ userId: string; p: PreparedStudentRow }> = [];
+      const insertedProfileByAdm = new Set<string>();
+
+      for (const p of prepared) {
+        tracer?.startRow(p.rowIdx);
+        const idKey = p.studentIdentifier.toLowerCase();
+        const admKey = p.admissionNumber.toLowerCase();
+        const userId = p.userId ?? newUserIdByIdentifier.get(idKey) ?? null;
+        if (!userId) {
+          const err = new Error(`Failed to resolve user id for admission number ${p.admissionNumber}`);
+          tracer?.recordError(err, { row_index: p.rowIdx, phase: 'student_row' });
+          throw err;
+        }
+        const existingProfId = p.existingProfileId ?? profileByUserId.get(userId) ?? profileByAdm.get(admKey) ?? null;
+        if (existingProfId) {
+          profilesToUpdate.push({ id: existingProfId, p });
+          updatedCount++;
+        } else if (insertedProfileByAdm.has(admKey)) {
+          // Same new admission number repeated in file: update will run after insert
+          updatedCount++;
+        } else {
+          insertedProfileByAdm.add(admKey);
+          profilesToInsert.push({ userId, p });
+          if (p.existingUserId) updatedCount++;
+          else createdCount++;
+        }
+        tracer?.endRow(p.rowIdx);
+      }
+
+      for (const chunk of chunkArray(profilesToUpdate, 200)) {
+        const params: unknown[] = [];
+        for (const { id, p } of chunk) {
+          params.push(
+            id, p.firstName, p.lastName, p.admissionNumber, p.rollNumber, p.classId, p.sectionId,
+            p.gender, p.dob, p.emergencyPhone, p.fatherName, p.motherName, p.guardianName,
+            p.bloodGroup, p.medicalNotes, p.photoUrl, p.admissionDate, p.address, p.caste,
+            p.religion, p.nationality, p.studentAadhar, p.aadharFather, p.aadharMother,
+            p.fatherPan, p.panMother, p.extraDataJson, p.isShown
+          );
+        }
+        const valuesSql = buildMultiRowValues(chunk.length, 28, [
+          '::uuid', '', '', '', '', '::uuid', '::uuid',
+          '', '::date', '', '', '', '',
+          '', '', '', '::date', '', '',
+          '', '', '', '', '',
+          '', '', '::jsonb', '::boolean',
+        ]);
+        await client.query(
+          `UPDATE student_profiles sp SET
+            first_name = v.first_name,
+            last_name = v.last_name,
+            admission_number = v.admission_number,
+            roll_number = COALESCE(v.roll_number, sp.roll_number),
+            current_class_id = v.current_class_id,
+            current_section_id = v.current_section_id,
+            gender = COALESCE(v.gender, sp.gender),
+            date_of_birth = COALESCE(v.date_of_birth, sp.date_of_birth),
+            emergency_phone = COALESCE(v.emergency_phone, sp.emergency_phone),
+            father_name = COALESCE(v.father_name, sp.father_name),
+            mother_name = COALESCE(v.mother_name, sp.mother_name),
+            guardian_name = COALESCE(v.guardian_name, sp.guardian_name),
+            blood_group = COALESCE(v.blood_group, sp.blood_group),
+            medical_notes = COALESCE(v.medical_notes, sp.medical_notes),
+            photo_url = COALESCE(v.photo_url, sp.photo_url),
+            admission_date = COALESCE(v.admission_date, sp.admission_date),
+            address = COALESCE(v.address, sp.address),
+            caste = COALESCE(v.caste, sp.caste),
+            religion = COALESCE(v.religion, sp.religion),
+            nationality = COALESCE(v.nationality, sp.nationality),
+            student_aadhar = COALESCE(v.student_aadhar, sp.student_aadhar),
+            aadhar_father = COALESCE(v.aadhar_father, sp.aadhar_father),
+            aadhar_mother = COALESCE(v.aadhar_mother, sp.aadhar_mother),
+            father_pan = COALESCE(v.father_pan, sp.father_pan),
+            pan_mother = COALESCE(v.pan_mother, sp.pan_mother),
+            extra_data = COALESCE(sp.extra_data, '{}'::jsonb) || v.extra_data,
+            is_active = v.is_active,
+            updated_at = CURRENT_TIMESTAMP
+           FROM (VALUES ${valuesSql}) AS v(
+             id, first_name, last_name, admission_number, roll_number, current_class_id, current_section_id,
+             gender, date_of_birth, emergency_phone, father_name, mother_name, guardian_name,
+             blood_group, medical_notes, photo_url, admission_date, address, caste,
+             religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
+             father_pan, pan_mother, extra_data, is_active
+           )
+           WHERE sp.id = v.id`,
+          params
+        );
+      }
+
+      for (const chunk of chunkArray(profilesToInsert, 200)) {
+        const params: unknown[] = [];
+        for (const { userId, p } of chunk) {
+          params.push(
+            schoolId, userId, p.admissionNumber, p.rollNumber, p.firstName, p.lastName,
+            p.classId, p.sectionId, p.gender, p.dob, p.admissionDate, p.emergencyPhone,
+            p.fatherName, p.motherName, p.guardianName, p.bloodGroup, p.medicalNotes, p.photoUrl,
+            p.isShown, p.address, p.caste, p.religion, p.nationality, p.studentAadhar,
+            p.aadharFather, p.aadharMother, p.fatherPan, p.panMother, p.extraDataJson
+          );
+        }
+        const valuesSql = buildMultiRowValues(chunk.length, 29, [
+          '::uuid', '::uuid', '', '', '', '',
+          '::uuid', '::uuid', '', '::date', '::date', '',
+          '', '', '', '', '', '',
+          '::boolean', '', '', '', '', '',
+          '', '', '', '', '::jsonb',
+        ]);
+        await client.query(
+          `INSERT INTO student_profiles (
+            school_id, user_id, admission_number, roll_number, first_name, last_name,
+            current_class_id, current_section_id, gender, date_of_birth, admission_date,
+            emergency_phone, father_name, mother_name, guardian_name, blood_group, medical_notes, photo_url,
+            is_active,
+            address, caste, religion, nationality, student_aadhar, aadhar_father, aadhar_mother,
+            father_pan, pan_mother, extra_data
+          ) VALUES ${valuesSql}`,
+          params
+        );
       }
 
       // Put every uploaded student in the chosen session (default: current)

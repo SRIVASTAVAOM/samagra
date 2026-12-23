@@ -17,6 +17,7 @@ import {
   feePool as pool, withTx, one, many, h, ok, me, allow, own, audit, badRequest, today, CLASS_ORDER, ensureFeeSetup,
 } from './fee.lib';
 import { generateDues } from './dues.engine';
+import { buildMultiRowValues, chunkArray } from '../../utils/batchSql';
 
 export const promotionRouter = Router();
 
@@ -141,17 +142,46 @@ promotionRouter.post('/promotion/promote', allow('ACCOUNTANT'), h(async (req, re
       return { promoted: 0, passedOut: ids.length, dues: null };
     }
 
-    for (const s of src) {
-      const category = cat.get(s.id) ?? s.fee_category_id;
-      await c.query(`
-        INSERT INTO fee_enrollments (school_id, student_id, session_id, class_id, section_id, fee_category_id, is_new_admission,
-                                     promoted_from_enrollment_id, last_year_balance_in, promoted_at, promoted_by)
-        VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8,now(),$9)`,
-        [u.schoolId, s.student_id, b.toSessionId, b.toClassId, b.toSectionId ?? null, category, s.id, b.lastYearBalanceIn, u.userId]);
-      if (toYear?.is_current) {
-        await c.query('UPDATE student_profiles SET current_class_id = $2, current_section_id = $3, updated_at = now() WHERE id = $1',
-          [s.student_id, b.toClassId, b.toSectionId ?? null]);
+    for (const chunk of chunkArray(src, 250)) {
+      const params: unknown[] = [];
+      for (const s of chunk) {
+        const category = cat.get(s.id) ?? s.fee_category_id;
+        params.push(
+          u.schoolId,
+          s.student_id,
+          b.toSessionId,
+          b.toClassId,
+          b.toSectionId ?? null,
+          category,
+          s.id,
+          b.lastYearBalanceIn,
+          u.userId
+        );
       }
+      const valuesSql = buildMultiRowValues(chunk.length, 9, [
+        '::uuid', '::uuid', '::uuid', '::uuid', '::uuid', '::bigint', '::bigint', '', '::uuid',
+      ]);
+      await c.query(
+        `INSERT INTO fee_enrollments (
+           school_id, student_id, session_id, class_id, section_id, fee_category_id, is_new_admission,
+           promoted_from_enrollment_id, last_year_balance_in, promoted_at, promoted_by
+         )
+         SELECT v.school_id, v.student_id, v.session_id, v.class_id, v.section_id, v.fee_category_id, FALSE,
+                v.promoted_from_enrollment_id, v.last_year_balance_in, now(), v.promoted_by
+           FROM (VALUES ${valuesSql}) AS v(
+             school_id, student_id, session_id, class_id, section_id, fee_category_id,
+             promoted_from_enrollment_id, last_year_balance_in, promoted_by
+           )`,
+        params
+      );
+    }
+    if (toYear?.is_current) {
+      await c.query(
+        `UPDATE student_profiles
+            SET current_class_id = $2, current_section_id = $3, updated_at = now()
+          WHERE id = ANY($1::uuid[])`,
+        [src.map((s) => s.student_id), b.toClassId, b.toSectionId ?? null]
+      );
     }
     const dues = await generateDues(c, { schoolId: u.schoolId, sessionId: b.toSessionId, classId: b.toClassId });
     await audit(c, u.schoolId, u.userId, 'PROMOTE', 'fee_enrollments', null, { ...b, count: src.length });

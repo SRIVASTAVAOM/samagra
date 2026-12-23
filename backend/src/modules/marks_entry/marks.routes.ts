@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AuthenticatedRequest } from '../../types/auth.types';
+import { buildMultiRowValues, chunkArray } from '../../utils/batchSql';
 import { feePool as pool, withTx, one, many, h, ok, badRequest, AppError, feeErrorHandler, Db } from '../fees/fee.lib';
 import {
   who, withStaff, scopeOf, canSee, canSubject, isClassTeacher, groupOf, testOf, termOf, studentsOf, sectionOf,
@@ -297,24 +298,49 @@ async function saveMarks(c: Db, w: Who, scope: Scope, group: Group, q: z.infer<t
       WHERE school_id = $4 AND session_id = $1 AND test_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
     [q.sessionId, q.testKey, [...new Set(valid.map((x) => x.e.studentId))], w.schoolId])).map((r) => [`${r.student_id}|${r.subject_key}`, r]));
   const logs: string[] = [];
+  const toDelete: Array<{ studentId: string; subjectKey: string }> = [];
+  const toUpsert: Array<{ studentId: string; subjectKey: string; marks: number | null; absent: boolean }> = [];
   for (const { e, v } of valid) {
     const before = old.get(`${e.studentId}|${e.subjectKey}`);
     const was = showValue(before);
     const now = v === null ? 'blank' : v.absent ? 'AB' : String(v.marks);
     if (was === now) continue;
     if (v === null) {
-      await c.query('DELETE FROM exam_marks WHERE school_id = $5 AND session_id = $1 AND student_id = $2 AND test_key = $3 AND subject_key = $4', [q.sessionId, e.studentId, q.testKey, e.subjectKey, w.schoolId]);
+      toDelete.push({ studentId: e.studentId, subjectKey: e.subjectKey });
     } else {
-      await c.query(`
-        INSERT INTO exam_marks (school_id, session_id, group_id, class_id, section_id, student_id, term_key, test_key, subject_key, marks, is_absent, updated_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-        ON CONFLICT (session_id, student_id, test_key, subject_key) DO UPDATE SET
-          marks = EXCLUDED.marks, is_absent = EXCLUDED.is_absent, group_id = EXCLUDED.group_id, class_id = EXCLUDED.class_id,
-          section_id = EXCLUDED.section_id, term_key = EXCLUDED.term_key, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [w.schoolId, q.sessionId, group.id, q.classId, q.sectionId, e.studentId, term.key, q.testKey, e.subjectKey, v.marks, v.absent, w.userId]);
+      toUpsert.push({ studentId: e.studentId, subjectKey: e.subjectKey, marks: v.marks, absent: v.absent });
     }
     const st = students.get(e.studentId)!;
     logs.push(`${st.name} (${st.adm_no}) · ${subjects.get(e.subjectKey)!.name} · ${test.name}: ${was} → ${now}`);
+  }
+  for (const chunk of chunkArray(toDelete, 250)) {
+    await c.query(
+      `DELETE FROM exam_marks em
+        USING UNNEST($4::uuid[], $5::text[]) AS del(student_id, subject_key)
+        WHERE em.school_id = $1 AND em.session_id = $2 AND em.test_key = $3
+          AND em.student_id = del.student_id AND em.subject_key = del.subject_key`,
+      [w.schoolId, q.sessionId, q.testKey, chunk.map((d) => d.studentId), chunk.map((d) => d.subjectKey)]
+    );
+  }
+  for (const chunk of chunkArray(toUpsert, 250)) {
+    const params: unknown[] = [];
+    for (const u of chunk) {
+      params.push(
+        w.schoolId, q.sessionId, group.id, q.classId, q.sectionId, u.studentId,
+        term.key, q.testKey, u.subjectKey, u.marks, u.absent, w.userId
+      );
+    }
+    const valuesSql = buildMultiRowValues(chunk.length, 12);
+    await c.query(
+      `INSERT INTO exam_marks (
+         school_id, session_id, group_id, class_id, section_id, student_id,
+         term_key, test_key, subject_key, marks, is_absent, updated_by
+       ) VALUES ${valuesSql}
+       ON CONFLICT (session_id, student_id, test_key, subject_key) DO UPDATE SET
+         marks = EXCLUDED.marks, is_absent = EXCLUDED.is_absent, group_id = EXCLUDED.group_id, class_id = EXCLUDED.class_id,
+         section_id = EXCLUDED.section_id, term_key = EXCLUDED.term_key, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      params
+    );
   }
   await logEntry(c, w, q.sessionId, q.classId, q.sectionId, action, logs);
   return logs.length;
@@ -457,6 +483,8 @@ router.put('/term', h(async (req, res) => {
     const old = new Map((await many(c, `SELECT * FROM exam_term_data WHERE school_id = $4 AND session_id = $1 AND term_key = $2 AND student_id = ANY($3::uuid[]) FOR UPDATE`,
       [b.sessionId, b.termKey, b.entries.map((e) => e.studentId), w.schoolId])).map((r) => [r.student_id, r]));
     const logs: string[] = [];
+    const termDeleteIds: string[] = [];
+    const termUpsert: Array<{ studentId: string; dp: number | null; wd: number | null; remark: string | null; gradesJson: string }> = [];
     for (const e of b.entries) {
       const st = students.get(e.studentId)!;
       const grades = Object.fromEntries(Object.entries(e.grades).filter(([, g]) => g));
@@ -472,17 +500,38 @@ router.put('/term', h(async (req, res) => {
       }
       if (!parts.length) continue;
       if (dp === null && wd === null && !e.remark && !Object.keys(grades).length) {
-        await c.query('DELETE FROM exam_term_data WHERE school_id = $4 AND session_id = $1 AND student_id = $2 AND term_key = $3', [b.sessionId, e.studentId, b.termKey, w.schoolId]);
+        termDeleteIds.push(e.studentId);
       } else {
-        await c.query(`
-          INSERT INTO exam_term_data (school_id, session_id, group_id, class_id, section_id, student_id, term_key, days_present, working_days, remark, grades, updated_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-          ON CONFLICT (session_id, student_id, term_key) DO UPDATE SET days_present = EXCLUDED.days_present, working_days = EXCLUDED.working_days,
-            remark = EXCLUDED.remark, grades = EXCLUDED.grades, group_id = EXCLUDED.group_id, class_id = EXCLUDED.class_id,
-            section_id = EXCLUDED.section_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [w.schoolId, b.sessionId, group.id, b.classId, b.sectionId, e.studentId, b.termKey, dp, wd, e.remark || null, JSON.stringify(grades), w.userId]);
+        termUpsert.push({ studentId: e.studentId, dp, wd, remark: e.remark || null, gradesJson: JSON.stringify(grades) });
       }
       logs.push(`${st.name} (${st.adm_no}) · ${term.name}: ${parts.join('; ')}`);
+    }
+    if (termDeleteIds.length > 0) {
+      await c.query(
+        'DELETE FROM exam_term_data WHERE school_id = $1 AND session_id = $2 AND term_key = $3 AND student_id = ANY($4::uuid[])',
+        [w.schoolId, b.sessionId, b.termKey, termDeleteIds]
+      );
+    }
+    for (const chunk of chunkArray(termUpsert, 250)) {
+      const params: unknown[] = [];
+      for (const u of chunk) {
+        params.push(
+          w.schoolId, b.sessionId, group.id, b.classId, b.sectionId, u.studentId,
+          b.termKey, u.dp, u.wd, u.remark, u.gradesJson, w.userId
+        );
+      }
+      const valuesSql = buildMultiRowValues(chunk.length, 12);
+      await c.query(
+        `INSERT INTO exam_term_data (
+           school_id, session_id, group_id, class_id, section_id, student_id,
+           term_key, days_present, working_days, remark, grades, updated_by
+         ) VALUES ${valuesSql}
+         ON CONFLICT (session_id, student_id, term_key) DO UPDATE SET
+           days_present = EXCLUDED.days_present, working_days = EXCLUDED.working_days,
+           remark = EXCLUDED.remark, grades = EXCLUDED.grades, group_id = EXCLUDED.group_id, class_id = EXCLUDED.class_id,
+           section_id = EXCLUDED.section_id, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        params
+      );
     }
     await logEntry(c, w, b.sessionId, b.classId, b.sectionId, 'TERM', logs);
     return logs.length;

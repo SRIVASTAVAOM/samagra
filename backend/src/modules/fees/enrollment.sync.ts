@@ -44,7 +44,9 @@ export async function enrollStudents(c: PoolClient, o: { schoolId: string; stude
       WHERE fee_enrollments.exit_status IS NULL
         AND (fee_enrollments.class_id <> EXCLUDED.class_id OR fee_enrollments.section_id IS DISTINCT FROM EXCLUDED.section_id)
     RETURNING id`, [o.schoolId, ids, y.id, general, !!o.newAdmission]);
-  for (const r of rows) await generateDues(c, { schoolId: o.schoolId, sessionId: y.id, enrollmentId: Number(r.id) });
+  if (rows.length > 0) {
+    await generateDues(c, { schoolId: o.schoolId, sessionId: y.id, enrollmentIds: rows.map((r) => Number(r.id)) });
+  }
   return { sessionId: y.id, enrolled: rows.length };
 }
 
@@ -56,6 +58,16 @@ export async function moveCurrentEnrollment(c: PoolClient, schoolId: string, stu
        AND e.exit_status IS NULL AND sp.current_class_id IS NOT NULL
        AND (e.class_id <> sp.current_class_id OR e.section_id IS DISTINCT FROM sp.current_section_id)
     RETURNING e.id, e.session_id`, [schoolId, studentId]);
-  for (const r of rows) await generateDues(c, { schoolId, sessionId: r.session_id, enrollmentId: Number(r.id) });
+  if (rows.length > 0) {
+    const bySession = new Map<string, number[]>();
+    for (const r of rows) {
+      const list = bySession.get(r.session_id) ?? [];
+      list.push(Number(r.id));
+      bySession.set(r.session_id, list);
+    }
+    for (const [sessionId, enrollmentIds] of bySession) {
+      await generateDues(c, { schoolId, sessionId, enrollmentIds });
+    }
+  }
   return rows.length;
 }

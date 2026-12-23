@@ -6,6 +6,8 @@ import bcrypt from 'bcrypt';
 import { pool } from '../../config/db.config';
 import { BCRYPT_SALT_ROUNDS } from '../../config/security.constants';
 import { buildSamagraIdentifier } from '../../utils/identifier.util';
+import { buildMultiRowValues, chunkArray } from '../../utils/batchSql';
+import { getActiveBulkImportTracer } from '../../utils/bulkImportTracer';
 import { logActivity } from '../payroll/payroll.lib';
 import { DetailError, readStaffDate, readStaffDetails, rejectExcelNumber, saveStaffDetails, StaffDetails } from './staff_details';
 
@@ -109,11 +111,62 @@ export function readStaffRow(row: Record<string, any>): { value: CleanRow; error
   };
 }
 
+interface PreparedStaffRow {
+  rowNo: number;
+  s: CleanRow;
+  identifier: string;
+  loginEmail: string | null;
+  loginPhone: string | null;
+  rowWarnings: string[];
+}
+
+interface StaffRefMaps {
+  roleIds: Map<string, string>;
+  classByName: Map<string, string>;
+  sectionByClassAndName: Map<string, string>;
+  subjectByName: Map<string, string>;
+  currentYearId: string | null;
+}
+
+function resolveAssignmentWarning(refs: StaffRefMaps, s: CleanRow): {
+  classId?: string;
+  sectionId?: string;
+  subjectId?: string;
+  warning: string | null;
+} {
+  if (!s.className && !s.sectionName) {
+    return {
+      warning: s.subjectName || s.isClassTeacher ? 'Class and section are blank, so no class or subject was assigned' : null,
+    };
+  }
+  if (!s.className || !s.sectionName) {
+    return { warning: 'Both class and section are needed, so no class was assigned' };
+  }
+  const classId = refs.classByName.get(s.className.toLowerCase());
+  if (!classId) return { warning: `Class "${s.className}" was not found, so no class was assigned` };
+  const sectionId = refs.sectionByClassAndName.get(`${classId}|${s.sectionName.toLowerCase()}`);
+  if (!sectionId) return { warning: `Section "${s.sectionName}" was not found in class "${s.className}", so no class was assigned` };
+  if (!s.subjectName) return { classId, sectionId, warning: null };
+  const subjectId = refs.subjectByName.get(s.subjectName.toLowerCase());
+  if (!subjectId) return { classId, sectionId, warning: `Subject "${s.subjectName}" was not found, so no subject was assigned` };
+  if (!refs.currentYearId) return { classId, sectionId, warning: 'The school has no session yet, so no subject was assigned' };
+  return { classId, sectionId, subjectId, warning: null };
+}
+
 export async function importStaff(schoolId: string, staffList: any[], actor?: ImportActor) {
-  const client = await pool.connect();
+  const tracer = getActiveBulkImportTracer();
+  const client = tracer ? await tracer.acquireClient(pool) : await pool.connect();
   const skippedRows: RowNote[] = [];
   const warnings: RowNote[] = [];
   let created = 0;
+
+  const makeNote = (rowNo: number, s: CleanRow, message: string): RowNote => ({
+    row: rowNo,
+    employee_code: s.code,
+    name: `${s.firstName} ${s.lastName}`.trim(),
+    message,
+  });
+
   try {
     await client.query('BEGIN');
     const first = async (sql: string, params: any[]) => (await client.query(sql, params)).rows[0];
@@ -124,58 +177,170 @@ export async function importStaff(schoolId: string, staffList: any[], actor?: Im
       err.statusCode = 404;
       throw err;
     }
-    const roleIds = new Map<string, string>(
-      (await client.query(`SELECT name, id FROM roles WHERE name IN ('ADMIN', 'TEACHER')`)).rows.map((r: any) => [r.name, r.id])
-    );
+    const schoolCode: string = school.code || 'school';
 
+    // 1. Parse & validate all rows in memory
+    const parsedRows: Array<{ rowNo: number; s: CleanRow; identifier: string; rowWarnings: string[] }> = [];
     for (const [index, raw] of staffList.entries()) {
       const { value: s, errors, warnings: rowWarnings } = readStaffRow(raw ?? {});
-      const note = (message: string): RowNote => ({
-        // Line number in the CSV file when sent, else the position in the list
-        row: Number(raw?.csv_row) || index + 1,
-        employee_code: s.code,
-        name: `${s.firstName} ${s.lastName}`.trim(),
-        message,
+      const rowNo = Number(raw?.csv_row) || index + 1;
+      if (errors.length) {
+        skippedRows.push(makeNote(rowNo, s, errors.join('. ')));
+        continue;
+      }
+      parsedRows.push({
+        rowNo,
+        s,
+        identifier: buildSamagraIdentifier(s.code, schoolCode, 'staff'),
+        rowWarnings,
       });
-      if (errors.length) { skippedRows.push(note(errors.join('. '))); continue; }
+    }
 
-      const identifier = buildSamagraIdentifier(s.code, school.code || 'school', 'staff');
-      // Same employee code, login or email inside THIS school
-      const same = await first(
-        `SELECT LOWER(TRIM(u.email)) = $4 AND LOWER(TRIM(sp.employee_code)) IS DISTINCT FROM LOWER($3) AS by_email
-           FROM users u LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-          WHERE u.school_id = $1
-            AND (LOWER(TRIM(u.identifier)) IN (LOWER($2), LOWER($3))
-                 OR LOWER(TRIM(sp.employee_code)) = LOWER($3)
-                 OR ($4::text IS NOT NULL AND LOWER(TRIM(u.email)) = $4))
-          LIMIT 1`,
-        [schoolId, identifier, s.code, s.email]
-      );
-      if (same) {
-        skippedRows.push(note(same.by_email ? `Email ${s.email} is already used in this school` : `Employee code ${s.code} already exists in this school`));
+    if (parsedRows.length === 0) {
+      await client.query('COMMIT');
+      tracer?.setOutcomeCounts({ created: 0, skipped: skippedRows.length });
+      return { success: true, total: staffList.length, created: 0, skipped: skippedRows.length, skippedRows, warnings };
+    }
+
+    // 2. Pre-fetch all reference & collision data in batch (ZERO SELECTs inside row loops)
+    const rolesRes = await client.query(`SELECT name, id FROM roles WHERE name IN ('ADMIN', 'TEACHER')`);
+    const classesRes = await client.query('SELECT id, LOWER(TRIM(name)) AS key FROM classes WHERE school_id = $1', [schoolId]);
+    const sectionsRes = await client.query(
+      'SELECT sec.id, sec.class_id, LOWER(TRIM(sec.name)) AS key FROM sections sec JOIN classes c ON c.id = sec.class_id WHERE c.school_id = $1',
+      [schoolId]
+    );
+    const subjectsRes = await client.query('SELECT id, LOWER(TRIM(name)) AS key FROM subjects WHERE school_id = $1', [schoolId]);
+    const yearRes = await client.query('SELECT id FROM academic_years WHERE school_id = $1 ORDER BY is_current DESC LIMIT 1', [schoolId]);
+
+    const refs: StaffRefMaps = {
+      roleIds: new Map(rolesRes.rows.map((r: any) => [r.name, r.id])),
+      classByName: new Map(classesRes.rows.map((r: any) => [r.key, r.id])),
+      sectionByClassAndName: new Map(sectionsRes.rows.map((r: any) => [`${r.class_id}|${r.key}`, r.id])),
+      subjectByName: new Map(subjectsRes.rows.map((r: any) => [r.key, r.id])),
+      currentYearId: yearRes.rows[0]?.id ?? null,
+    };
+
+    const allIdentifiers = [...new Set(parsedRows.flatMap((r) => [r.identifier.toLowerCase(), r.s.code.toLowerCase()]))];
+    const allCodes = [...new Set(parsedRows.map((r) => r.s.code.toLowerCase()))];
+    const allEmails = [...new Set(parsedRows.map((r) => r.s.email).filter((e): e is string => !!e))];
+    const allPhones = [...new Set(parsedRows.map((r) => r.s.phone).filter((p): p is string => !!p))];
+
+    const existingSchoolRes = await client.query(
+      `SELECT LOWER(TRIM(u.identifier)) AS identifier,
+              LOWER(TRIM(sp.employee_code)) AS employee_code,
+              LOWER(TRIM(u.email)) AS email
+         FROM users u
+         LEFT JOIN staff_profiles sp ON sp.user_id = u.id
+        WHERE u.school_id = $1
+          AND (
+            LOWER(TRIM(u.identifier)) = ANY($2::text[])
+            OR LOWER(TRIM(sp.employee_code)) = ANY($3::text[])
+            OR ($4::text[] IS NOT NULL AND u.email IS NOT NULL AND LOWER(TRIM(u.email)) = ANY($4::text[]))
+          )`,
+      [schoolId, allIdentifiers, allCodes, allEmails.length ? allEmails : null]
+    );
+    const existingPhoneRes = allPhones.length
+      ? await client.query('SELECT phone FROM users WHERE phone = ANY($1::text[])', [allPhones])
+      : { rows: [] as any[] };
+    const existingEmailRes = allEmails.length
+      ? await client.query('SELECT LOWER(TRIM(email)) AS email FROM users WHERE LOWER(TRIM(email)) = ANY($1::text[])', [allEmails])
+      : { rows: [] as any[] };
+
+    const existingIdentifiers = new Set<string>();
+    const existingCodes = new Set<string>();
+    const existingSchoolEmails = new Set<string>();
+    for (const r of existingSchoolRes.rows) {
+      if (r.identifier) existingIdentifiers.add(r.identifier);
+      if (r.employee_code) existingCodes.add(r.employee_code);
+      if (r.email) existingSchoolEmails.add(r.email);
+    }
+    const takenPhones = new Set<string>(existingPhoneRes.rows.map((r: any) => String(r.phone)));
+    const takenEmails = new Set<string>(existingEmailRes.rows.map((r: any) => String(r.email)));
+
+    // 3. Deduplicate & resolve loginPhone / loginEmail in memory
+    const toInsert: PreparedStaffRow[] = [];
+    const seenBatchIdentifiers = new Set<string>();
+    const seenBatchCodes = new Set<string>();
+    const seenBatchEmails = new Set<string>();
+    const seenBatchPhones = new Set<string>();
+
+    for (const item of parsedRows) {
+      const { rowNo, s, identifier, rowWarnings } = item;
+      const idKey = identifier.toLowerCase();
+      const codeKey = s.code.toLowerCase();
+      const emailKey = s.email;
+
+      const codeDup =
+        existingIdentifiers.has(idKey) ||
+        existingIdentifiers.has(codeKey) ||
+        existingCodes.has(codeKey) ||
+        seenBatchIdentifiers.has(idKey) ||
+        seenBatchCodes.has(codeKey);
+      const emailDup = !!emailKey && (existingSchoolEmails.has(emailKey) || seenBatchEmails.has(emailKey));
+
+      if (codeDup) {
+        skippedRows.push(makeNote(rowNo, s, `Employee code ${s.code} already exists in this school`));
+        continue;
+      }
+      if (emailDup) {
+        skippedRows.push(makeNote(rowNo, s, `Email ${s.email} is already used in this school`));
         continue;
       }
 
-      // Login phone and email are unique across the platform; the phone still stays on the staff profile
       let loginPhone = s.phone;
-      if (loginPhone && await first('SELECT id FROM users WHERE phone = $1 LIMIT 1', [loginPhone])) loginPhone = null;
-      let loginEmail = s.email;
-      if (loginEmail && await first('SELECT id FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1', [loginEmail])) {
-        loginEmail = null;
-        rowWarnings.push(`Email ${s.email} is used by another account, so it was not saved`);
+      if (loginPhone) {
+        if (takenPhones.has(loginPhone) || seenBatchPhones.has(loginPhone)) {
+          loginPhone = null;
+        } else {
+          seenBatchPhones.add(loginPhone);
+        }
       }
 
+      let loginEmail = s.email;
+      if (loginEmail) {
+        if (takenEmails.has(loginEmail) || seenBatchEmails.has(loginEmail)) {
+          loginEmail = null;
+          rowWarnings.push(`Email ${s.email} is used by another account, so it was not saved`);
+        } else {
+          seenBatchEmails.add(loginEmail);
+        }
+      }
+
+      seenBatchIdentifiers.add(idKey);
+      seenBatchCodes.add(codeKey);
+      toInsert.push({ rowNo, s, identifier, loginEmail, loginPhone, rowWarnings });
+    }
+
+    // 4. Pre-compute unique BCrypt password hashes once per distinct password
+    const passwordHashCache = new Map<string, string>();
+    for (const row of toInsert) {
+      const pw = row.s.password;
+      if (!passwordHashCache.has(pw)) {
+        const hash = tracer
+          ? await tracer.measureBcrypt(() => bcrypt.hash(pw, BCRYPT_SALT_ROUNDS), 'staff_password')
+          : await bcrypt.hash(pw, BCRYPT_SALT_ROUNDS);
+        passwordHashCache.set(pw, hash);
+      } else {
+        tracer?.recordBcryptCacheHit();
+      }
+    }
+
+    const defaultJoiningDate = new Date().toISOString().split('T')[0];
+
+    const insertSingleWithSavepoint = async (row: PreparedStaffRow) => {
+      tracer?.startRow(row.rowNo);
       await client.query('SAVEPOINT staff_row');
       try {
-        const hash = await bcrypt.hash(s.password, BCRYPT_SALT_ROUNDS);
+        const hash = passwordHashCache.get(row.s.password)!;
         const user = await first(
           `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
            VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
-          [schoolId, identifier, loginEmail, loginPhone, hash]
+          [schoolId, row.identifier, row.loginEmail, row.loginPhone, hash]
         );
-        const roleId = roleIds.get(s.role);
-        if (roleId) await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.id, roleId]);
-
+        const roleId = refs.roleIds.get(row.s.role);
+        if (roleId) {
+          await client.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.id, roleId]);
+        }
         const staff = await first(
           `INSERT INTO staff_profiles (
              school_id, user_id, employee_code, first_name, last_name, gender, date_of_birth, blood_group,
@@ -184,37 +349,234 @@ export async function importStaff(schoolId: string, staffList: any[], actor?: Im
            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, TRUE)
            RETURNING id`,
           [
-            schoolId, user.id, s.code, s.firstName, s.lastName, s.gender, s.birthDate, s.bloodGroup,
-            s.qualification, s.joiningDate ?? new Date().toISOString().split('T')[0], s.phone, s.emergencyPhone, s.department, s.designation,
-            s.bankAccount, s.ifsc,
+            schoolId, user.id, row.s.code, row.s.firstName, row.s.lastName, row.s.gender, row.s.birthDate, row.s.bloodGroup,
+            row.s.qualification, row.s.joiningDate ?? defaultJoiningDate, row.s.phone, row.s.emergencyPhone,
+            row.s.department, row.s.designation, row.s.bankAccount, row.s.ifsc,
           ]
         );
-        await saveStaffDetails(client, staff.id, s.details);
-
-        // Bank details show in the Payroll activity log, like changes made on the Payroll screen
+        await saveStaffDetails(client, staff.id, row.s.details);
         if (actor) {
-          for (const [field, newValue] of [['bank_account_no', s.bankAccount], ['bank_ifsc', s.ifsc]] as const) {
+          for (const [field, newValue] of [['bank_account_no', row.s.bankAccount], ['bank_ifsc', row.s.ifsc]] as const) {
             if (!newValue) continue;
             await logActivity(client, { schoolId, userId: actor.userId, identifier: actor.identifier }, {
               action: 'BANK_UPDATE', entity: 'staff', staffId: staff.id, field, oldValue: null, newValue, details: { source: 'STAFF_UPLOAD' },
             });
           }
         }
-
-        const classProblem = await assignClass(client, schoolId, staff.id, s);
-        if (classProblem) rowWarnings.push(classProblem);
+        const resolved = resolveAssignmentWarning(refs, row.s);
+        if (resolved.classId && resolved.sectionId && row.s.isClassTeacher) {
+          await client.query(
+            `DELETE FROM staff_assignments WHERE class_id = $1 AND section_id = $2 AND assignment_type = 'CLASS_TEACHER'`,
+            [resolved.classId, resolved.sectionId]
+          );
+          await client.query(
+            `INSERT INTO staff_assignments (staff_id, class_id, section_id, assignment_type) VALUES ($1, $2, $3, 'CLASS_TEACHER')`,
+            [staff.id, resolved.classId, resolved.sectionId]
+          );
+        }
+        if (resolved.classId && resolved.sectionId && resolved.subjectId && refs.currentYearId) {
+          await client.query('INSERT INTO class_subjects (class_id, subject_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [resolved.classId, resolved.subjectId]);
+          await client.query(
+            'DELETE FROM teacher_subject_allocations WHERE class_id = $1 AND section_id = $2 AND subject_id = $3',
+            [resolved.classId, resolved.sectionId, resolved.subjectId]
+          );
+          await client.query(
+            `INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id) VALUES ($1, $2, $3, $4, $5)`,
+            [staff.id, resolved.classId, resolved.sectionId, resolved.subjectId, refs.currentYearId]
+          );
+        }
+        if (resolved.warning) row.rowWarnings.push(resolved.warning);
         await client.query('RELEASE SAVEPOINT staff_row');
         created++;
-        for (const w of rowWarnings) warnings.push(note(w));
+        for (const w of row.rowWarnings) warnings.push(makeNote(row.rowNo, row.s, w));
+        tracer?.endRow(row.rowNo);
       } catch (e: any) {
-        // A value the database refused concerns this row only; anything else stops the upload
-        if (!/^(22|23)/.test(String(e?.code ?? ''))) throw e;
+        if (!/^(22|23)/.test(String(e?.code ?? ''))) {
+          tracer?.recordError(e, { row_index: row.rowNo, phase: 'staff_row' });
+          throw e;
+        }
         await client.query('ROLLBACK TO SAVEPOINT staff_row');
-        skippedRows.push(note(e.code === '23505' ? 'This login, phone or email is already in use' : 'A value in this row could not be saved'));
+        tracer?.recordError(e, { row_index: row.rowNo, phase: 'staff_row_skipped' });
+        skippedRows.push(makeNote(row.rowNo, row.s, e.code === '23505' ? 'This login, phone or email is already in use' : 'A value in this row could not be saved'));
+        tracer?.endRow(row.rowNo);
+      }
+    };
+
+    // 5. Fast-path chunked multi-row writes with dynamic RETURNING ID mapping
+    for (const chunk of chunkArray(toInsert, 250)) {
+      await client.query('SAVEPOINT staff_chunk');
+      const chunkCreatedBefore = created;
+      const chunkWarningsBefore = warnings.length;
+      try {
+        // 5a. Batch INSERT users
+        const userParams: unknown[] = [];
+        for (const row of chunk) {
+          userParams.push(schoolId, row.identifier, row.loginEmail, row.loginPhone, passwordHashCache.get(row.s.password)!);
+        }
+        const usersRes = await client.query(
+          `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
+           SELECT v.school_id, v.identifier, v.email, v.phone, v.password_hash, TRUE
+             FROM (VALUES ${buildMultiRowValues(chunk.length, 5, ['::uuid', '', '', '', ''])})
+               AS v(school_id, identifier, email, phone, password_hash)
+           RETURNING id, identifier`,
+          userParams
+        );
+        const userIdByIdentifier = new Map<string, string>(
+          usersRes.rows.map((r: any) => [String(r.identifier).toLowerCase(), r.id])
+        );
+
+        // 5b. Batch INSERT user_roles
+        const rolePairs: Array<[string, string]> = [];
+        for (const row of chunk) {
+          const userId = userIdByIdentifier.get(row.identifier.toLowerCase());
+          const roleId = refs.roleIds.get(row.s.role);
+          if (userId && roleId) rolePairs.push([userId, roleId]);
+        }
+        if (rolePairs.length > 0) {
+          const roleParams: unknown[] = [];
+          for (const [uid, rid] of rolePairs) roleParams.push(uid, rid);
+          await client.query(
+            `INSERT INTO user_roles (user_id, role_id)
+             VALUES ${buildMultiRowValues(rolePairs.length, 2, ['::uuid', '::uuid'])}
+             ON CONFLICT DO NOTHING`,
+            roleParams
+          );
+        }
+
+        // 5c. Batch INSERT staff_profiles
+        const profileParams: unknown[] = [];
+        for (const row of chunk) {
+          const userId = userIdByIdentifier.get(row.identifier.toLowerCase())!;
+          profileParams.push(
+            schoolId, userId, row.s.code, row.s.firstName, row.s.lastName, row.s.gender,
+            row.s.birthDate, row.s.bloodGroup, row.s.qualification,
+            row.s.joiningDate ?? defaultJoiningDate, row.s.phone, row.s.emergencyPhone,
+            row.s.department, row.s.designation, row.s.bankAccount, row.s.ifsc
+          );
+        }
+        const staffRes = await client.query(
+          `INSERT INTO staff_profiles (
+             school_id, user_id, employee_code, first_name, last_name, gender, date_of_birth, blood_group,
+             qualification, joining_date, phone, emergency_phone, department, designation,
+             bank_account_no, bank_ifsc, is_active
+           )
+           SELECT v.school_id, v.user_id, v.employee_code, v.first_name, v.last_name, v.gender,
+                  v.date_of_birth, v.blood_group, v.qualification, v.joining_date, v.phone,
+                  v.emergency_phone, v.department, v.designation, v.bank_account_no, v.bank_ifsc, TRUE
+             FROM (VALUES ${buildMultiRowValues(chunk.length, 16, [
+               '::uuid', '::uuid', '', '', '', '', '::date', '', '', '::date', '', '', '', '', '', '',
+             ])}) AS v(
+               school_id, user_id, employee_code, first_name, last_name, gender, date_of_birth, blood_group,
+               qualification, joining_date, phone, emergency_phone, department, designation,
+               bank_account_no, bank_ifsc
+             )
+           RETURNING id, employee_code`,
+          profileParams
+        );
+        const staffIdByCode = new Map<string, string>(
+          staffRes.rows.map((r: any) => [String(r.employee_code).toLowerCase(), r.id])
+        );
+
+        // 5d. Child tables: staff_details, activity log, and batched class/subject assignments
+        const classTeacherBySection = new Map<string, { staffId: string; classId: string; sectionId: string }>();
+        const subjectAllocByKey = new Map<string, { staffId: string; classId: string; sectionId: string; subjectId: string }>();
+        const classSubjectPairs = new Map<string, [string, string]>();
+
+        for (const row of chunk) {
+          tracer?.startRow(row.rowNo);
+          const staffId = staffIdByCode.get(row.s.code.toLowerCase())!;
+          await saveStaffDetails(client, staffId, row.s.details);
+          if (actor) {
+            for (const [field, newValue] of [['bank_account_no', row.s.bankAccount], ['bank_ifsc', row.s.ifsc]] as const) {
+              if (!newValue) continue;
+              await logActivity(client, { schoolId, userId: actor.userId, identifier: actor.identifier }, {
+                action: 'BANK_UPDATE', entity: 'staff', staffId, field, oldValue: null, newValue, details: { source: 'STAFF_UPLOAD' },
+              });
+            }
+          }
+          const resolved = resolveAssignmentWarning(refs, row.s);
+          if (resolved.classId && resolved.sectionId && row.s.isClassTeacher) {
+            classTeacherBySection.set(`${resolved.classId}|${resolved.sectionId}`, {
+              staffId, classId: resolved.classId, sectionId: resolved.sectionId,
+            });
+          }
+          if (resolved.classId && resolved.sectionId && resolved.subjectId && refs.currentYearId) {
+            classSubjectPairs.set(`${resolved.classId}|${resolved.subjectId}`, [resolved.classId, resolved.subjectId]);
+            subjectAllocByKey.set(`${resolved.classId}|${resolved.sectionId}|${resolved.subjectId}`, {
+              staffId, classId: resolved.classId, sectionId: resolved.sectionId, subjectId: resolved.subjectId,
+            });
+          }
+          if (resolved.warning) row.rowWarnings.push(resolved.warning);
+          created++;
+          for (const w of row.rowWarnings) warnings.push(makeNote(row.rowNo, row.s, w));
+          tracer?.endRow(row.rowNo);
+        }
+
+        if (classTeacherBySection.size > 0) {
+          const items = [...classTeacherBySection.values()];
+          await client.query(
+            `DELETE FROM staff_assignments sa
+              USING UNNEST($1::uuid[], $2::uuid[]) AS t(class_id, section_id)
+              WHERE sa.class_id = t.class_id AND sa.section_id = t.section_id AND sa.assignment_type = 'CLASS_TEACHER'`,
+            [items.map((x) => x.classId), items.map((x) => x.sectionId)]
+          );
+          const params: unknown[] = [];
+          for (const x of items) params.push(x.staffId, x.classId, x.sectionId);
+          await client.query(
+            `INSERT INTO staff_assignments (staff_id, class_id, section_id, assignment_type)
+             SELECT v.staff_id, v.class_id, v.section_id, 'CLASS_TEACHER'
+               FROM (VALUES ${buildMultiRowValues(items.length, 3, ['::uuid', '::uuid', '::uuid'])})
+                 AS v(staff_id, class_id, section_id)`,
+            params
+          );
+        }
+
+        if (classSubjectPairs.size > 0) {
+          const pairs = [...classSubjectPairs.values()];
+          const params: unknown[] = [];
+          for (const [cid, sid] of pairs) params.push(cid, sid);
+          await client.query(
+            `INSERT INTO class_subjects (class_id, subject_id)
+             VALUES ${buildMultiRowValues(pairs.length, 2, ['::uuid', '::uuid'])}
+             ON CONFLICT DO NOTHING`,
+            params
+          );
+        }
+
+        if (subjectAllocByKey.size > 0 && refs.currentYearId) {
+          const items = [...subjectAllocByKey.values()];
+          await client.query(
+            `DELETE FROM teacher_subject_allocations tsa
+              USING UNNEST($1::uuid[], $2::uuid[], $3::uuid[]) AS t(class_id, section_id, subject_id)
+              WHERE tsa.class_id = t.class_id AND tsa.section_id = t.section_id AND tsa.subject_id = t.subject_id`,
+            [items.map((x) => x.classId), items.map((x) => x.sectionId), items.map((x) => x.subjectId)]
+          );
+          const params: unknown[] = [];
+          for (const x of items) params.push(x.staffId, x.classId, x.sectionId, x.subjectId, refs.currentYearId);
+          await client.query(
+            `INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id)
+             VALUES ${buildMultiRowValues(items.length, 5, ['::uuid', '::uuid', '::uuid', '::uuid', '::uuid'])}`,
+            params
+          );
+        }
+
+        await client.query('RELEASE SAVEPOINT staff_chunk');
+      } catch (e: any) {
+        if (!/^(22|23)/.test(String(e?.code ?? ''))) {
+          tracer?.recordError(e, { row_index: chunk[0]?.rowNo ?? null, phase: 'staff_chunk' });
+          throw e;
+        }
+        await client.query('ROLLBACK TO SAVEPOINT staff_chunk');
+        created = chunkCreatedBefore;
+        warnings.length = chunkWarningsBefore;
+        for (const row of chunk) {
+          await insertSingleWithSavepoint(row);
+        }
       }
     }
 
     await client.query('COMMIT');
+    tracer?.setOutcomeCounts({ created, skipped: skippedRows.length });
     return { success: true, total: staffList.length, created, skipped: skippedRows.length, skippedRows, warnings };
   } catch (err) {
     await client.query('ROLLBACK');
@@ -222,40 +584,4 @@ export async function importStaff(schoolId: string, staffList: any[], actor?: Im
   } finally {
     client.release();
   }
-}
-
-/** Sets class teacher and subject teacher. Returns what could not be assigned, or null. */
-async function assignClass(client: { query: (q: string, p: any[]) => Promise<any> }, schoolId: string, staffId: string, s: CleanRow): Promise<string | null> {
-  if (!s.className && !s.sectionName) {
-    return s.subjectName || s.isClassTeacher ? 'Class and section are blank, so no class or subject was assigned' : null;
-  }
-  if (!s.className || !s.sectionName) return 'Both class and section are needed, so no class was assigned';
-  const first = async (sql: string, params: any[]) => (await client.query(sql, params)).rows[0];
-
-  const cls = await first('SELECT id FROM classes WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1', [schoolId, s.className]);
-  if (!cls) return `Class "${s.className}" was not found, so no class was assigned`;
-  const sec = await first('SELECT id FROM sections WHERE class_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1', [cls.id, s.sectionName]);
-  if (!sec) return `Section "${s.sectionName}" was not found in class "${s.className}", so no class was assigned`;
-
-  if (s.isClassTeacher) {
-    await client.query(`DELETE FROM staff_assignments WHERE class_id = $1 AND section_id = $2 AND assignment_type = 'CLASS_TEACHER'`, [cls.id, sec.id]);
-    await client.query(
-      `INSERT INTO staff_assignments (staff_id, class_id, section_id, assignment_type) VALUES ($1, $2, $3, 'CLASS_TEACHER')`,
-      [staffId, cls.id, sec.id]
-    );
-  }
-  if (!s.subjectName) return null;
-
-  const subject = await first('SELECT id FROM subjects WHERE school_id = $1 AND LOWER(TRIM(name)) = LOWER($2) LIMIT 1', [schoolId, s.subjectName]);
-  if (!subject) return `Subject "${s.subjectName}" was not found, so no subject was assigned`;
-  const year = await first('SELECT id FROM academic_years WHERE school_id = $1 ORDER BY is_current DESC LIMIT 1', [schoolId]);
-  if (!year) return 'The school has no session yet, so no subject was assigned';
-
-  await client.query('INSERT INTO class_subjects (class_id, subject_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [cls.id, subject.id]);
-  await client.query('DELETE FROM teacher_subject_allocations WHERE class_id = $1 AND section_id = $2 AND subject_id = $3', [cls.id, sec.id, subject.id]);
-  await client.query(
-    `INSERT INTO teacher_subject_allocations (staff_id, class_id, section_id, subject_id, academic_year_id) VALUES ($1, $2, $3, $4, $5)`,
-    [staffId, cls.id, sec.id, subject.id, year.id]
-  );
-  return null;
 }
