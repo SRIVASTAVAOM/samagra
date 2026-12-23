@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { apiRequest } from '@/lib/api';
 import StatusDialog, { type StatusTarget } from '../_components/StatusDialog';
 import {
-  Card, Empty, Notice, PageTitle, StatusBadge, Tabs, btnGhost, errText, fmtDate, inputCls, num, qs, useMg,
+  Card, Empty, Mark, Notice, PageTitle, StatusBadge, StatusButton, Tabs, btnGhost, errText, fmtDate, inputCls, num, qs, useMg,
 } from '../_components/shared';
 
 type Status = 'ACTIVE' | 'NEW' | 'TC' | 'LEFT' | 'INACTIVE' | 'ALL';
@@ -62,15 +62,15 @@ function StudentsPage() {
   const exitLabel = (r: Row) => r.exit_status === 'TC' ? 'TC' : r.exit_status === 'LEFT' ? 'Left' : r.exit_status === 'PASSED_OUT' ? 'Passed out' : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PageTitle title="Students" sub="Students in this session. Making a student inactive stops their login immediately." />
       <Tabs<Status> value={status} onChange={(v) => { setStatus(v); setPage(1); }} items={[
         { value: 'ACTIVE', label: 'Active' }, { value: 'NEW', label: 'New admission' }, { value: 'TC', label: 'TC' },
         { value: 'LEFT', label: 'Left / passed out' }, { value: 'INACTIVE', label: 'Inactive' }, { value: 'ALL', label: 'All' },
       ]} />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <input className={`${inputCls} sm:col-span-2`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, admission no. or father name" />
-        <select className={inputCls} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
+        <input className={`${inputCls} sm:col-span-2`} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search students" placeholder="Search by name, admission no. or father name" />
+        <select aria-label="Class" className={inputCls} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
           <option value="">All classes</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
@@ -80,40 +80,39 @@ function StudentsPage() {
 
       {rows && (
         <>
-          <div className="text-sm text-slate-600"><b className="text-slate-900">{num(total)}</b> students</div>
+          <div className="text-sm text-slate-600"><b className="text-slate-900 tabular-nums">{num(total)}</b> students</div>
           <Card className="overflow-hidden">
             {rows.length === 0 ? <Empty>No students found</Empty> : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-slate-200">
                 {rows.map((r) => (
-                  <li key={r.id} className="p-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
-                    <div className="flex-1 min-w-[12rem]">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                  <li key={r.id} className="px-4 py-3.5 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.5fr)_minmax(0,.7fr)_minmax(0,1fr)_6rem_8.5rem] items-center gap-x-4 gap-y-2.5">
+                    <div className="col-span-2 md:col-span-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-slate-900">{r.name}</span>
-                        {r.is_new_admission && !r.exit_status && <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">NEW</span>}
-                        {exitLabel(r) && <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700">{exitLabel(r)}{r.exit_date ? ` · ${fmtDate(r.exit_date)}` : ''}</span>}
+                        {r.is_new_admission && !r.exit_status && <Mark tone="emerald">New</Mark>}
+                        {exitLabel(r) && <Mark tone="amber">{exitLabel(r)}{r.exit_date ? `, ${fmtDate(r.exit_date)}` : ''}</Mark>}
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        <span className="font-mono">{r.adm_no}</span> · {r.class}{r.section ? ` - ${r.section}` : ''}
-                        {r.father_name ? ` · ${r.father_name}` : ''}
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        Admission: {fmtDate(r.admission_date)}{r.phone ? <> · <a href={`tel:${r.phone}`} className="text-indigo-600">{r.phone}</a></> : null}
-                      </div>
+                      <div className="text-sm text-slate-600 mt-0.5">{[r.adm_no, r.father_name].filter(Boolean).join(', ')}</div>
                     </div>
-                    <StatusBadge active={r.is_active} />
-                    <button className={`${r.is_active ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer`}
-                      onClick={() => { setNotice(null); setTarget({ url: `/management/students/${r.id}/status`, name: r.name, ref: r.adm_no, kind: 'Student', isActive: r.is_active }); }}>
-                      {r.is_active ? 'Make inactive' : 'Make active'}
-                    </button>
+                    <div className="text-sm font-medium text-slate-900">{r.class}{r.section ? ` - ${r.section}` : ''}</div>
+                    <div className="text-sm text-slate-600 justify-self-end text-right md:justify-self-start md:text-left">
+                      {r.phone && <a href={`tel:${r.phone}`} className="text-blue-700 hover:underline">{r.phone}</a>}
+                      <div>Admitted {fmtDate(r.admission_date)}</div>
+                    </div>
+                    <div><StatusBadge active={r.is_active} /></div>
+                    <div className="justify-self-end">
+                      <StatusButton active={r.is_active} name={r.name}
+                        onClick={() => { setNotice(null); setTarget({ url: `/management/students/${r.id}/status`, name: r.name, ref: r.adm_no, kind: 'Student', isActive: r.is_active }); }} />
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </Card>
           {pages > 1 && (
-            <div className="flex items-center justify-center gap-2 text-xs">
+            <div className="flex items-center justify-center gap-3 text-sm">
               <button className={btnGhost} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-              <span className="text-slate-500">Page {page} / {pages}</span>
+              <span className="text-slate-600 tabular-nums">Page {page} / {pages}</span>
               <button className={btnGhost} disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
             </div>
           )}
