@@ -125,7 +125,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
           <main className="flex-1 p-3 sm:p-5 pb-24 md:pb-6 max-w-7xl w-full mx-auto">
             {error ? <div className="p-3 rounded-lg border bg-rose-50 border-rose-200 text-xs text-rose-700">{error}</div> : (me && sessionId ? children : (
-              <div className="py-16 text-center text-sm text-slate-400">{me ? 'Is school mein abhi koi session nahi hai' : 'Loading...'}</div>
+              <div className="py-16 text-center text-sm text-slate-400">{me ? 'This school has no session yet' : 'Loading...'}</div>
             ))}
           </main>
         </div>

@@ -54,7 +54,7 @@ export const errText = (e: unknown) => {
     const details = Array.isArray(e.details) && e.details.length ? `: ${e.details.join('; ')}` : '';
     return `${e.message}${details}`;
   }
-  return e instanceof Error ? e.message : 'Kuch galat hua';
+  return e instanceof Error ? e.message : 'Something went wrong';
 };
 
 export const inputCls = 'w-full text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none';

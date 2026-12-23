@@ -823,7 +823,7 @@ class _UploadMaterialDialogState extends State<_UploadMaterialDialog> {
                       },
                       icon: const Icon(Icons.add_a_photo_outlined, size: 14),
                       label: const Text(
-                        'Device / Camera se File Chunein',
+                        'Choose File from Device / Camera',
                         style: TextStyle(fontSize: 11),
                       ),
                       style: OutlinedButton.styleFrom(

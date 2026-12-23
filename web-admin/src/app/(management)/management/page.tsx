@@ -48,7 +48,7 @@ export default function ManagementDashboard() {
 
   return (
     <div className="space-y-5">
-      <PageTitle title={`Namaste${me?.full_name ? `, ${me.full_name}` : ''}`} sub={data ? `Session ${data.session.label} ka overview` : 'Loading...'} />
+      <PageTitle title={`Welcome${me?.full_name ? `, ${me.full_name}` : ''}`} sub={data ? `Overview of session ${data.session.label}` : 'Loading...'} />
       {error && <Notice kind="error">{error}</Notice>}
 
       {data && (
@@ -78,16 +78,16 @@ export default function ManagementDashboard() {
             <section>
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Fees</h2>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <Stat label="Aaj ki collection" value={rupees(f.today.amount)} hint={`${num(f.today.receipts)} receipts · ${fmtDate(f.asOf)}`} tone="emerald" onClick={() => go('/management/fees')} />
-                <Stat label="Is mahine" value={rupees(f.month.amount)} hint={`${num(f.month.receipts)} receipts`} tone="emerald" onClick={() => go('/management/fees')} />
-                <Stat label="Overdue (aaj tak)" value={rupees(f.overdue.amount)} hint={`${num(f.overdue.students)} students`} tone="rose" onClick={() => go('/management/fees?tab=defaulters')} />
-                <Stat label="Session baaki" value={rupees(f.session.balance)} hint={`${paidPct}% collected`} tone="amber" onClick={() => go('/management/fees?tab=dues')} />
+                <Stat label="Today's collection" value={rupees(f.today.amount)} hint={`${num(f.today.receipts)} receipts · ${fmtDate(f.asOf)}`} tone="emerald" onClick={() => go('/management/fees')} />
+                <Stat label="This month" value={rupees(f.month.amount)} hint={`${num(f.month.receipts)} receipts`} tone="emerald" onClick={() => go('/management/fees')} />
+                <Stat label="Overdue (till today)" value={rupees(f.overdue.amount)} hint={`${num(f.overdue.students)} students`} tone="rose" onClick={() => go('/management/fees?tab=defaulters')} />
+                <Stat label="Session balance" value={rupees(f.session.balance)} hint={`${paidPct}% collected`} tone="amber" onClick={() => go('/management/fees?tab=dues')} />
               </div>
               <Card className="p-4 mt-2.5">
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600 mb-2">
                   <span>Session fee: <b className="text-slate-900">{rupees(f.session.net)}</b></span>
                   <span>Collected: <b className="text-emerald-700">{rupees(f.session.paid)}</b></span>
-                  <span>Baaki: <b className="text-amber-700">{rupees(f.session.balance)}</b></span>
+                  <span>Balance: <b className="text-amber-700">{rupees(f.session.balance)}</b></span>
                 </div>
                 <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden" role="img" aria-label={`${paidPct}% collected`}>
                   <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, paidPct)}%` }} />
@@ -131,7 +131,7 @@ export default function ManagementDashboard() {
                       ))}
                     </tr>
                   )}
-                  {classes.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">Is session mein koi student enrolled nahi hai</td></tr>}
+                  {classes.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No students enrolled in this session</td></tr>}
                 </tbody>
               </table>
             </Card>

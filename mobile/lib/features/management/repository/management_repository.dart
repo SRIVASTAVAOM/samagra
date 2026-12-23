@@ -37,8 +37,8 @@ class ManagementRepository {
       }
       if (msg == null || msg.isEmpty) {
         msg = e.type == DioExceptionType.connectionError || e.type == DioExceptionType.connectionTimeout
-            ? 'Internet ya server se connection nahi ho paya'
-            : 'Kuch galat hua';
+            ? 'Could not connect to the internet or server'
+            : 'Something went wrong';
       }
       return ManagementApiException(msg, e.response?.statusCode);
     }

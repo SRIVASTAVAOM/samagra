@@ -103,7 +103,7 @@ class _CollectionTabState extends State<_CollectionTab> {
 
   Future<void> _load() async {
     if (from.compareTo(to) > 0) {
-      setState(() => error = '"From" date "To" se pehle honi chahiye');
+      setState(() => error = '"From" date must be on or before "To" date');
       return;
     }
     setState(() => error = null);
@@ -129,8 +129,8 @@ class _CollectionTabState extends State<_CollectionTab> {
         Wrap(spacing: 8, runSpacing: 6, children: [
           _DateButton(label: 'From', value: from, onChanged: (v) { setState(() => from = v); _load(); }),
           _DateButton(label: 'To', value: to, onChanged: (v) { setState(() => to = v); _load(); }),
-          TextButton(onPressed: () { setState(() { from = todayIso(); to = todayIso(); }); _load(); }, child: const Text('Aaj')),
-          TextButton(onPressed: () { setState(() { from = monthStartIso(); to = todayIso(); }); _load(); }, child: const Text('Is mahine')),
+          TextButton(onPressed: () { setState(() { from = todayIso(); to = todayIso(); }); _load(); }, child: const Text('Today')),
+          TextButton(onPressed: () { setState(() { from = monthStartIso(); to = todayIso(); }); _load(); }, child: const Text('This month')),
         ]),
         if (error != null) ErrorBox(error!, onRetry: _load),
         if (d == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -143,9 +143,9 @@ class _CollectionTabState extends State<_CollectionTab> {
             StatCard(label: 'UPI / Card / NEFT', value: rupees(sum('upi_card_neft'))),
             StatCard(label: 'Online', value: rupees(sum('online'))),
           ]),
-          const SectionTitle('Din-wise'),
+          const SectionTitle('Day-wise'),
           if (days.isEmpty)
-            const ListCard(children: [EmptyBox('Is samay mein koi collection nahi')])
+            const ListCard(children: [EmptyBox('No collection in this period')])
           else
             ListCard(
               children: days
@@ -224,7 +224,7 @@ class _DuesTabState extends State<_DuesTab> {
       child: ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), children: [
         Align(
           alignment: Alignment.centerLeft,
-          child: _DateButton(label: 'Overdue tak:', value: asOf, onChanged: (v) { setState(() => asOf = v); _load(); }),
+          child: _DateButton(label: 'Overdue as of:', value: asOf, onChanged: (v) { setState(() => asOf = v); _load(); }),
         ),
         if (error != null) ErrorBox(error!, onRetry: _load),
         if (d == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -233,12 +233,12 @@ class _DuesTabState extends State<_DuesTab> {
           StatGrid(children: [
             StatCard(label: 'Session fee', value: rupees(t['net']), hint: '${count(t['students'])} students'),
             StatCard(label: 'Collected', value: rupees(t['paid']), color: AppColors.success),
-            StatCard(label: 'Baaki', value: rupees(t['balance']), color: AppColors.warning),
+            StatCard(label: 'Balance', value: rupees(t['balance']), color: AppColors.warning),
             StatCard(label: 'Overdue', value: rupees(t['overdue']), hint: '${count(t['defaulters'])} students', color: AppColors.error),
           ]),
-          const SectionTitle('Class-wise (tap karke defaulters dekhein)'),
+          const SectionTitle('Class-wise (tap to see defaulters)'),
           if (classes.isEmpty)
-            const ListCard(children: [EmptyBox('Is session mein koi fee data nahi')])
+            const ListCard(children: [EmptyBox('No fee data in this session')])
           else
             ListCard(
               children: classes
@@ -246,7 +246,7 @@ class _DuesTabState extends State<_DuesTab> {
                         onTap: () => widget.onClass(c['class_id'].toString()),
                         title: Text('${c['class']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
-                          'Fee ${rupees(c['net'])} · Paid ${rupees(c['paid'])} (${c['paid_percent'] ?? 0}%)\nBaaki ${rupees(c['balance'])} · ${count(c['defaulters'])} defaulters',
+                          'Fee ${rupees(c['net'])} · Paid ${rupees(c['paid'])} (${c['paid_percent'] ?? 0}%)\nBalance ${rupees(c['balance'])} · ${count(c['defaulters'])} defaulters',
                           style: const TextStyle(fontSize: 11),
                         ),
                         isThreeLine: true,
@@ -309,14 +309,14 @@ class _DefaultersTabState extends State<_DefaultersTab> {
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           DropdownButton<String?>(
             value: classes.any((c) => c['id'].toString() == classId) ? classId : null,
-            hint: const Text('Sab classes'),
+            hint: const Text('All classes'),
             items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('Sab classes')),
+              const DropdownMenuItem<String?>(value: null, child: Text('All classes')),
               ...classes.map((c) => DropdownMenuItem<String?>(value: c['id'].toString(), child: Text('${c['name']}'))),
             ],
             onChanged: (v) { setState(() => classId = v); _load(); },
           ),
-          _DateButton(label: 'Tak:', value: asOf, onChanged: (v) { setState(() => asOf = v); _load(); }),
+          _DateButton(label: 'As of:', value: asOf, onChanged: (v) { setState(() => asOf = v); _load(); }),
         ]),
         if (error != null) ErrorBox(error!, onRetry: _load),
         if (list == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -327,7 +327,7 @@ class _DefaultersTabState extends State<_DefaultersTab> {
                 style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.slate700)),
           ),
           if (list.isEmpty)
-            const ListCard(children: [EmptyBox('Koi defaulter nahi')])
+            const ListCard(children: [EmptyBox('No defaulters')])
           else
             ListCard(
               children: list.map((r) {

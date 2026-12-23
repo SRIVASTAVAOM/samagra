@@ -14,10 +14,10 @@ class ManagementLogsView extends StatefulWidget {
 
 class _ManagementLogsViewState extends State<ManagementLogsView> {
   static const _action = {
-    'INACTIVE': 'Inactive kiya',
-    'ACTIVE': 'Active kiya',
-    'CREATE': 'ID banayi',
-    'UPDATE': 'Details badli',
+    'INACTIVE': 'Made inactive',
+    'ACTIVE': 'Made active',
+    'CREATE': 'ID created',
+    'UPDATE': 'Details updated',
     'PASSWORD_RESET': 'Password reset',
   };
   static const _type = {'STUDENT': 'Student', 'STAFF': 'Staff', 'ADMIN': 'Admin ID', 'MANAGEMENT': 'Management ID'};
@@ -52,7 +52,7 @@ class _ManagementLogsViewState extends State<ManagementLogsView> {
         const SizedBox(height: 8),
         ChoiceChips(
           value: filter,
-          items: const {'ALL': 'Sab', 'STUDENT': 'Students', 'STAFF': 'Staff', 'ADMIN': 'Admin IDs', 'MANAGEMENT': 'Management IDs'},
+          items: const {'ALL': 'All', 'STUDENT': 'Students', 'STAFF': 'Staff', 'ADMIN': 'Admin IDs', 'MANAGEMENT': 'Management IDs'},
           onChanged: (v) {
             setState(() => filter = v);
             _load();
@@ -63,7 +63,7 @@ class _ManagementLogsViewState extends State<ManagementLogsView> {
         if (list == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (list != null)
           list.isEmpty
-              ? const ListCard(children: [EmptyBox('Abhi koi entry nahi')])
+              ? const ListCard(children: [EmptyBox('No entries yet')])
               : ListCard(
                   children: list.map((r) {
                     final action = r['action']?.toString() ?? '';

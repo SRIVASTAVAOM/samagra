@@ -27,15 +27,15 @@ export default function AdminsPage() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Admin IDs" sub="School ke admin login. Inactive karne par login turant band ho jata hai." />
+      <PageTitle title="Admin IDs" sub="School admin logins. Making one inactive stops its login immediately." />
       {rows && activeCount <= 1 && (
-        <Notice kind="info">School mein sirf {activeCount} active admin hai. Use inactive karne se pehle warning aayegi.</Notice>
+        <Notice kind="info">The school has only {activeCount} active admin. You will see a warning before making it inactive.</Notice>
       )}
       {error && <Notice kind="error">{error}</Notice>}
       {notice && <Notice kind="ok">{notice}</Notice>}
       {rows && (
         <Card className="overflow-hidden">
-          {rows.length === 0 ? <Empty>Koi admin ID nahi</Empty> : (
+          {rows.length === 0 ? <Empty>No admin IDs</Empty> : (
             <ul className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <li key={r.id} className="p-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
@@ -52,7 +52,7 @@ export default function AdminsPage() {
                   <StatusBadge active={r.is_active} />
                   <button className={`${r.is_active ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer`}
                     onClick={() => { setNotice(null); setTarget({ url: `/management/admins/${r.id}/status`, name: r.name, ref: r.identifier, kind: 'Admin ID', isActive: r.is_active }); }}>
-                    {r.is_active ? 'Inactive karo' : 'Active karo'}
+                    {r.is_active ? 'Make inactive' : 'Make active'}
                   </button>
                 </li>
               ))}

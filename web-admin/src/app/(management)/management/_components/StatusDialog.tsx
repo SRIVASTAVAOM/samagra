@@ -34,7 +34,7 @@ export default function StatusDialog({ target, onClose, onDone }: {
         method: 'PATCH',
         body: JSON.stringify({ isActive: next, reason: reason.trim() || undefined, confirmLastAdmin: confirmLastAdmin || undefined }),
       });
-      onDone(`${target.name} ${next ? 'active' : 'inactive'} ho gaya`);
+      onDone(`${target.name} is now ${next ? 'active' : 'inactive'}`);
     } catch (e) {
       if (e instanceof ApiError && e.statusCode === 409 && !confirmLastAdmin) setLastAdminWarning(e.message);
       else setError(errText(e));
@@ -53,36 +53,36 @@ export default function StatusDialog({ target, onClose, onDone }: {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-black text-slate-900">Aakhri admin!</h3>
+                <h3 className="text-base font-black text-slate-900">Last admin!</h3>
                 <p className="text-sm text-slate-600 mt-1">{lastAdminWarning}</p>
-                <p className="text-sm text-slate-600 mt-2">Kya phir bhi <b>{target.name}</b> ko inactive karna hai?</p>
+                <p className="text-sm text-slate-600 mt-2">Do you still want to make <b>{target.name}</b> inactive?</p>
               </div>
             </div>
             {error && <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
             <div className="flex justify-end gap-2 pt-1">
-              <button className={btnGhost} onClick={onClose} disabled={busy}>Nahi, rehne do</button>
+              <button className={btnGhost} onClick={onClose} disabled={busy}>No, keep active</button>
               <button className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer disabled:opacity-50"
-                onClick={() => send(true)} disabled={busy}>{busy ? 'Ho raha hai...' : 'Haan, phir bhi inactive karo'}</button>
+                onClick={() => send(true)} disabled={busy}>{busy ? 'Please wait...' : 'Yes, make inactive'}</button>
             </div>
           </>
         ) : (
           <>
             <h3 className="text-base font-black text-slate-900">
-              {target.kind} ko {next ? 'active' : 'inactive'} karein?
+              Make this {target.kind} {next ? 'active' : 'inactive'}?
             </h3>
             <p className="text-sm text-slate-700">
               <b>{target.name}</b>{target.ref ? <span className="text-slate-500"> ({target.ref})</span> : null}
             </p>
             <input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)" maxLength={500} />
             <p className="text-[11px] text-slate-500">
-              {next ? 'Active karte hi yeh login phir se chalne lagega.' : 'Inactive karte hi iska login turant band ho jayega. Yeh badlav log mein likha jayega.'}
+              {next ? 'This login will start working again immediately.' : 'This login will stop working immediately. The change will be recorded in the log.'}
             </p>
             {error && <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
             <div className="flex justify-end gap-2 pt-1">
               <button className={btnGhost} onClick={onClose} disabled={busy}>Cancel</button>
               <button onClick={() => send(false)} disabled={busy}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${next ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'}`}>
-                {busy ? 'Ho raha hai...' : next ? 'Active karo' : 'Inactive karo'}
+                {busy ? 'Please wait...' : next ? 'Make active' : 'Make inactive'}
               </button>
             </div>
           </>

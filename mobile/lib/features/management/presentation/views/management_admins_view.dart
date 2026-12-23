@@ -60,13 +60,13 @@ class _ManagementAdminsViewState extends State<ManagementAdminsView> {
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 24), children: [
         const Text('Admin IDs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.slate900)),
-        const Text('Inactive karne par login turant band ho jata hai.', style: TextStyle(fontSize: 12, color: AppColors.slate500)),
+        const Text('Making an admin inactive stops their login immediately.', style: TextStyle(fontSize: 12, color: AppColors.slate500)),
         if (list != null && activeCount <= 1)
           Container(
             margin: const EdgeInsets.only(top: 10),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: AppColors.warningLight, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.warningBorder)),
-            child: Text('School mein sirf $activeCount active admin hai. Use inactive karne se pehle warning aayegi.',
+            child: Text('The school has only $activeCount active admin. You will see a warning before making it inactive.',
                 style: const TextStyle(fontSize: 12, color: AppColors.warning)),
           ),
         if (error != null) ErrorBox(error!, onRetry: _load),
@@ -74,7 +74,7 @@ class _ManagementAdminsViewState extends State<ManagementAdminsView> {
         if (list == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (list != null)
           list.isEmpty
-              ? const ListCard(children: [EmptyBox('Koi admin ID nahi')])
+              ? const ListCard(children: [EmptyBox('No admin IDs')])
               : ListCard(
                   children: list.map((r) {
                     final active = r['is_active'] == true;
@@ -97,7 +97,7 @@ class _ManagementAdminsViewState extends State<ManagementAdminsView> {
                           TextButton(
                             onPressed: () => _toggle(r),
                             style: TextButton.styleFrom(foregroundColor: active ? AppColors.error : AppColors.success, visualDensity: VisualDensity.compact),
-                            child: Text(active ? 'Inactive karo' : 'Active karo', style: const TextStyle(fontSize: 12)),
+                            child: Text(active ? 'Make inactive' : 'Make active', style: const TextStyle(fontSize: 12)),
                           ),
                         ]),
                       ]),

@@ -129,7 +129,7 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
             'TC': 'TC',
             'LEFT': 'Left',
             'INACTIVE': 'Inactive',
-            'ALL': 'Sab',
+            'ALL': 'All',
           },
           onChanged: (v) {
             setState(() => status = v);
@@ -139,7 +139,7 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
         const SizedBox(height: 8),
         TextField(
           decoration: InputDecoration(
-            hintText: 'Naam, admission no. ya father name',
+            hintText: 'Name, admission no. or father name',
             prefixIcon: const Icon(Icons.search),
             isDense: true,
             filled: true,
@@ -156,9 +156,9 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
         DropdownButton<String?>(
           isExpanded: true,
           value: classes.any((c) => c['id'].toString() == classId) ? classId : null,
-          hint: const Text('Sab classes'),
+          hint: const Text('All classes'),
           items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('Sab classes')),
+            const DropdownMenuItem<String?>(value: null, child: Text('All classes')),
             ...classes.map((c) => DropdownMenuItem<String?>(value: c['id'].toString(), child: Text('${c['name']}'))),
           ],
           onChanged: (v) {
@@ -172,7 +172,7 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
           child: Text('${count(total)} students', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.slate700)),
         ),
         if (rows.isEmpty && !loading)
-          const ListCard(children: [EmptyBox('Koi student nahi mila')])
+          const ListCard(children: [EmptyBox('No students found')])
         else
           ListCard(
             children: rows.map((r) {
@@ -202,7 +202,7 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
                     TextButton(
                       onPressed: () => _toggle(r),
                       style: TextButton.styleFrom(foregroundColor: active ? AppColors.error : AppColors.success, visualDensity: VisualDensity.compact),
-                      child: Text(active ? 'Inactive karo' : 'Active karo', style: const TextStyle(fontSize: 12)),
+                      child: Text(active ? 'Make inactive' : 'Make active', style: const TextStyle(fontSize: 12)),
                     ),
                   ]),
                 ]),
@@ -213,7 +213,7 @@ class _ManagementStudentsViewState extends State<ManagementStudentsView> {
         if (!loading && rows.length < total)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: OutlinedButton(onPressed: _more, child: Text('Aur dikhao (${count(total - rows.length)} baaki)')),
+            child: OutlinedButton(onPressed: _more, child: Text('Show more (${count(total - rows.length)} left)')),
           ),
       ]),
     );

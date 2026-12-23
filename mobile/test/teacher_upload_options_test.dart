@@ -63,8 +63,8 @@ void main() {
       // Verify the 2 required options are displayed
       expect(find.byKey(const Key('doc_picker_device_option')), findsOneWidget);
       expect(find.byKey(const Key('doc_picker_camera_option')), findsOneWidget);
-      expect(find.text('Device / Gallery se Chunein (Files & Gallery)'), findsOneWidget);
-      expect(find.text('Camera se Photo Kheenche (Take Photo)'), findsOneWidget);
+      expect(find.text('Choose from Device / Gallery (Files & Gallery)'), findsOneWidget);
+      expect(find.text('Take Photo with Camera'), findsOneWidget);
 
       // Close bottom sheet via its specific Cancel button
       final bottomSheetCancelFinder = find.descendant(
@@ -126,8 +126,8 @@ void main() {
       // Verify the 2 required options are displayed
       expect(find.byKey(const Key('doc_picker_device_option')), findsOneWidget);
       expect(find.byKey(const Key('doc_picker_camera_option')), findsOneWidget);
-      expect(find.text('Device / Gallery se Chunein (Files & Gallery)'), findsOneWidget);
-      expect(find.text('Camera se Photo Kheenche (Take Photo)'), findsOneWidget);
+      expect(find.text('Choose from Device / Gallery (Files & Gallery)'), findsOneWidget);
+      expect(find.text('Take Photo with Camera'), findsOneWidget);
 
       // Close bottom sheet
       final bottomSheetCancelFinder = find.descendant(
@@ -196,7 +196,7 @@ void main() {
       // Verify dialog is open and has picker button
       expect(find.text('Upload Study Material'), findsOneWidget);
       expect(find.byKey(const Key('material_pick_file_btn')), findsOneWidget);
-      expect(find.text('Device / Camera se File Chunein'), findsOneWidget);
+      expect(find.text('Choose File from Device / Camera'), findsOneWidget);
 
       // Tap picker button
       await tester.tap(find.byKey(const Key('material_pick_file_btn')));
@@ -205,8 +205,8 @@ void main() {
       // Verify both options are shown
       expect(find.byKey(const Key('doc_picker_device_option')), findsOneWidget);
       expect(find.byKey(const Key('doc_picker_camera_option')), findsOneWidget);
-      expect(find.text('Device / Gallery se Chunein (Files & Gallery)'), findsOneWidget);
-      expect(find.text('Camera se Photo Kheenche (Take Photo)'), findsOneWidget);
+      expect(find.text('Choose from Device / Gallery (Files & Gallery)'), findsOneWidget);
+      expect(find.text('Take Photo with Camera'), findsOneWidget);
 
       // Close bottom sheet
       final bottomSheetCancelFinder = find.descendant(
