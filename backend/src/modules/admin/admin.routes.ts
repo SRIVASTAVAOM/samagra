@@ -3,6 +3,7 @@ import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AdminController } from './admin.controller';
 import { MaterialsController } from '../materials/materials.controller';
+import { bulkImportMetricsMiddleware } from '../../utils/bulkImportTracer';
 
 const router = Router();
 
@@ -50,7 +51,7 @@ router.post('/upload/photo', AdminController.uploadPhoto);
 // Student Directory & Profile Endpoints
 router.get('/students', AdminController.getStudentsList);
 router.post('/students', AdminController.createStudent);
-router.post('/students/bulk-upload', AdminController.bulkUploadStudents);
+router.post('/students/bulk-upload', bulkImportMetricsMiddleware('students'), AdminController.bulkUploadStudents);
 router.get('/students/:id', AdminController.getStudentDetails);
 router.patch('/students/:id', AdminController.updateStudent);
 router.patch('/students/:studentId/status', AdminController.updateStudentStatus);
@@ -62,7 +63,7 @@ router.patch('/students/:id/username', AdminController.updateStudentUsername);
 // Staff Directory & Management Endpoints (CRUD)
 router.get('/staff', AdminController.getAllStaff);
 router.post('/staff', AdminController.createStaff);
-router.post('/staff/bulk-upload', AdminController.bulkUploadStaff);
+router.post('/staff/bulk-upload', bulkImportMetricsMiddleware('staff'), AdminController.bulkUploadStaff);
 router.patch('/staff/:id', AdminController.updateStaff);
 router.patch('/staff/:id/photo', AdminController.updateStaffPhoto);
 router.delete('/staff/:id/photo', AdminController.deleteStaffPhoto);

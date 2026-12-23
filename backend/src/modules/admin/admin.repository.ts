@@ -8,6 +8,7 @@ import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 import { readStaffDate, readStaffDetails, saveStaffDetails, staffDetailsSql } from './staff_details';
 import { importStaff } from './staff_import';
+import { getActiveBulkImportTracer } from '../../utils/bulkImportTracer';
 
 const ASSIGNABLE_STAFF_ROLES = new Set(['ADMIN', 'TEACHER']);
 
@@ -3144,8 +3145,9 @@ export class AdminRepository {
   }
 
   static async bulkUploadStudents(schoolId: string, students: any[], sessionId: string | null = null): Promise<any> {
+    const tracer = getActiveBulkImportTracer();
     await this.ensureStudentPhotoColumns();
-    const client = await pool.connect();
+    const client = tracer ? await tracer.acquireClient(pool) : await pool.connect();
     try {
       await client.query('BEGIN');
 
@@ -3221,6 +3223,8 @@ export class AdminRepository {
         if (isShown) activeCount++;
         else inactiveCount++;
         rowIdx++;
+        tracer?.startRow(rowIdx);
+        try {
         const placed = matchClassSection(master, rowClass(row), rowSection(row));
         if (!placed.ok) throw fileRejected([{ row: rowIdx, message: placed.error }]);
         const rawClassName = placed.cls.name;
@@ -3489,8 +3493,12 @@ export class AdminRepository {
         } else {
           let passwordHash = passwordHashCache.get(password);
           if (!passwordHash) {
-            passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+            passwordHash = tracer
+              ? await tracer.measureBcrypt(() => bcrypt.hash(password, BCRYPT_SALT_ROUNDS), 'student_password')
+              : await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
             passwordHashCache.set(password, passwordHash);
+          } else {
+            tracer?.recordBcryptCacheHit();
           }
           const userInsert = await client.query(
             `INSERT INTO users (school_id, identifier, email, phone, password_hash, is_active)
@@ -3630,6 +3638,11 @@ export class AdminRepository {
 
         const breakdownKey = `${rawClassName} - ${rawSectionName}`;
         classBreakdown[breakdownKey] = (classBreakdown[breakdownKey] || 0) + 1;
+        tracer?.endRow(rowIdx);
+        } catch (rowErr) {
+          tracer?.recordError(rowErr, { row_index: rowIdx, phase: 'student_row' });
+          throw rowErr;
+        }
       }
 
       // Put every uploaded student in the chosen session (default: current)
@@ -3644,6 +3657,7 @@ export class AdminRepository {
       for (const uid of statusChangedUserIds) {
         invalidateUserStatusCache(uid);
       }
+      tracer?.setOutcomeCounts({ created: createdCount, updated: updatedCount });
       return {
         success: true,
         total: students.length,
@@ -3666,7 +3680,18 @@ export class AdminRepository {
    * 18. Bulk Upload Staff / Teachers
    */
   static async bulkUploadStaff(schoolId: string, staffList: any[]): Promise<any> {
-    return importStaff(schoolId, staffList);
+    const tracer = getActiveBulkImportTracer();
+    try {
+      const result = await importStaff(schoolId, staffList);
+      tracer?.setOutcomeCounts({
+        created: result.created,
+        skipped: result.skipped,
+      });
+      return result;
+    } catch (err) {
+      tracer?.recordError(err, { row_index: null, phase: 'staff_import' });
+      throw err;
+    }
   }
 
   /**
