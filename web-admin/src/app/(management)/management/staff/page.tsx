@@ -41,7 +41,7 @@ function StaffPage() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Staff" sub="Inactive karne par staff ka login turant band ho jata hai." />
+      <PageTitle title="Staff" sub="Making a staff member inactive stops their login immediately." />
       {data && (
         <div className="grid grid-cols-2 gap-2.5">
           <Stat label="Active staff" value={num(data.totals.active)} tone="indigo" onClick={() => setStatus('ACTIVE')} />
@@ -58,14 +58,14 @@ function StaffPage() {
         </div>
       )}
       <Tabs<Status> value={status} onChange={setStatus} items={[
-        { value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Inactive' }, { value: 'ALL', label: 'Sab' },
+        { value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Inactive' }, { value: 'ALL', label: 'All' },
       ]} />
-      <input className={inputCls} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Naam, employee code ya designation se search" />
+      <input className={inputCls} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, employee code or designation" />
       {error && <Notice kind="error">{error}</Notice>}
       {notice && <Notice kind="ok">{notice}</Notice>}
       {data && (
         <Card className="overflow-hidden">
-          {data.rows.length === 0 ? <Empty>Koi staff nahi mila</Empty> : (
+          {data.rows.length === 0 ? <Empty>No staff found</Empty> : (
             <ul className="divide-y divide-slate-100">
               {data.rows.map((r) => (
                 <li key={r.id} className="p-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
@@ -85,7 +85,7 @@ function StaffPage() {
                   <StatusBadge active={r.is_active} />
                   <button className={`${r.is_active ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer`}
                     onClick={() => { setNotice(null); setTarget({ url: `/management/staff/${r.id}/status`, name: r.name, ref: r.employee_code, kind: 'Staff', isActive: r.is_active }); }}>
-                    {r.is_active ? 'Inactive karo' : 'Active karo'}
+                    {r.is_active ? 'Make inactive' : 'Make active'}
                   </button>
                 </li>
               ))}

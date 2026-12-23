@@ -11,7 +11,7 @@ type Row = {
   target_type: string; target_name: string | null; target_ref: string | null; reason: string | null; created_at: string;
 };
 const ACTION: Record<string, string> = {
-  INACTIVE: 'Inactive kiya', ACTIVE: 'Active kiya', CREATE: 'ID banayi', UPDATE: 'Details badli', PASSWORD_RESET: 'Password reset',
+  INACTIVE: 'Made inactive', ACTIVE: 'Made active', CREATE: 'ID created', UPDATE: 'Details updated', PASSWORD_RESET: 'Password reset',
 };
 const TYPE: Record<string, string> = { STUDENT: 'Student', STAFF: 'Staff', ADMIN: 'Admin ID', MANAGEMENT: 'Management ID' };
 
@@ -32,15 +32,15 @@ export default function LogsPage() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Activity log" sub="Har inactive / active: kisne, kisko, kab aur kyun" />
+      <PageTitle title="Activity log" sub="Every active / inactive change: who, whom, when and why" />
       <Tabs<Filter> value={filter} onChange={setFilter} items={[
-        { value: 'ALL', label: 'Sab' }, { value: 'STUDENT', label: 'Students' }, { value: 'STAFF', label: 'Staff' },
+        { value: 'ALL', label: 'All' }, { value: 'STUDENT', label: 'Students' }, { value: 'STAFF', label: 'Staff' },
         { value: 'ADMIN', label: 'Admin IDs' }, { value: 'MANAGEMENT', label: 'Management IDs' },
       ]} />
       {error && <Notice kind="error">{error}</Notice>}
       {rows && (
         <Card className="overflow-hidden">
-          {rows.length === 0 ? <Empty>Abhi koi entry nahi</Empty> : (
+          {rows.length === 0 ? <Empty>No entries yet</Empty> : (
             <ul className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <li key={r.id} className="p-3 sm:px-4 text-sm">

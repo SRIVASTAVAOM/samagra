@@ -31,7 +31,7 @@ function CollectionTab() {
 
   useEffect(() => {
     const t = setTimeout(async () => {
-      if (!from || !to || from > to) { setError('"From" date "To" se pehle honi chahiye'); return; }
+      if (!from || !to || from > to) { setError('"From" date must be on or before "To" date'); return; }
       try { setData(await apiRequest<Collection>(`/management/fees/collection${qs({ from, to })}`)); setError(null); }
       catch (e) { setError(errText(e)); }
     }, 0);
@@ -46,8 +46,8 @@ function CollectionTab() {
         <label className="text-xs text-slate-500">From<input type="date" className={inputCls} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-xs text-slate-500">To<input type="date" className={inputCls} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
         <div className="flex gap-1">
-          <button className="px-2.5 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:border-indigo-300 cursor-pointer" onClick={() => { setFrom(todayIso()); setTo(todayIso()); }}>Aaj</button>
-          <button className="px-2.5 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:border-indigo-300 cursor-pointer" onClick={() => { setFrom(monthStartIso()); setTo(todayIso()); }}>Is mahine</button>
+          <button className="px-2.5 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:border-indigo-300 cursor-pointer" onClick={() => { setFrom(todayIso()); setTo(todayIso()); }}>Today</button>
+          <button className="px-2.5 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:border-indigo-300 cursor-pointer" onClick={() => { setFrom(monthStartIso()); setTo(todayIso()); }}>This month</button>
         </div>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
@@ -62,8 +62,8 @@ function CollectionTab() {
           </div>
           <div className="grid lg:grid-cols-3 gap-3">
             <Card className="lg:col-span-2 overflow-x-auto">
-              <div className="px-4 pt-3 text-xs font-bold uppercase tracking-wider text-slate-500">Din-wise</div>
-              {data.days.length === 0 ? <Empty>Is samay mein koi collection nahi</Empty> : (
+              <div className="px-4 pt-3 text-xs font-bold uppercase tracking-wider text-slate-500">Day-wise</div>
+              {data.days.length === 0 ? <Empty>No collection in this period</Empty> : (
                 <table className="w-full text-sm mt-1">
                   <thead className="text-slate-500 text-xs"><tr>
                     <th className={`${th} text-left`}>Date</th><th className={`${th} text-right`}>Receipts</th><th className={`${th} text-right`}>Cash</th>
@@ -124,22 +124,22 @@ function DuesTab({ onClass }: { onClass: (classId: string) => void }) {
 
   return (
     <div className="space-y-4">
-      <label className="text-xs text-slate-500 inline-block">Overdue kis date tak<input type="date" className={inputCls} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+      <label className="text-xs text-slate-500 inline-block">Overdue as of<input type="date" className={inputCls} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       {error && <Notice kind="error">{error}</Notice>}
       {data && (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <Stat label="Session fee" value={rupees(data.total.net)} hint={`${num(data.total.students)} students`} />
             <Stat label="Collected" value={rupees(data.total.paid)} tone="emerald" />
-            <Stat label="Baaki (poora session)" value={rupees(data.total.balance)} tone="amber" />
-            <Stat label={`Overdue (${fmtDate(data.asOfDate)} tak)`} value={rupees(data.total.overdue)} hint={`${num(data.total.defaulters)} students`} tone="rose" />
+            <Stat label="Balance (full session)" value={rupees(data.total.balance)} tone="amber" />
+            <Stat label={`Overdue (as of ${fmtDate(data.asOfDate)})`} value={rupees(data.total.overdue)} hint={`${num(data.total.defaulters)} students`} tone="rose" />
           </div>
           <Card className="overflow-x-auto">
-            {data.classes.length === 0 ? <Empty>Is session mein koi fee data nahi</Empty> : (
+            {data.classes.length === 0 ? <Empty>No fee data in this session</Empty> : (
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-500 text-xs"><tr>
                   <th className={`${th} text-left`}>Class</th><th className={`${th} text-right`}>Students</th><th className={`${th} text-right`}>Fee</th>
-                  <th className={`${th} text-right`}>Collected</th><th className={`${th} text-right`}>Baaki</th><th className={`${th} text-right`}>Overdue</th>
+                  <th className={`${th} text-right`}>Collected</th><th className={`${th} text-right`}>Balance</th><th className={`${th} text-right`}>Overdue</th>
                   <th className={`${th} text-right`}>Defaulters</th><th className={`${th} text-right`}>% paid</th>
                 </tr></thead>
                 <tbody>
@@ -159,7 +159,7 @@ function DuesTab({ onClass }: { onClass: (classId: string) => void }) {
               </table>
             )}
           </Card>
-          <p className="text-[11px] text-slate-400">Class par click karke us class ke defaulters dekhein.</p>
+          <p className="text-[11px] text-slate-400">Click a class to see its defaulters.</p>
         </>
       )}
     </div>
@@ -197,18 +197,18 @@ function DefaultersTab({ classId, setClassId }: { classId: string; setClassId: (
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-slate-500">Class
           <select className={inputCls} value={classId} onChange={(e) => setClassId(e.target.value)}>
-            <option value="">Sab classes</option>
+            <option value="">All classes</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-500">Kis date tak<input type="date" className={inputCls} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+        <label className="text-xs text-slate-500">As of date<input type="date" className={inputCls} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {rows && (
         <>
           <div className="text-sm text-slate-600"><b className="text-slate-900">{num(rows.length)}</b> students, overdue <b className="text-rose-700">{rupees(total)}</b></div>
           <Card className="overflow-x-auto">
-            {rows.length === 0 ? <Empty>Koi defaulter nahi</Empty> : (
+            {rows.length === 0 ? <Empty>No defaulters</Empty> : (
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-500 text-xs"><tr>
                   <th className={`${th} text-left`}>Adm no.</th><th className={`${th} text-left`}>Student</th><th className={`${th} text-left`}>Class</th>
@@ -242,11 +242,11 @@ function FeesPage() {
   const [tab, setTab] = useState<Tab>(initial === 'dues' || initial === 'defaulters' ? initial : 'collection');
   const [classId, setClassId] = useState('');
 
-  if (me && !me.feesEnabled) return <Notice kind="info">Is school mein Fees module band hai.</Notice>;
+  if (me && !me.feesEnabled) return <Notice kind="info">The Fees module is off for this school.</Notice>;
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Fees" sub="Collection, dues aur defaulters (sirf dekhne ke liye)" />
+      <PageTitle title="Fees" sub="Collection, dues and defaulters (view only)" />
       <Tabs<Tab> value={tab} onChange={setTab} items={[
         { value: 'collection', label: 'Collection' }, { value: 'dues', label: 'Dues (class-wise)' }, { value: 'defaulters', label: 'Defaulters' },
       ]} />

@@ -81,7 +81,7 @@ export async function checkLastAdmin(db: Db, schoolId: string, userId: string, c
   if (!isAdmin) return;
   if ((await otherActiveAdmins(db, schoolId, userId)) === 0) {
     throw new AppError(409, 'LAST_ADMIN',
-      'Iske baad aapke school mein koi active admin nahi bachega. School ka kaam (fees, students, settings) koi admin nahi chala payega jab tak kisi admin ko wapas active na kiya jaye.');
+      'After this, your school will have no active admin. No admin will be able to manage the school (fees, students, settings) until an admin is made active again.');
   }
 }
 

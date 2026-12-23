@@ -63,15 +63,15 @@ function StudentsPage() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Students" sub="Session ke students. Inactive karne par student ka login turant band ho jata hai." />
+      <PageTitle title="Students" sub="Students in this session. Making a student inactive stops their login immediately." />
       <Tabs<Status> value={status} onChange={(v) => { setStatus(v); setPage(1); }} items={[
         { value: 'ACTIVE', label: 'Active' }, { value: 'NEW', label: 'New admission' }, { value: 'TC', label: 'TC' },
-        { value: 'LEFT', label: 'Left / passed out' }, { value: 'INACTIVE', label: 'Inactive' }, { value: 'ALL', label: 'Sab' },
+        { value: 'LEFT', label: 'Left / passed out' }, { value: 'INACTIVE', label: 'Inactive' }, { value: 'ALL', label: 'All' },
       ]} />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <input className={`${inputCls} sm:col-span-2`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Naam, admission no. ya father name se search" />
+        <input className={`${inputCls} sm:col-span-2`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, admission no. or father name" />
         <select className={inputCls} value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }}>
-          <option value="">Sab classes</option>
+          <option value="">All classes</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </div>
@@ -82,7 +82,7 @@ function StudentsPage() {
         <>
           <div className="text-sm text-slate-600"><b className="text-slate-900">{num(total)}</b> students</div>
           <Card className="overflow-hidden">
-            {rows.length === 0 ? <Empty>Koi student nahi mila</Empty> : (
+            {rows.length === 0 ? <Empty>No students found</Empty> : (
               <ul className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <li key={r.id} className="p-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
@@ -103,7 +103,7 @@ function StudentsPage() {
                     <StatusBadge active={r.is_active} />
                     <button className={`${r.is_active ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer`}
                       onClick={() => { setNotice(null); setTarget({ url: `/management/students/${r.id}/status`, name: r.name, ref: r.adm_no, kind: 'Student', isActive: r.is_active }); }}>
-                      {r.is_active ? 'Inactive karo' : 'Active karo'}
+                      {r.is_active ? 'Make inactive' : 'Make active'}
                     </button>
                   </li>
                 ))}
@@ -112,9 +112,9 @@ function StudentsPage() {
           </Card>
           {pages > 1 && (
             <div className="flex items-center justify-center gap-2 text-xs">
-              <button className={btnGhost} disabled={page <= 1} onClick={() => setPage(page - 1)}>Pichhla</button>
+              <button className={btnGhost} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
               <span className="text-slate-500">Page {page} / {pages}</span>
-              <button className={btnGhost} disabled={page >= pages} onClick={() => setPage(page + 1)}>Agla</button>
+              <button className={btnGhost} disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
             </div>
           )}
         </>

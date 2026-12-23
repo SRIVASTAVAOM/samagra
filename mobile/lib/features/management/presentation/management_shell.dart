@@ -101,7 +101,7 @@ class _ManagementShellState extends State<ManagementShell> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Logout karein?'),
+        title: const Text('Log out?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
@@ -121,7 +121,7 @@ class _ManagementShellState extends State<ManagementShell> {
       return Padding(padding: const EdgeInsets.all(16), child: ErrorBox(error!, onRetry: _load));
     }
     if (me == null) return const Center(child: CircularProgressIndicator());
-    if (sessionId.isEmpty) return const EmptyBox('Is school mein abhi koi session nahi hai');
+    if (sessionId.isEmpty) return const EmptyBox('This school has no session yet');
 
     final name = _tabs[tab.clamp(0, _tabs.length - 1)].label;
     switch (name) {
@@ -178,7 +178,7 @@ class _ManagementShellState extends State<ManagementShell> {
         actions: [
           if (sessions.isNotEmpty)
             PopupMenuButton<String>(
-              tooltip: 'Session badlo',
+              tooltip: 'Change session',
               initialValue: sessionId,
               onSelected: (id) => setState(() => sessionId = id),
               itemBuilder: (_) => sessions
