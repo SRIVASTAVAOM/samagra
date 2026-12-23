@@ -33,6 +33,7 @@ import {
   RotateCcw,
   KeyRound,
   UserPlus,
+  UserX,
   MapPin,
   HeartPulse,
   BookOpen,
@@ -48,6 +49,22 @@ import { SessionSelect, resolveSession, useSessions } from '@/components/common/
 import { api, apiRequest } from '@/lib/api';
 import { STUDENT_SEARCH_EVENT } from '@/components/header/HeaderSearch';
 import { ClassItem } from '@/lib/types';
+
+type InactiveFilter = 'INACTIVE' | 'TC' | 'LEFT' | 'PASSED_OUT' | 'ALL';
+const INACTIVE_FILTERS: [InactiveFilter, string][] = [
+  ['INACTIVE', 'Inactive'],
+  ['TC', 'TC Issued'],
+  ['LEFT', 'Left'],
+  ['PASSED_OUT', 'Passed Out'],
+  ['ALL', 'All'],
+];
+
+/** How a student left the school; null = still in the school */
+function exitKind(s: { tc_no?: string | null; exit_status?: string | null; exit_date?: string | null }): 'TC' | 'LEFT' | 'PASSED_OUT' | null {
+  if (s.tc_no || s.exit_status === 'TC') return 'TC';
+  if (s.exit_status === 'PASSED_OUT') return 'PASSED_OUT';
+  return s.exit_status || s.exit_date ? 'LEFT' : null;
+}
 
 /**
  * Robust date parser for client-side CSV processing.
@@ -260,6 +277,34 @@ const getCsvRowSection = (row: Record<string, unknown>) => String(row.section_na
 
 export default function StudentsDirectoryPage() {
   const [students, setStudents] = useState<any[]>([]);
+  // Inactive students of the same session; null = could not be loaded
+  const [inactiveStudents, setInactiveStudents] = useState<typeof students | null>(null);
+  const [listStatus, setListStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
+  // Students with a TC, left or passed out in the same session; null = could not be loaded
+  const [exitedStudents, setExitedStudents] = useState<typeof students | null>(null);
+  const [inactiveFilter, setInactiveFilter] = useState<InactiveFilter>('INACTIVE');
+  /** Lists the Inactive card can show */
+  const inactiveLists = useMemo(() => {
+    const exited = exitedStudents ?? [];
+    return {
+      INACTIVE: inactiveStudents ?? [],
+      TC: exited.filter((s) => exitKind(s) === 'TC'),
+      LEFT: exited.filter((s) => exitKind(s) === 'LEFT'),
+      PASSED_OUT: exited.filter((s) => exitKind(s) === 'PASSED_OUT'),
+      ALL: [...(inactiveStudents ?? []), ...exited],
+    };
+  }, [inactiveStudents, exitedStudents]);
+  const inactiveListFailed =
+    (inactiveStudents === null && (inactiveFilter === 'INACTIVE' || inactiveFilter === 'ALL')) ||
+    (exitedStudents === null && inactiveFilter !== 'INACTIVE');
+  /** The list on screen: active students, or the chosen list of the Inactive card */
+  const listStudents = useMemo(() => (listStatus === 'INACTIVE' ? inactiveLists[inactiveFilter] : students), [listStatus, inactiveLists, inactiveFilter, students]);
+  /** Applies an edit to the student in whichever list has them */
+  const updateInLists = (fn: (prev: typeof students) => typeof students) => {
+    setStudents(fn);
+    setInactiveStudents((prev) => (prev ? fn(prev) : prev));
+    setExitedStudents((prev) => (prev ? fn(prev) : prev));
+  };
   // Session-wise list: '' = current session. Old sessions are view-only for class/section.
   const sessions = useSessions();
   const [sessionId, setSessionId] = useState('');
@@ -297,7 +342,7 @@ export default function StudentsDirectoryPage() {
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get('search');
     const t = fromUrl ? setTimeout(() => setSearch(fromUrl), 0) : undefined;
-    const onSearch = (e: Event) => setSearch(String((e as CustomEvent<string>).detail ?? ''));
+    const onSearch = (e: Event) => { setListStatus('ACTIVE'); setSearch(String((e as CustomEvent<string>).detail ?? '')); };
     window.addEventListener(STUDENT_SEARCH_EVENT, onSearch);
     return () => {
       if (t) clearTimeout(t);
@@ -587,7 +632,7 @@ export default function StudentsDirectoryPage() {
 
   // Export visible/filtered students credentials to CSV
   const exportCredentialsCSV = () => {
-    const listToExport = filteredStudents.length > 0 ? filteredStudents : students;
+    const listToExport = filteredStudents.length > 0 ? filteredStudents : listStudents;
     if (!listToExport || listToExport.length === 0) {
       alert('No students available to export.');
       return;
@@ -1084,11 +1129,15 @@ export default function StudentsDirectoryPage() {
   const loadData = async (sid: string = sessionId) => {
     try {
       setLoading(true);
-      const [studentsData, classesData] = await Promise.all([
+      const [studentsData, inactiveData, exitedData, classesData] = await Promise.all([
         api.admin.getStudents({ session_id: sid || undefined }),
+        api.admin.getStudents({ session_id: sid || undefined, is_active: false }).catch(() => null),
+        apiRequest<typeof students>(`/admin/students?exited=true${sid ? `&session_id=${encodeURIComponent(sid)}` : ''}`).catch(() => null),
         api.academics.getClasses().catch(() => []),
       ]);
       setStudents(studentsData || []);
+      setInactiveStudents(inactiveData);
+      setExitedStudents(exitedData ? exitedData.filter((s) => exitKind(s)) : null);
       setClasses(classesData || []);
     } catch (err) {
       console.error('Failed to load students directory:', err);
@@ -1233,7 +1282,7 @@ export default function StudentsDirectoryPage() {
     } catch (err) {
       console.error('Failed to load student details:', err);
       // Fallback to local student object if available
-      const local = students.find((s) => s.id === studentId);
+      const local = listStudents.find((s) => s.id === studentId);
       if (local) setSelectedStudent(local);
     } finally {
       setDetailLoading(false);
@@ -1286,7 +1335,7 @@ export default function StudentsDirectoryPage() {
       const updated = await api.admin.updateStudentPhoto(editingStudent.id, uploaded.photoUrl);
       const newUrl = updated?.photo_url || uploaded.photoUrl;
       setEditForm((prev) => ({ ...prev, photo_url: newUrl }));
-      setStudents((prev) =>
+      updateInLists((prev) =>
         prev.map((s) => (s.id === editingStudent.id ? { ...s, photo_url: newUrl, avatar_url: newUrl } : s))
       );
       if (selectedStudent && selectedStudent.id === editingStudent.id) {
@@ -1306,7 +1355,7 @@ export default function StudentsDirectoryPage() {
       setEditPhotoUploading(true);
       await api.admin.deleteStudentPhoto(editingStudent.id);
       setEditForm((prev) => ({ ...prev, photo_url: '' }));
-      setStudents((prev) =>
+      updateInLists((prev) =>
         prev.map((s) => (s.id === editingStudent.id ? { ...s, photo_url: null, avatar_url: null } : s))
       );
       if (selectedStudent && selectedStudent.id === editingStudent.id) {
@@ -1328,7 +1377,7 @@ export default function StudentsDirectoryPage() {
       const updated = await api.admin.updateStudent(student.id, {
         can_reupload_photo: nextAllowed,
       });
-      setStudents((prev) =>
+      updateInLists((prev) =>
         prev.map((s) => (s.id === student.id ? { ...s, ...updated } : s))
       );
       setSelectedStudent((prev: any) => (prev && prev.id === student.id ? { ...prev, ...updated } : prev));
@@ -1391,7 +1440,7 @@ export default function StudentsDirectoryPage() {
       }
 
       // Use the persisted response rather than echoing unsaved form values.
-      setStudents((prev) =>
+      updateInLists((prev) =>
         prev.map((s) => {
           if (s.id === editingStudent.id) {
             const classId = isOldSession ? s.class_id : updated.current_class_id;
@@ -1429,7 +1478,7 @@ export default function StudentsDirectoryPage() {
 
   // Filter students
   const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
+    return listStudents.filter((s) => {
       // 1. Multi-select Class Filter
       if (selectedClassIds.length > 0) {
         if (!s.class_id || !selectedClassIds.includes(s.class_id)) {
@@ -1474,7 +1523,7 @@ export default function StudentsDirectoryPage() {
 
       return true;
     });
-  }, [students, selectedClassIds, selectedSectionIds, quickFilter, search]);
+  }, [listStudents, selectedClassIds, selectedSectionIds, quickFilter, search]);
 
   // Metrics
   const totalStudents = students.length;
@@ -1489,6 +1538,12 @@ export default function StudentsDirectoryPage() {
     const due = Number(s.total_fee_dues || 0) - Number(s.total_fee_paid || 0);
     return due > 0 ? acc + due : acc;
   }, 0);
+
+  const openList = (status: 'ACTIVE' | 'INACTIVE') => {
+    setListStatus(status);
+    setInactiveFilter('INACTIVE');
+    setActiveTab('directory');
+  };
 
   // Available sections for the edit modal form
   const editFormSections = useMemo(() => {
@@ -1588,19 +1643,46 @@ export default function StudentsDirectoryPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => openList('ACTIVE')}
+          aria-pressed={listStatus === 'ACTIVE'}
+          className={`bg-white p-5 rounded-2xl border shadow-xs flex items-center justify-between text-left transition cursor-pointer ${
+            listStatus === 'ACTIVE' ? 'border-indigo-400 ring-1 ring-indigo-400' : 'border-slate-200 hover:border-indigo-300'
+          }`}
+        >
           <div className="space-y-1">
             <span className="text-xs font-semibold text-slate-500">Total Enrolled Students</span>
             <div className="text-2xl font-bold text-slate-900">{totalStudents}</div>
             <span className="text-[11px] text-slate-400">
-              Showing {filteredStudents.length} after filters
+              {listStatus === 'ACTIVE' ? `Showing ${filteredStudents.length} after filters` : 'Click to see the list'}
             </span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
             <GraduationCap className="w-6 h-6" />
           </div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openList('INACTIVE')}
+          aria-pressed={listStatus === 'INACTIVE'}
+          className={`bg-white p-5 rounded-2xl border shadow-xs flex items-center justify-between text-left transition cursor-pointer ${
+            listStatus === 'INACTIVE' ? 'border-rose-400 ring-1 ring-rose-400' : 'border-slate-200 hover:border-rose-300'
+          }`}
+        >
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-slate-500">Inactive Students</span>
+            <div className="text-2xl font-bold text-slate-900">{inactiveStudents ? inactiveStudents.length : '—'}</div>
+            <span className="text-[11px] text-slate-400">
+              {listStatus === 'INACTIVE' && inactiveFilter === 'INACTIVE' ? `Showing ${filteredStudents.length} after filters` : 'Click to see the list'}
+            </span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
+            <UserX className="w-6 h-6" />
+          </div>
+        </button>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
           <div className="space-y-1">
@@ -1752,7 +1834,7 @@ export default function StudentsDirectoryPage() {
                   ) : (
                     allClasses.map((c) => {
                       const isSelected = selectedClassIds.includes(c.id);
-                      const studentCount = students.filter((s) => s.class_id === c.id).length;
+                      const studentCount = listStudents.filter((s) => s.class_id === c.id).length;
 
                       return (
                         <div
@@ -1862,7 +1944,7 @@ export default function StudentsDirectoryPage() {
                   ) : (
                     availableSections.map((s) => {
                       const isSelected = selectedSectionIds.includes(s.id);
-                      const studentCount = students.filter(
+                      const studentCount = listStudents.filter(
                         (std) =>
                           std.section_id === s.id &&
                           (selectedClassIds.length === 0 || selectedClassIds.includes(std.class_id))
@@ -1934,7 +2016,7 @@ export default function StudentsDirectoryPage() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              All ({students.length})
+              All ({listStudents.length})
             </button>
             <button
               onClick={() => setQuickFilter('LOW_ATTENDANCE')}
@@ -1998,6 +2080,28 @@ export default function StudentsDirectoryPage() {
         </div>
       </div>
 
+      {/* Inactive card: choose which students to list */}
+      {listStatus === 'INACTIVE' && (
+        <div className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
+          <span className="text-xs font-semibold text-slate-500 px-1">Show</span>
+          {INACTIVE_FILTERS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setInactiveFilter(key)}
+              aria-pressed={inactiveFilter === key}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                inactiveFilter === key
+                  ? 'bg-rose-50 border-rose-300 text-rose-700'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {label} ({inactiveLists[key].length})
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Students Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {loading ? (
@@ -2008,7 +2112,13 @@ export default function StudentsDirectoryPage() {
         ) : filteredStudents.length === 0 ? (
           <div className="p-16 text-center text-slate-500 space-y-2">
             <Users className="w-10 h-10 mx-auto text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">No students match your selected criteria.</p>
+            <p className="text-sm font-semibold text-slate-700">
+              {listStatus === 'INACTIVE' && inactiveListFailed
+                ? 'Could not load this list. Please press Sync to try again.'
+                : listStatus === 'ACTIVE' || listStudents.length > 0
+                ? 'No students match your selected criteria.'
+                : 'No students in this list for this session.'}
+            </p>
             <p className="text-xs text-slate-400">
               Try adjusting the Class or Section filters, or clear search queries.
             </p>
@@ -2018,7 +2128,8 @@ export default function StudentsDirectoryPage() {
             <table className="w-full text-left text-xs border-collapse min-w-[880px]">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                  <th className="p-3.5 pl-6">Student</th>
+                  <th className="p-3.5 pl-6 w-16">S.No.</th>
+                  <th className="p-3.5">Student</th>
                   <th className="p-3.5">Admission No</th>
                   <th className="p-3.5">Class &amp; Section</th>
                   <th className="p-3.5">Father / Guardian</th>
@@ -2029,13 +2140,14 @@ export default function StudentsDirectoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredStudents.map((s) => {
+                {filteredStudents.map((s, index) => {
                   const att = Number(s.attendance_percentage || 0);
                   const feeDues = Number(s.total_fee_dues || 0) - Number(s.total_fee_paid || 0);
 
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/80 transition">
-                      <td className="p-3.5 pl-6">
+                      <td className="p-3.5 pl-6 text-slate-500 font-medium">{index + 1}</td>
+                      <td className="p-3.5">
                         <div className="flex items-center gap-3">
                           {s.photo_url ? (
                             <img
@@ -2051,12 +2163,14 @@ export default function StudentsDirectoryPage() {
                           <div>
                             <div className="font-bold text-slate-900 text-xs">
                               {s.full_name || `${s.first_name || ''} ${s.last_name || ''}`}
-                              {(s as { tc_no?: string | null }).tc_no ? (
-                                <span title={`TC ${(s as { tc_no?: string | null }).tc_no}`} className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">TC Issued</span>
+                              {exitKind(s) === 'TC' ? (
+                                <span title={s.tc_no ? `TC ${s.tc_no}` : undefined} className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">TC Issued</span>
                               ) : s.exit_status === 'LEFT' ? (
                                 <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">Left</span>
                               ) : s.exit_status === 'PASSED_OUT' ? (
                                 <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">Passed Out</span>
+                              ) : listStatus === 'INACTIVE' && inactiveFilter === 'ALL' ? (
+                                <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">Inactive</span>
                               ) : null}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">
