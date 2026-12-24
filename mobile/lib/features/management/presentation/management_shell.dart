@@ -12,6 +12,7 @@ import 'views/management_fees_view.dart';
 import 'views/management_logs_view.dart';
 import 'views/management_staff_view.dart';
 import 'views/management_students_view.dart';
+import 'widgets/management_expense_widgets.dart';
 import 'widgets/management_widgets.dart';
 
 /// Home of a MANAGEMENT login: bottom tabs Home / Fees / Students / Staff / Admins / Log,
@@ -203,7 +204,7 @@ class _ManagementShellState extends State<ManagementShell> {
           IconButton(onPressed: _logout, icon: const Icon(Icons.logout, color: AppColors.error), tooltip: 'Logout'),
         ],
       ),
-      body: SafeArea(child: _body()),
+      body: SafeArea(child: ManagementExpensePopup(child: _body())),
       bottomNavigationBar: me == null
           ? null
           : NavigationBar(

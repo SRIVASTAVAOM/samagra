@@ -39,6 +39,7 @@ import {
   BookUser,
   DoorOpen,
   NotebookPen,
+  ReceiptIndianRupee,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -89,6 +90,11 @@ export const schoolNav: NavGroup[] = [
       { name: 'Fee Structure', href: '/fees/setup', icon: SlidersHorizontal },
       { name: 'Fee Reports & Due List', href: '/fees/reports', icon: BarChart3, section: 'Reports' },
     ],
+  },
+  {
+    title: 'Expenses',
+    icon: ReceiptIndianRupee,
+    items: [{ name: 'Daily Expense', href: '/expenses', icon: ReceiptIndianRupee }],
   },
   {
     title: 'Attendance',

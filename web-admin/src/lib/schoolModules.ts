@@ -22,6 +22,7 @@ export type SchoolModuleKey =
   | 'timetable'
   | 'timetable_generation'
   | 'exam_sitting'
+  | 'daily_expense'
   | 'notices'
   | 'feedback'
   | 'documents';
@@ -37,7 +38,7 @@ export const CORE_SCHOOL_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolM
 ]);
 
 /** Extra modules: OFF until Super Admin turns them on (same list as backend/src/config/modules.registry.ts). */
-const OPT_IN_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolModuleKey>(['timetable_generation', 'exam_sitting']);
+const OPT_IN_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolModuleKey>(['timetable_generation', 'exam_sitting', 'daily_expense']);
 
 // Exact query-aware path mappings (checked before prefix matching)
 const EXACT_PATH_MODULES: ReadonlyArray<[string, SchoolModuleKey]> = [
@@ -64,6 +65,7 @@ const WEB_PREFIX_PAIRS: Array<[string, SchoolModuleKey]> = [
   ['/academics/study-material', 'materials'],
   ['/academics/timetable-generation', 'timetable_generation'],
   ['/academics/exam-sitting', 'exam_sitting'],
+  ['/expenses', 'daily_expense'],
   ['/academics/allocations', 'academics'],
   ['/academics/exam-setup', 'exams'],
   ['/academics/marks-entry', 'exams'],

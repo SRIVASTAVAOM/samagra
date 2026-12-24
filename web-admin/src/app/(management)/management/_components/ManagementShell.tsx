@@ -7,14 +7,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Wallet, GraduationCap, Users, ShieldCheck, History, LogOut } from 'lucide-react';
+import { LayoutDashboard, Wallet, GraduationCap, Users, ShieldCheck, History, LogOut, ReceiptIndianRupee } from 'lucide-react';
 import { apiRequest, clearSession, getCurrentUser, logoutSession } from '@/lib/api';
 import { TenantProvider, useTenant } from '@/context/TenantContext';
 import { MgContext, Notice, type MgMe, errText } from './shared';
+import { ExpenseProvider, useTodayExpense } from './expense';
 
 const NAV = [
   { href: '/management', label: 'Dashboard', short: 'Home', icon: LayoutDashboard },
   { href: '/management/fees', label: 'Fees', short: 'Fees', icon: Wallet, fees: true },
+  { href: '/management/expenses', label: 'Expenses', short: 'Expense', icon: ReceiptIndianRupee, expense: true },
   { href: '/management/students', label: 'Students', short: 'Students', icon: GraduationCap },
   { href: '/management/staff', label: 'Staff', short: 'Staff', icon: Users },
   { href: '/management/admins', label: 'Admin IDs', short: 'Admins', icon: ShieldCheck },
@@ -27,6 +29,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { branding } = useTenant();
+  const expense = useTodayExpense();
   const [allowed, setAllowed] = useState(false);
   const [me, setMe] = useState<MgMe | null>(null);
   const [sessionId, setSessionIdState] = useState('');
@@ -64,7 +67,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   if (!allowed) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-600">Loading...</div>;
 
-  const nav = NAV.filter((n) => !n.fees || me?.feesEnabled !== false);
+  const nav = NAV.filter((n) => (!n.fees || me?.feesEnabled !== false) && (!n.expense || expense));
   const isOn = (href: string) => (href === '/management' ? pathname === href : pathname.startsWith(href));
   const schoolName = me?.school_name || branding.name;
 
@@ -143,7 +146,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 export default function ManagementShell({ children }: { children: React.ReactNode }) {
   return (
     <TenantProvider>
-      <Frame>{children}</Frame>
+      <ExpenseProvider><Frame>{children}</Frame></ExpenseProvider>
     </TenantProvider>
   );
 }

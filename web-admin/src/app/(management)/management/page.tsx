@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { apiRequest } from '@/lib/api';
 import { Bar, Card, Empty, Figures, Notice, PageTitle, Stat, errText, fmtDate, num, qs, rupees, td, th, tr, useMg } from './_components/shared';
+import { ExpensePanel } from './_components/expense';
 
 type Counts = { enrolled: number; strength: number; new_admissions: number; tc: number; left_count: number; inactive: number };
 type Dash = {
@@ -92,6 +93,8 @@ export default function ManagementDashboard() {
               </div>
             </section>
           )}
+
+          <ExpensePanel />
 
           <section>
             <h2 className="text-base font-bold text-slate-900 mb-2.5">Students</h2>
