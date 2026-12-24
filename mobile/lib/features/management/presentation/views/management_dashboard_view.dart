@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../repository/management_repository.dart';
+import '../widgets/management_expense_widgets.dart';
 import '../widgets/management_widgets.dart';
 
 /// Overview of the chosen session: students, staff, admin IDs, fees and class-wise strength.
@@ -87,6 +88,7 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
     final ad = _m(d['admins']);
     final fees = d['fees'] == null ? null : _m(d['fees']);
     return [
+      ManagementExpenseCard(key: ObjectKey(d)),
       const SectionTitle('Students'),
       StatGrid(children: [
         StatCard(label: 'Strength', value: count(st['strength']), hint: 'Active students', color: AppColors.indigo700, onTap: () => widget.onStudents('ACTIVE')),

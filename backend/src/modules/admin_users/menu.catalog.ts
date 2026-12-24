@@ -26,6 +26,9 @@ export const MENU: MenuGroup[] = [
     { key: '/fees/setup', label: 'Fee Structure' },
     { key: '/fees/reports', label: 'Fee Reports & Due List' },
   ] },
+  { title: 'Expenses', items: [
+    { key: '/expenses', label: 'Daily Expense' },
+  ] },
   { title: 'Attendance', items: [
     { key: '/attendance/students', label: 'Student Attendance' },
     { key: '/attendance/staff', label: 'Staff Attendance' },
