@@ -222,7 +222,7 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
           borderTop: '1px solid rgba(255,255,255,0.08)',
           flexShrink: 0,
         }}>
-          <div style={{
+          {isSuperAdmin ? <div style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -277,7 +277,15 @@ export function Sidebar({ open = false, onClose, drawerOnly = false }: SidebarPr
             >
               <LogOut size={15} />
             </button>
-          </div>
+          </div> : (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center justify-center gap-2 h-9 rounded-[10px] border border-red-400/30 bg-red-400/10 hover:bg-red-400/20 text-red-300 text-[13px] font-semibold transition-colors cursor-pointer"
+            >
+              <LogOut size={15} /> Logout
+            </button>
+          )}
           <div
             style={{
               marginTop: 8,

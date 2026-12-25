@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, Menu } from 'lucide-react';
+import { ChevronDown, LogOut, Menu } from 'lucide-react';
 import { getCurrentUser, logoutSession } from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import { schoolNav, superAdminNav, teacherNav, isTeacherOnly, TEACHER_HOME, activeHref, type NavGroup, type NavLayout } from '@/lib/navConfig';
@@ -131,7 +131,20 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
 
         {!isSuperAdmin && <HeaderActions layout={layout} onToggleLayout={onToggleLayout} tone="light" />}
 
-        <UserMenu user={user} showProfile={!isSuperAdmin} onLogout={handleLogout} />
+        {isSuperAdmin ? (
+          <UserMenu user={user} showProfile={false} onLogout={handleLogout} />
+        ) : (
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Logout"
+            aria-label="Logout"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition cursor-pointer shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="hidden sm:inline">Logout</span>
+          </button>
+        )}
       </div>
 
       {/* Row 2: menu groups (only where they fit; smaller screens use the drawer) */}
@@ -149,8 +162,8 @@ export function HeaderNav({ onMenuClick, layout, onToggleLayout }: HeaderNavProp
               ? 'text-[#0284c7] font-semibold after:bg-[#0284c7]'
               : 'text-slate-700 font-medium hover:text-slate-900 hover:bg-white after:bg-transparent'}`;
 
-          // A one-item group (Dashboard) is a plain link, no dropdown.
-          if (group.items.length === 1 && group.items[0].href) {
+          // A one-item group (Dashboard) is a plain link, no dropdown. Expenses keeps its dropdown like the other menus.
+          if (group.items.length === 1 && group.items[0].href && group.title !== 'Expenses') {
             return (
               <Link key={group.title} href={group.items[0].href} className={baseBtn} aria-current={groupActive ? 'page' : undefined}>
                 <GroupIcon className={`w-4 h-4 ${groupActive ? 'text-[#0284c7]' : 'text-slate-400'}`} />
