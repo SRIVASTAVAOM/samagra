@@ -485,6 +485,7 @@ export default function StaffAttendancePage() {
             <table className="w-full text-left text-sm text-slate-600">
               <thead className="bg-slate-50/70 text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 tracking-wider">
                 <tr>
+                  <th className="py-3.5 px-4 w-16 text-center whitespace-nowrap">S.No.</th>
                   <th className="py-3.5 px-4">Staff Member</th>
                   <th className="py-3.5 px-4">Emp Code</th>
                   <th className="py-3.5 px-4">Wing / Role</th>
@@ -495,7 +496,7 @@ export default function StaffAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRecords.map((staff) => {
+                {filteredRecords.map((staff, index) => {
                   const isPresent = staff.status === 'PRESENT';
                   const isAbsent = staff.status === 'ABSENT';
                   const isUnmarked = !staff.status;
@@ -507,6 +508,9 @@ export default function StaffAttendancePage() {
                         isAbsent ? 'bg-rose-50/30' : isPresent ? 'bg-emerald-50/20' : ''
                       }`}
                     >
+                      {/* Serial Number */}
+                      <td className="py-3 px-4 text-center text-slate-500 font-medium">{index + 1}</td>
+
                       {/* Name & Avatar */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
