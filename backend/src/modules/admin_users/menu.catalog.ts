@@ -26,7 +26,6 @@ export const MENU: MenuGroup[] = [
     { key: '/fees/setup', label: 'Fee Structure' },
     { key: '/fees/reports', label: 'Fee Reports & Due List' },
   ] },
-feat/book-uniform-module
   { title: 'Book & Stationery Store', items: [
     { key: 'store:book:menu', label: 'Menu Visibility' },
     { key: 'store:book:master_view', label: 'View Master' },
@@ -46,10 +45,9 @@ feat/book-uniform-module
     { key: 'store:uniform:payment', label: 'Payment & Receipt' },
     { key: 'store:uniform:reports', label: 'View Reports' },
     { key: 'store:uniform:sale_cancel', label: 'Cancel Sale' },
-
+  ] },
   { title: 'Expenses', items: [
     { key: '/expenses', label: 'Daily Expense' },
-main
   ] },
   { title: 'Attendance', items: [
     { key: '/attendance/students', label: 'Student Attendance' },
