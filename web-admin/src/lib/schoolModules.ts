@@ -11,6 +11,8 @@ export type SchoolModuleKey =
   | 'admissions'
   | 'front_desk'
   | 'fees'
+  | 'book_store'
+  | 'uniform_store'
   | 'transport'
   | 'academics'
   | 'materials'
@@ -39,7 +41,14 @@ export const CORE_SCHOOL_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolM
 ]);
 
 /** Extra modules: OFF until Super Admin turns them on (same list as backend/src/config/modules.registry.ts). */
-const OPT_IN_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolModuleKey>(['timetable_generation', 'exam_sitting', 'daily_expense', 'activities']);
+const OPT_IN_MODULES: ReadonlySet<SchoolModuleKey> = new Set<SchoolModuleKey>([
+  'timetable_generation',
+  'exam_sitting',
+  'book_store',
+  'uniform_store',
+  'daily_expense',
+  'activities',
+]);
 
 // Exact query-aware path mappings (checked before prefix matching)
 const EXACT_PATH_MODULES: ReadonlyArray<[string, SchoolModuleKey]> = [
@@ -77,6 +86,8 @@ const WEB_PREFIX_PAIRS: Array<[string, SchoolModuleKey]> = [
   ['/subjects', 'academics'],
 
   ['/reports/daily-transactions', 'fees'],
+  ['/fees/books', 'book_store'],
+  ['/fees/uniforms', 'uniform_store'],
   ['/fees/receipts', 'fees'],
   ['/fees/reports', 'fees'],
   ['/fees/setup', 'fees'],

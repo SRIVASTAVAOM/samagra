@@ -35,6 +35,8 @@ import {
   Building2,
   ShieldCheck,
   Lock,
+  ShoppingBag,
+  Shirt,
   ConciergeBell,
   HelpCircle,
   BookUser,
@@ -91,6 +93,9 @@ export const schoolNav: NavGroup[] = [
       { name: 'Receipts & Cheques', href: '/fees/receipts', icon: Wallet },
       { name: 'Fee Structure', href: '/fees/setup', icon: SlidersHorizontal },
       { name: 'Fee Reports & Due List', href: '/fees/reports', icon: BarChart3, section: 'Reports' },
+      { name: 'Book & Stationery', href: '/fees/books', icon: ShoppingBag, section: 'Store' },
+      { name: 'School Uniform', href: '/fees/uniforms', icon: Shirt, section: 'Store' },
+      { name: 'Store Reports', href: '/fees/store-reports', icon: BarChart3, section: 'Store' },
     ],
   },
   {
