@@ -58,13 +58,26 @@ const FIELDS: Field[] = [
 
 const inputCls = 'w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 text-slate-800';
 
-export function StaffExtraFields({ value, onChange }: { value: StaffExtra; onChange: (patch: Partial<StaffExtra>) => void }) {
-  const id = React.useId();
+type FieldsProps = { value: StaffExtra; onChange: (patch: Partial<StaffExtra>) => void };
+
+export function StaffExtraFields({ value, onChange }: FieldsProps) {
   return (
     <div className="pt-4 border-t border-slate-200 space-y-3">
       <h4 className="text-xs font-bold text-slate-700">More Details (optional)</h4>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {FIELDS.map((f) => (
+        <StaffExtraInputs value={value} onChange={onChange} />
+      </div>
+      <p className="text-[11px] text-slate-500">Bank account and IFSC are added from Edit Staff or Staff → Payroll.</p>
+    </div>
+  );
+}
+
+/** The inputs only, to be placed in a two-column grid; `only` picks some of them. */
+export function StaffExtraInputs({ value, onChange, only }: FieldsProps & { only?: (keyof StaffExtra)[] }) {
+  const id = React.useId();
+  return (
+    <>
+        {FIELDS.filter((f) => !only || only.includes(f.key)).map((f) => (
           <div key={f.key}>
             <label htmlFor={`${id}-${f.key}`} className="block text-xs font-semibold text-slate-700 mb-1">{f.label}</label>
             {f.options ? (
@@ -91,13 +104,11 @@ export function StaffExtraFields({ value, onChange }: { value: StaffExtra; onCha
             )}
           </div>
         ))}
-        <div className="sm:col-span-2">
+        {(!only || only.includes('address')) && <div className="sm:col-span-2">
           <label htmlFor={`${id}-address`} className="block text-xs font-semibold text-slate-700 mb-1">Address</label>
           <textarea id={`${id}-address`} rows={2} maxLength={500} value={value.address} onChange={(e) => onChange({ address: e.target.value })} className={inputCls} />
-        </div>
-      </div>
-      <p className="text-[11px] text-slate-500">Bank account and IFSC are changed from Staff → Payroll.</p>
-    </div>
+        </div>}
+    </>
   );
 }
 

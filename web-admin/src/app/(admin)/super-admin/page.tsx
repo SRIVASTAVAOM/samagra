@@ -443,10 +443,10 @@ export default function SuperAdminPage() {
       if (onboardMgmtEnabled) {
         try {
           await createManagementUser(res.school.id, onboardMgmt);
-          setManagementNote({ ok: true, text: `Management ID bhi ban gayi: ${onboardMgmt.fullName.trim()} (${onboardMgmt.username.trim()})` });
+          setManagementNote({ ok: true, text: `Management ID also created: ${onboardMgmt.fullName.trim()} (${onboardMgmt.username.trim()})` });
         } catch (mErr) {
           const msg = mErr instanceof Error ? mErr.message : 'error';
-          setManagementNote({ ok: false, text: `School ban gaya, lekin management ID nahi bani: ${msg}. School list ke "Management" button se dobara add karein.` });
+          setManagementNote({ ok: false, text: `School created, but the management ID was not created: ${msg}. Add it again from the "Management" button in the school list.` });
         }
         setOnboardMgmtEnabled(false);
         setOnboardMgmt(emptyManagementDraft());

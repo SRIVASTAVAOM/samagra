@@ -159,7 +159,7 @@ export function HeaderSearch({ groups, students }: Props) {
   };
 
   const showPanel = open && q.length > 0;
-  const placeholder = students ? 'Menu ya student dhoondo (naam / adm no.)' : 'Menu dhoondo';
+  const placeholder = students ? 'Search menu or student (name / adm no.)' : 'Search menu';
 
   return (
     <div ref={boxRef} className="relative w-full max-w-[340px]">
@@ -232,7 +232,7 @@ export function HeaderSearch({ groups, students }: Props) {
 
           {!hits.length && !loading && (
             <div className="px-3 py-4 text-center text-[13px] text-slate-500">
-              {students && q.length < 2 ? 'Kam se kam 2 akshar likhiye' : `"${q}" se kuch nahi mila`}
+              {students && q.length < 2 ? 'Type at least 2 characters' : `No results for "${q}"`}
             </div>
           )}
         </div>

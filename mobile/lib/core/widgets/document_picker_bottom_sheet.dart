@@ -206,7 +206,7 @@ class DocumentPickerBottomSheet extends StatelessWidget {
               context: context,
               key: const Key('doc_picker_device_option'),
               icon: Icons.photo_library_outlined,
-              title: 'Device / Gallery se Chunein (Files & Gallery)',
+              title: 'Choose from Device / Gallery (Files & Gallery)',
               description:
                   'Choose PDF, DOCX, or photo from device storage or gallery',
               badgeText: 'Gallery / Device',
@@ -219,7 +219,7 @@ class DocumentPickerBottomSheet extends StatelessWidget {
               context: context,
               key: const Key('doc_picker_camera_option'),
               icon: Icons.camera_alt_rounded,
-              title: 'Camera se Photo Kheenche (Take Photo)',
+              title: 'Take Photo with Camera',
               description:
                   'Click photo of document, notebook page or certificate directly using camera',
               badgeText: 'Camera Photo',

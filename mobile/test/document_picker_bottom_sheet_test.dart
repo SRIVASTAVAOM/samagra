@@ -35,8 +35,8 @@ void main() {
       expect(find.text('Choose from system files or take a photo with camera'), findsOneWidget);
       expect(find.byKey(const Key('doc_picker_device_option')), findsOneWidget);
       expect(find.byKey(const Key('doc_picker_camera_option')), findsOneWidget);
-      expect(find.text('Device / Gallery se Chunein (Files & Gallery)'), findsOneWidget);
-      expect(find.text('Camera se Photo Kheenche (Take Photo)'), findsOneWidget);
+      expect(find.text('Choose from Device / Gallery (Files & Gallery)'), findsOneWidget);
+      expect(find.text('Take Photo with Camera'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
     });
 

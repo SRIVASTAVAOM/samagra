@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
 import StatusDialog, { type StatusTarget } from '../_components/StatusDialog';
-import { Card, Empty, Notice, PageTitle, StatusBadge, errText } from '../_components/shared';
+import { Card, Empty, Mark, Notice, PageTitle, StatusBadge, StatusButton, errText } from '../_components/shared';
 
 type Row = { id: string; identifier: string; email: string | null; phone: string | null; name: string; designation: string | null; full_access: boolean; is_active: boolean };
 
@@ -26,34 +26,32 @@ export default function AdminsPage() {
   const activeCount = (rows ?? []).filter((r) => r.is_active).length;
 
   return (
-    <div className="space-y-4">
-      <PageTitle title="Admin IDs" sub="School ke admin login. Inactive karne par login turant band ho jata hai." />
+    <div className="space-y-5">
+      <PageTitle title="Admin IDs" sub="School admin logins. Making one inactive stops its login immediately." />
       {rows && activeCount <= 1 && (
-        <Notice kind="info">School mein sirf {activeCount} active admin hai. Use inactive karne se pehle warning aayegi.</Notice>
+        <Notice kind="info">The school has only {activeCount} active admin. You will see a warning before making it inactive.</Notice>
       )}
       {error && <Notice kind="error">{error}</Notice>}
       {notice && <Notice kind="ok">{notice}</Notice>}
       {rows && (
         <Card className="overflow-hidden">
-          {rows.length === 0 ? <Empty>Koi admin ID nahi</Empty> : (
-            <ul className="divide-y divide-slate-100">
+          {rows.length === 0 ? <Empty>No admin IDs</Empty> : (
+            <ul className="divide-y divide-slate-200">
               {rows.map((r) => (
-                <li key={r.id} className="p-3 sm:px-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
-                  <div className="flex-1 min-w-[12rem]">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                <li key={r.id} className="px-4 py-3.5 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_6rem_8.5rem] items-center gap-x-4 gap-y-2.5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-slate-900">{r.name}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.full_access ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
-                        {r.full_access ? 'Full access' : 'Limited'}
-                      </span>
+                      <Mark>{r.full_access ? 'Full access' : 'Limited'}</Mark>
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5"><span className="font-mono">{r.identifier}</span>{r.designation ? ` · ${r.designation}` : ''}</div>
-                    {(r.phone || r.email) && <div className="text-[11px] text-slate-400 mt-0.5">{[r.phone, r.email].filter(Boolean).join(' · ')}</div>}
+                    <div className="text-sm text-slate-600 mt-0.5 break-words">{r.identifier}{r.designation ? `, ${r.designation}` : ''}</div>
                   </div>
-                  <StatusBadge active={r.is_active} />
-                  <button className={`${r.is_active ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer`}
-                    onClick={() => { setNotice(null); setTarget({ url: `/management/admins/${r.id}/status`, name: r.name, ref: r.identifier, kind: 'Admin ID', isActive: r.is_active }); }}>
-                    {r.is_active ? 'Inactive karo' : 'Active karo'}
-                  </button>
+                  <div className="text-sm text-slate-600 break-words row-start-2 md:row-start-auto">{r.phone && <div>{r.phone}</div>}{r.email && <div>{r.email}</div>}</div>
+                  <div className="justify-self-end md:justify-self-start"><StatusBadge active={r.is_active} /></div>
+                  <div className="justify-self-end">
+                    <StatusButton active={r.is_active} name={r.name}
+                      onClick={() => { setNotice(null); setTarget({ url: `/management/admins/${r.id}/status`, name: r.name, ref: r.identifier, kind: 'Admin ID', isActive: r.is_active }); }} />
+                  </div>
                 </li>
               ))}
             </ul>

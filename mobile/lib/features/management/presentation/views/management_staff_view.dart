@@ -97,7 +97,7 @@ class _ManagementStaffViewState extends State<ManagementStaffView> {
         ],
         ChoiceChips(
           value: status,
-          items: const {'ACTIVE': 'Active', 'INACTIVE': 'Inactive', 'ALL': 'Sab'},
+          items: const {'ACTIVE': 'Active', 'INACTIVE': 'Inactive', 'ALL': 'All'},
           onChanged: (v) {
             setState(() => status = v);
             _load();
@@ -106,7 +106,7 @@ class _ManagementStaffViewState extends State<ManagementStaffView> {
         const SizedBox(height: 8),
         TextField(
           decoration: InputDecoration(
-            hintText: 'Naam, employee code ya designation',
+            hintText: 'Name, employee code or designation',
             prefixIcon: const Icon(Icons.search),
             isDense: true,
             filled: true,
@@ -124,7 +124,7 @@ class _ManagementStaffViewState extends State<ManagementStaffView> {
         if (d == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
         if (d != null)
           rows.isEmpty
-              ? const ListCard(children: [EmptyBox('Koi staff nahi mila')])
+              ? const ListCard(children: [EmptyBox('No staff found')])
               : ListCard(
                   children: rows.map((r) {
                     final active = r['is_active'] == true;
@@ -147,7 +147,7 @@ class _ManagementStaffViewState extends State<ManagementStaffView> {
                           TextButton(
                             onPressed: () => _toggle(r),
                             style: TextButton.styleFrom(foregroundColor: active ? AppColors.error : AppColors.success, visualDensity: VisualDensity.compact),
-                            child: Text(active ? 'Inactive karo' : 'Active karo', style: const TextStyle(fontSize: 12)),
+                            child: Text(active ? 'Make inactive' : 'Make active', style: const TextStyle(fontSize: 12)),
                           ),
                         ]),
                       ]),

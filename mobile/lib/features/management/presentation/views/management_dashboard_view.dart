@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../repository/management_repository.dart';
+import '../widgets/management_expense_widgets.dart';
 import '../widgets/management_widgets.dart';
 
 /// Overview of the chosen session: students, staff, admin IDs, fees and class-wise strength.
@@ -68,10 +69,10 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
-          Text('Namaste${widget.name != null && widget.name!.isNotEmpty ? ', ${widget.name}' : ''}',
+          Text('Welcome${widget.name != null && widget.name!.isNotEmpty ? ', ${widget.name}' : ''}',
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.slate900)),
           if (d != null)
-            Text('Session ${_m(d['session'])['label'] ?? ''} ka overview',
+            Text('Overview of session ${_m(d['session'])['label'] ?? ''}',
                 style: const TextStyle(fontSize: 12, color: AppColors.slate500)),
           if (error != null) ErrorBox(error!, onRetry: _load),
           if (d == null && error == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())),
@@ -87,6 +88,7 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
     final ad = _m(d['admins']);
     final fees = d['fees'] == null ? null : _m(d['fees']);
     return [
+      ManagementExpenseCard(key: ObjectKey(d)),
       const SectionTitle('Students'),
       StatGrid(children: [
         StatCard(label: 'Strength', value: count(st['strength']), hint: 'Active students', color: AppColors.indigo700, onTap: () => widget.onStudents('ACTIVE')),
@@ -119,10 +121,10 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
     return [
       const SectionTitle('Fees'),
       StatGrid(children: [
-        StatCard(label: 'Aaj', value: rupees(today['amount']), hint: '${count(today['receipts'])} receipts', color: AppColors.success, onTap: () => widget.onFees('collection')),
-        StatCard(label: 'Is mahine', value: rupees(month['amount']), hint: '${count(month['receipts'])} receipts', color: AppColors.success, onTap: () => widget.onFees('collection')),
+        StatCard(label: 'Today', value: rupees(today['amount']), hint: '${count(today['receipts'])} receipts', color: AppColors.success, onTap: () => widget.onFees('collection')),
+        StatCard(label: 'This month', value: rupees(month['amount']), hint: '${count(month['receipts'])} receipts', color: AppColors.success, onTap: () => widget.onFees('collection')),
         StatCard(label: 'Overdue', value: rupees(overdue['amount']), hint: '${count(overdue['students'])} students', color: AppColors.error, onTap: () => widget.onFees('defaulters')),
-        StatCard(label: 'Session baaki', value: rupees(session['balance']), hint: '${(pct * 100).round()}% collected', color: AppColors.warning, onTap: () => widget.onFees('dues')),
+        StatCard(label: 'Session balance', value: rupees(session['balance']), hint: '${(pct * 100).round()}% collected', color: AppColors.warning, onTap: () => widget.onFees('dues')),
       ]),
       const SizedBox(height: 8),
       Container(
@@ -132,7 +134,7 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
           Wrap(spacing: 14, runSpacing: 4, children: [
             Text('Fee: ${rupees(net)}', style: const TextStyle(fontSize: 12, color: AppColors.slate700)),
             Text('Collected: ${rupees(paid)}', style: const TextStyle(fontSize: 12, color: AppColors.success)),
-            Text('Baaki: ${rupees(session['balance'])}', style: const TextStyle(fontSize: 12, color: AppColors.warning)),
+            Text('Balance: ${rupees(session['balance'])}', style: const TextStyle(fontSize: 12, color: AppColors.warning)),
           ]),
           const SizedBox(height: 8),
           ClipRRect(
@@ -145,7 +147,7 @@ class _ManagementDashboardViewState extends State<ManagementDashboardView> {
   }
 
   Widget _classTable() {
-    if (classes.isEmpty) return const ListCard(children: [EmptyBox('Is session mein koi student enrolled nahi hai')]);
+    if (classes.isEmpty) return const ListCard(children: [EmptyBox('No students enrolled in this session')]);
     const head = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.slate500);
     int sum(String k) => classes.fold<int>(0, (a, r) => a + toNum(r[k]).round());
     DataRow row(List<String> cells, {bool bold = false, VoidCallback? onTap}) => DataRow(

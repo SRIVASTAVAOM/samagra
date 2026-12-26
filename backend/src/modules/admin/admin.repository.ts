@@ -7,6 +7,7 @@ import { currentTransportSql } from '../fees/transport_stop.sql';
 import { loadMaster, matchClassSection, checkRows, fileRejected } from '../class_master/class.lookup';
 import { invalidateUserStatusCache } from '../../middlewares/auth.middleware';
 import { readStaffDate, readStaffDetails, saveStaffDetails, staffDetailsSql } from './staff_details';
+import { readStaffEdit, saveStaffEdit } from './staff_edit';
 import { importStaff } from './staff_import';
 import { getActiveBulkImportTracer } from '../../utils/bulkImportTracer';
 import { buildMultiRowValues, chunkArray } from '../../utils/batchSql';
@@ -1410,7 +1411,7 @@ export class AdminRepository {
    */
   static async getStudentsList(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null; exited?: boolean }
   ): Promise<any[]> {
     // Session-wise: once the school has sessions, the list is the students of one session
     // (the chosen one, else the current session), with that session's class and section.
@@ -1464,6 +1465,7 @@ export class AdminRepository {
         c.name AS class_name,
         s.id AS section_id,
         s.name AS section_name,
+        ${filters.exited ? "'TC' AS exit_status," : ''}
         NULL::json AS transport_info,
         COALESCE(att.attendance_percentage, 100.0) AS attendance_percentage,
         COALESCE(fee.total_dues, 0.0) AS total_fee_dues,
@@ -1496,10 +1498,12 @@ export class AdminRepository {
           OR ($5::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
           OR ($5::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
         )
-        AND LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
+        AND ${filters.exited ? 'NOT ' : ''}(
+        LOWER(COALESCE(sp.extra_data->>'tc_issue', 'No')) <> 'yes'
         AND NOT EXISTS (
           SELECT 1 FROM issued_documents d
           WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         )
         AND ($2::uuid[] IS NULL OR sp.current_class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR sp.current_section_id = ANY($3::uuid[]))
@@ -1525,7 +1529,7 @@ export class AdminRepository {
   /** Students of one session (fee_enrollments), with that session's class, section, attendance and fees. */
   private static async getSessionStudents(
     schoolId: string,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null; exited?: boolean }
   ): Promise<any[]> {
     const isActiveFilter = filters.isActive === undefined ? true : filters.isActive;
     const classIds = filters.classIds?.length ? filters.classIds : filters.classId ? [filters.classId] : null;
@@ -1611,11 +1615,13 @@ export class AdminRepository {
           OR ($6::boolean = TRUE AND sp.is_active = TRUE AND u.is_active = TRUE)
           OR ($6::boolean = FALSE AND (sp.is_active = FALSE OR u.is_active = FALSE))
         )
-        AND e.exit_status IS NULL
+        AND ${filters.exited ? 'NOT ' : ''}(
+        e.exit_status IS NULL
         AND e.exit_date IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM issued_documents d
           WHERE d.student_id = sp.id AND d.doc_type = 'TC' AND d.status = 'ISSUED'
+        )
         )
         AND ($2::uuid[] IS NULL OR e.class_id = ANY($2::uuid[]))
         AND ($3::uuid[] IS NULL OR e.section_id = ANY($3::uuid[]))
@@ -2082,7 +2088,11 @@ export class AdminRepository {
       JOIN users u ON sp.user_id = u.id
       LEFT JOIN user_roles ur ON ur.user_id = u.id
       LEFT JOIN roles r ON ur.role_id = r.id
-      LEFT JOIN staff_assignments sa ON sp.id = sa.staff_id
+      LEFT JOIN LATERAL (
+        -- One row per staff member, also when they are class teacher of several sections
+        SELECT wing_id, assignment_type FROM staff_assignments
+         WHERE staff_id = sp.id ORDER BY (wing_id IS NULL), created_at LIMIT 1
+      ) sa ON TRUE
       LEFT JOIN wings w ON sa.wing_id = w.id
       WHERE u.school_id = $1
         AND ($2::text IS NULL OR (
@@ -2582,9 +2592,11 @@ export class AdminRepository {
   /**
    * 12. Staff Management: Update Staff
    */
-  static async updateStaff(schoolId: string, staffId: string, data: any): Promise<any> {
+  static async updateStaff(user: { userId: string; schoolId: string; identifier: string }, staffId: string, data: any): Promise<any> {
+    const { schoolId } = user;
     const roleName = data.role ? getAssignableStaffRole(data.role) : undefined;
     const details = readStaffDetails(data);
+    const edit = readStaffEdit(data);
     const birthDate = readStaffDate('Date of birth', data.date_of_birth);
     const joiningDate = readStaffDate('Joining date', data.joining_date);
     const client = await pool.connect();
@@ -2645,13 +2657,13 @@ export class AdminRepository {
           first_name = COALESCE($1, first_name),
           last_name = COALESCE($2, last_name),
           employee_code = COALESCE($3, employee_code),
-          gender = COALESCE($4, gender),
-          date_of_birth = COALESCE($5, date_of_birth),
+          gender = NULLIF(COALESCE($4, gender), ''),
+          date_of_birth = CASE WHEN $15::boolean THEN $5::date ELSE date_of_birth END,
           qualification = COALESCE($6, qualification),
-          joining_date = COALESCE($7, joining_date),
+          joining_date = CASE WHEN $16::boolean THEN $7::date ELSE joining_date END,
           emergency_phone = COALESCE($8, emergency_phone),
           phone = COALESCE($9, phone),
-          blood_group = COALESCE($10, blood_group),
+          blood_group = NULLIF(COALESCE($10, blood_group), ''),
           department = COALESCE($11, department),
           designation = COALESCE($12, designation),
           is_active = COALESCE($13, is_active),
@@ -2672,23 +2684,27 @@ export class AdminRepository {
           data.designation ?? null,
           data.is_active !== undefined ? data.is_active : null,
           staffId,
+          // A blank date clears it; a date that is not sent stays as it is
+          data.date_of_birth !== undefined && data.date_of_birth !== null,
+          data.joining_date !== undefined && data.joining_date !== null,
         ]
       );
 
       await saveStaffDetails(client, staffId, details);
+      await saveStaffEdit(client, user, staffId, edit);
 
       await client.query(
         `UPDATE users SET
           identifier = COALESCE($1, identifier),
-          email = COALESCE($2, email),
-          phone = COALESCE($3, phone),
+          email = CASE WHEN $2::text IS NULL THEN email ELSE NULLIF($2::text, '') END,
+          phone = CASE WHEN $3::text IS NULL THEN phone ELSE NULLIF($3::text, '') END,
           is_active = COALESCE($4, is_active),
           token_version = CASE WHEN $4 IS FALSE THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = $5`,
         [
           nextStaffIdentifier,
-          data.email ? data.email.trim().toLowerCase() : null,
+          data.email?.trim().toLowerCase() ?? null,
           data.phone ?? null,
           data.is_active !== undefined ? data.is_active : null,
           userId,

@@ -515,6 +515,7 @@ export default function StudentsAttendancePage() {
             <table className="w-full text-left text-sm text-slate-600">
               <thead className="bg-slate-50/70 text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 tracking-wider">
                 <tr>
+                  <th className="py-3.5 px-4 w-16 text-center whitespace-nowrap">S.No.</th>
                   <th className="py-3.5 px-4 w-16 text-center">Roll</th>
                   <th className="py-3.5 px-4">Student Details</th>
                   <th className="py-3.5 px-4">Admission No.</th>
@@ -524,7 +525,7 @@ export default function StudentsAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRoster.map((student) => {
+                {filteredRoster.map((student, index) => {
                   const isPresent = student.status === 'PRESENT';
                   const isAbsent = student.status === 'ABSENT';
                   const isUnmarked = !student.status;
@@ -536,6 +537,9 @@ export default function StudentsAttendancePage() {
                         isAbsent ? 'bg-rose-50/30' : isPresent ? 'bg-emerald-50/20' : ''
                       }`}
                     >
+                      {/* Serial Number */}
+                      <td className="py-3 px-4 text-center text-slate-500 font-medium">{index + 1}</td>
+
                       {/* Roll Number */}
                       <td className="py-3 px-4 text-center">
                         <span className="font-semibold text-slate-700 text-xs bg-slate-100 px-2.5 py-1 rounded-md">

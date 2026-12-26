@@ -426,6 +426,9 @@ export class AdminController {
         }
       }
 
+      // exited=true: only students with a TC, left or passed out (the normal list leaves them out)
+      const exited = String(req.query.exited ?? '').trim().toLowerCase() === 'true';
+
       const classIds = Array.isArray(classIdsParam)
         ? classIdsParam
         : typeof classIdsParam === 'string'
@@ -445,7 +448,8 @@ export class AdminController {
         sectionIds,
         search,
         sessionId,
-        isActive,
+        isActive: exited ? null : isActive,
+        exited,
       });
       res.status(200).json({ success: true, data: students });
     } catch (error: any) {

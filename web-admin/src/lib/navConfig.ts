@@ -20,6 +20,7 @@ import {
   Armchair,
   BookOpen,
   FolderOpen,
+  Images,
   UserCog,
   CalendarCheck2,
   Megaphone,
@@ -41,8 +42,10 @@ import {
   BookUser,
   DoorOpen,
   NotebookPen,
+  ReceiptIndianRupee,
   type LucideIcon,
 } from 'lucide-react';
+import { isSchoolModuleEnabledForPath } from './schoolModules';
 
 /**
  * Single source of truth for the admin menu. Both the top header menu and the
@@ -96,6 +99,11 @@ export const schoolNav: NavGroup[] = [
     ],
   },
   {
+    title: 'Expenses',
+    icon: ReceiptIndianRupee,
+    items: [{ name: 'Daily Expense', href: '/expenses', icon: ReceiptIndianRupee }],
+  },
+  {
     title: 'Attendance',
     icon: UserCheck,
     items: [
@@ -115,6 +123,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Log Diary', href: '/log-diary', icon: NotebookPen },
       { name: 'Study Material', href: '/academics/study-material', icon: FolderOpen },
       { name: 'Exam Setup', href: '/academics/exam-setup', icon: ClipboardList, section: 'Exams' },
+      { name: 'Activity', href: '/academics/activity', icon: Images },
       { name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine, section: 'Exams' },
       { name: 'Report Cards', icon: FileSpreadsheet, section: 'Exams' },
       { name: 'Notices & Circulars', href: '/notices', icon: Megaphone, section: 'Notices' },
@@ -153,9 +162,20 @@ export const schoolNav: NavGroup[] = [
   },
 ];
 
-/** Teachers on the web panel can open Marks Entry and their own profile. */
+export const TEACHER_ACTIVITY = '/academics/activity';
+const marksItem: NavItem = { name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine };
+const teacherActivityOn = () => isSchoolModuleEnabledForPath(TEACHER_ACTIVITY);
+
+/**
+ * Teachers on the web panel can open Marks Entry, Activity (when the school has it) and their own profile.
+ * The first menu is worked out each time it is drawn, because the module can be turned on or off at any time.
+ */
 export const teacherNav: NavGroup[] = [
-  { title: 'Marks Entry', icon: PenLine, items: [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: PenLine }] },
+  {
+    icon: PenLine,
+    get title() { return teacherActivityOn() ? 'Academics' : 'Marks Entry'; },
+    get items() { return teacherActivityOn() ? [marksItem, { name: 'Activity', href: TEACHER_ACTIVITY, icon: Images }] : [marksItem]; },
+  },
   { title: 'Account', icon: UserCog, items: [{ name: 'My Profile', href: '/profile', icon: UserCog }] },
 ];
 export const TEACHER_HOME = '/academics/marks-entry';

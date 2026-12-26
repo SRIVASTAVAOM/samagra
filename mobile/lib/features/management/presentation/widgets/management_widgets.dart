@@ -203,7 +203,7 @@ class ErrorBox extends StatelessWidget {
             color: AppColors.errorLight, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.errorBorder)),
         child: Row(children: [
           Expanded(child: Text(message, style: const TextStyle(color: AppColors.error, fontSize: 13))),
-          if (onRetry != null) TextButton(onPressed: onRetry, child: const Text('Dobara')),
+          if (onRetry != null) TextButton(onPressed: onRetry, child: const Text('Retry')),
         ]),
       );
 }
@@ -255,7 +255,7 @@ Future<String?> changeStatus(
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('$kind ko ${next ? 'active' : 'inactive'} karein?'),
+      title: Text('Make this $kind ${next ? 'active' : 'inactive'}?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(ref == null || ref.isEmpty ? name : '$name ($ref)', style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
@@ -265,7 +265,7 @@ Future<String?> changeStatus(
           decoration: const InputDecoration(labelText: 'Reason (optional)', border: OutlineInputBorder()),
         ),
         Text(
-          next ? 'Active karte hi yeh login phir se chalne lagega.' : 'Inactive karte hi iska login turant band ho jayega.',
+          next ? 'This login will start working again immediately.' : 'This login will stop working immediately.',
           style: const TextStyle(fontSize: 12, color: AppColors.slate500),
         ),
       ]),
@@ -274,7 +274,7 @@ Future<String?> changeStatus(
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: next ? AppColors.success : AppColors.error),
           onPressed: () => Navigator.pop(ctx, true),
-          child: Text(next ? 'Active karo' : 'Inactive karo'),
+          child: Text(next ? 'Make active' : 'Make inactive'),
         ),
       ],
     ),
@@ -286,28 +286,28 @@ Future<String?> changeStatus(
 
   try {
     await repo.setStatus(path, isActive: next, reason: reason);
-    return '$name ${next ? 'active' : 'inactive'} ho gaya';
+    return '$name is now ${next ? 'active' : 'inactive'}';
   } on ManagementApiException catch (e) {
     if (!e.isLastAdmin || !context.mounted) rethrow;
     final again = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 36),
-        title: const Text('Aakhri admin!'),
-        content: Text('${e.message}\n\nKya phir bhi $name ko inactive karna hai?'),
+        title: const Text('Last admin!'),
+        content: Text('${e.message}\n\nDo you still want to make $name inactive?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi, rehne do')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No, keep active')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Haan, phir bhi'),
+            child: const Text('Yes, make inactive'),
           ),
         ],
       ),
     );
     if (again != true) return null;
     await repo.setStatus(path, isActive: next, reason: reason, confirmLastAdmin: true);
-    return '$name inactive ho gaya';
+    return '$name is now inactive';
   }
 }
 

@@ -64,7 +64,9 @@ const RULES: Rule[] = [
   { prefix: '/api/v1/payroll', methods: 'ALL', keys: ['/staff/payroll'] },
   { prefix: '/api/v1/timetable-generation', methods: 'ALL', keys: ['/academics/timetable-generation'] },
   { prefix: '/api/v1/exam-sitting', methods: 'ALL', keys: ['/academics/exam-sitting'] },
+  { prefix: '/api/v1/expenses', methods: 'ALL', keys: ['/expenses'] },
 
+  { prefix: '/api/v1/activities', methods: 'ALL', keys: ['/academics/activity'] },
   { prefix: '/api/v1/admin/students', methods: 'WRITE', keys: ['/students'] },
   { prefix: '/api/v1/admin/staff', methods: 'WRITE', keys: ['/staff'] },
   { prefix: '/api/v1/admin/timetable', methods: 'WRITE', keys: ['/timetable'] },

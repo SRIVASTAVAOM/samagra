@@ -26,6 +26,7 @@ export const MENU: MenuGroup[] = [
     { key: '/fees/setup', label: 'Fee Structure' },
     { key: '/fees/reports', label: 'Fee Reports & Due List' },
   ] },
+feat/book-uniform-module
   { title: 'Book & Stationery Store', items: [
     { key: 'store:book:menu', label: 'Menu Visibility' },
     { key: 'store:book:master_view', label: 'View Master' },
@@ -45,6 +46,10 @@ export const MENU: MenuGroup[] = [
     { key: 'store:uniform:payment', label: 'Payment & Receipt' },
     { key: 'store:uniform:reports', label: 'View Reports' },
     { key: 'store:uniform:sale_cancel', label: 'Cancel Sale' },
+
+  { title: 'Expenses', items: [
+    { key: '/expenses', label: 'Daily Expense' },
+main
   ] },
   { title: 'Attendance', items: [
     { key: '/attendance/students', label: 'Student Attendance' },
@@ -58,6 +63,7 @@ export const MENU: MenuGroup[] = [
     { key: '/homework', label: 'Homework' },
     { key: '/academics/study-material', label: 'Study Material' },
     { key: '/academics/exam-setup', label: 'Exam Setup' },
+    { key: '/academics/activity', label: 'Activity' },
     { key: '/academics/marks-entry', label: 'Marks Entry' },
     { key: '/notices', label: 'Notices & Circulars' },
     { key: '/notifications', label: 'Push Notifications' },

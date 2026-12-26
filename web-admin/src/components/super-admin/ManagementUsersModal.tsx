@@ -59,17 +59,17 @@ export async function createManagementUser(schoolId: string, d: ManagementDraft)
 
 /** Problem with a draft, or null when it can be sent. */
 export function draftProblem(d: ManagementDraft, needPassword = true): string | null {
-  if (d.fullName.trim().length < 2) return 'Management ka naam likhiye';
-  if (!/^[A-Za-z0-9._@-]{3,60}$/.test(d.username.trim())) return 'Login ID: kam se kam 3 akshar (letters, numbers, . _ @ -)';
-  if (needPassword && d.password.length < 8) return 'Password kam se kam 8 akshar ka ho';
-  if (d.mobile.trim() && !/^[0-9]{10}$/.test(d.mobile.trim())) return 'Mobile 10 digit ka ho';
+  if (d.fullName.trim().length < 2) return 'Enter the name of the management user';
+  if (!/^[A-Za-z0-9._@-]{3,60}$/.test(d.username.trim())) return 'Login ID: at least 3 characters (letters, numbers, . _ @ -)';
+  if (needPassword && d.password.length < 8) return 'Password must be at least 8 characters';
+  if (d.mobile.trim() && !/^[0-9]{10}$/.test(d.mobile.trim())) return 'Mobile number must be 10 digits';
   return null;
 }
 
 const errText = (e: unknown) => {
   const err = e as { message?: string; details?: unknown };
   const details = Array.isArray(err?.details) && err.details.length ? `: ${err.details.join('; ')}` : '';
-  return `${err?.message || 'Kuch galat hua'}${details}`;
+  return `${err?.message || 'Something went wrong'}${details}`;
 };
 
 const inputCls = 'w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none';
@@ -83,7 +83,7 @@ function DraftFields({ value, onChange, showLogin = true }: {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
-        <label className={labelCls}>Naam *</label>
+        <label className={labelCls}>Name *</label>
         <input className={inputCls} value={value.fullName} onChange={(e) => set('fullName', e.target.value)} placeholder="e.g. R. K. Sharma" />
       </div>
       <div>
@@ -99,7 +99,7 @@ function DraftFields({ value, onChange, showLogin = true }: {
           </div>
           <div>
             <label className={labelCls}>Password *</label>
-            <input className={`${inputCls} font-mono`} type="text" value={value.password} onChange={(e) => set('password', e.target.value)} placeholder="Kam se kam 8 akshar" autoComplete="new-password" />
+            <input className={`${inputCls} font-mono`} type="text" value={value.password} onChange={(e) => set('password', e.target.value)} placeholder="At least 8 characters" autoComplete="new-password" />
           </div>
         </>
       )}
@@ -123,19 +123,19 @@ export function OnboardManagementFields({ enabled, onEnabled, value, onChange }:
     <div className="pt-4 border-t border-slate-100 space-y-3">
       <label className="flex items-center gap-2 cursor-pointer">
         <input type="checkbox" checked={enabled} onChange={(e) => onEnabled(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Management ID bhi banao (optional)</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">Also create a management ID (optional)</span>
       </label>
       {enabled ? (
         <DraftFields value={value} onChange={onChange} />
       ) : (
-        <p className="text-[11px] text-slate-400">Baad mein bhi school list ke &quot;Management&quot; button se add kar sakte hain.</p>
+        <p className="text-[11px] text-slate-400">You can also add it later from the &quot;Management&quot; button in the school list.</p>
       )}
     </div>
   );
 }
 
 const ACTION_LABEL: Record<string, string> = {
-  CREATE: 'Banaya', UPDATE: 'Badla', ACTIVE: 'Active kiya', INACTIVE: 'Inactive kiya', PASSWORD_RESET: 'Password reset',
+  CREATE: 'Created', UPDATE: 'Updated', ACTIVE: 'Made active', INACTIVE: 'Made inactive', PASSWORD_RESET: 'Password reset',
 };
 
 export default function ManagementUsersModal({ schoolId, schoolName, onClose }: {
@@ -189,20 +189,20 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
     if (problem) { setError(problem); return; }
     const d = form.draft;
     const ok = form.mode === 'add'
-      ? await run(() => createManagementUser(schoolId, d), `${d.fullName} ki management ID ban gayi`)
+      ? await run(() => createManagementUser(schoolId, d), `Management ID created for ${d.fullName}`)
       : await run(() => apiRequest(`${base(schoolId)}/${form.id}`, {
           method: 'PUT',
           body: JSON.stringify({ fullName: d.fullName.trim(), designation: d.designation.trim(), mobile: d.mobile.trim(), email: d.email.trim() }),
-        }), 'Details save ho gayi');
+        }), 'Details saved');
     if (ok) setForm(null);
   };
 
   const saveReset = async () => {
     if (!resetFor) return;
-    if (resetFor.password.length < 8) { setError('Password kam se kam 8 akshar ka ho'); return; }
+    if (resetFor.password.length < 8) { setError('Password must be at least 8 characters'); return; }
     const ok = await run(() => apiRequest(`${base(schoolId)}/${resetFor.user.id}/reset-password`, {
       method: 'POST', body: JSON.stringify({ password: resetFor.password }),
-    }), `${resetFor.user.full_name} ka password badal gaya`);
+    }), `Password changed for ${resetFor.user.full_name}`);
     if (ok) setResetFor(null);
   };
 
@@ -211,7 +211,7 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
     const next = !statusFor.user.is_active;
     const ok = await run(() => apiRequest(`${base(schoolId)}/${statusFor.user.id}/status`, {
       method: 'PATCH', body: JSON.stringify({ isActive: next, reason: statusFor.reason.trim() || undefined }),
-    }), `${statusFor.user.full_name} ${next ? 'active' : 'inactive'} ho gaya`);
+    }), `${statusFor.user.full_name} is now ${next ? 'active' : 'inactive'}`);
     if (ok) setStatusFor(null);
   };
 
@@ -234,7 +234,7 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
 
           {form ? (
             <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">{form.mode === 'add' ? 'Nayi management ID' : 'Details badlo'}</h4>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">{form.mode === 'add' ? 'New management ID' : 'Edit details'}</h4>
               <DraftFields value={form.draft} onChange={(draft) => setForm({ ...form, draft })} showLogin={form.mode === 'add'} />
               <div className="flex justify-end gap-2">
                 <button className={`${btn} bg-slate-100 hover:bg-slate-200 text-slate-700`} onClick={() => setForm(null)} disabled={busy}>Cancel</button>
@@ -244,19 +244,19 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
           ) : (
             <button className={`${btn} bg-indigo-600 hover:bg-indigo-500 text-white inline-flex items-center gap-1`}
               onClick={() => { setError(null); setNotice(null); setForm({ mode: 'add', draft: emptyManagementDraft() }); }}>
-              <Plus className="w-3.5 h-3.5" /> Management add karo
+              <Plus className="w-3.5 h-3.5" /> Add management
             </button>
           )}
 
           {resetFor && (
             <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/50 space-y-2">
-              <h4 className="text-xs font-bold text-slate-700">{resetFor.user.full_name} ({resetFor.user.identifier}) ka naya password</h4>
+              <h4 className="text-xs font-bold text-slate-700">New password for {resetFor.user.full_name} ({resetFor.user.identifier})</h4>
               <input className={`${inputCls} font-mono`} type="text" value={resetFor.password} autoComplete="new-password"
-                onChange={(e) => setResetFor({ ...resetFor, password: e.target.value })} placeholder="Kam se kam 8 akshar" />
-              <p className="text-[11px] text-slate-500">Save karte hi purana login har device se band ho jayega.</p>
+                onChange={(e) => setResetFor({ ...resetFor, password: e.target.value })} placeholder="At least 8 characters" />
+              <p className="text-[11px] text-slate-500">Saving signs this user out on every device.</p>
               <div className="flex justify-end gap-2">
                 <button className={`${btn} bg-slate-100 hover:bg-slate-200 text-slate-700`} onClick={() => setResetFor(null)} disabled={busy}>Cancel</button>
-                <button className={`${btn} bg-amber-600 hover:bg-amber-500 text-white`} onClick={saveReset} disabled={busy}>Password badlo</button>
+                <button className={`${btn} bg-amber-600 hover:bg-amber-500 text-white`} onClick={saveReset} disabled={busy}>Change password</button>
               </div>
             </div>
           )}
@@ -264,14 +264,14 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
           {statusFor && (
             <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/50 space-y-2">
               <h4 className="text-xs font-bold text-slate-700">
-                {statusFor.user.full_name} ({statusFor.user.identifier}) ko {statusFor.user.is_active ? 'inactive' : 'active'} karein?
+                Make {statusFor.user.full_name} ({statusFor.user.identifier}) {statusFor.user.is_active ? 'inactive' : 'active'}?
               </h4>
               <input className={inputCls} value={statusFor.reason} onChange={(e) => setStatusFor({ ...statusFor, reason: e.target.value })} placeholder="Reason (optional)" />
-              {statusFor.user.is_active && <p className="text-[11px] text-slate-500">Inactive karte hi yeh login turant band ho jayega.</p>}
+              {statusFor.user.is_active && <p className="text-[11px] text-slate-500">This login will stop working immediately.</p>}
               <div className="flex justify-end gap-2">
                 <button className={`${btn} bg-slate-100 hover:bg-slate-200 text-slate-700`} onClick={() => setStatusFor(null)} disabled={busy}>Cancel</button>
                 <button className={`${btn} ${statusFor.user.is_active ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white`} onClick={saveStatus} disabled={busy}>
-                  {statusFor.user.is_active ? 'Inactive karo' : 'Active karo'}
+                  {statusFor.user.is_active ? 'Make inactive' : 'Make active'}
                 </button>
               </div>
             </div>
@@ -281,7 +281,7 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
-                  <th className="text-left font-semibold px-3 py-2">Naam</th>
+                  <th className="text-left font-semibold px-3 py-2">Name</th>
                   <th className="text-left font-semibold px-3 py-2">Designation</th>
                   <th className="text-left font-semibold px-3 py-2">Login ID</th>
                   <th className="text-left font-semibold px-3 py-2">Status</th>
@@ -292,7 +292,7 @@ export default function ManagementUsersModal({ schoolId, schoolName, onClose }: 
                 {loading ? (
                   <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">Loading...</td></tr>
                 ) : users.length === 0 ? (
-                  <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">Is school mein abhi koi management ID nahi hai</td></tr>
+                  <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-400">This school has no management ID yet</td></tr>
                 ) : users.map((m) => (
                   <tr key={m.id} className="border-t border-slate-100">
                     <td className="px-3 py-2 font-semibold text-slate-800">{m.full_name}</td>

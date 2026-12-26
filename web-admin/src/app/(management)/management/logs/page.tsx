@@ -11,7 +11,7 @@ type Row = {
   target_type: string; target_name: string | null; target_ref: string | null; reason: string | null; created_at: string;
 };
 const ACTION: Record<string, string> = {
-  INACTIVE: 'Inactive kiya', ACTIVE: 'Active kiya', CREATE: 'ID banayi', UPDATE: 'Details badli', PASSWORD_RESET: 'Password reset',
+  INACTIVE: 'Made inactive', ACTIVE: 'Made active', CREATE: 'ID created', UPDATE: 'Details updated', PASSWORD_RESET: 'Password reset',
 };
 const TYPE: Record<string, string> = { STUDENT: 'Student', STAFF: 'Staff', ADMIN: 'Admin ID', MANAGEMENT: 'Management ID' };
 
@@ -31,33 +31,33 @@ export default function LogsPage() {
   }, [filter]);
 
   return (
-    <div className="space-y-4">
-      <PageTitle title="Activity log" sub="Har inactive / active: kisne, kisko, kab aur kyun" />
+    <div className="space-y-5">
+      <PageTitle title="Activity log" sub="Every active / inactive change: who, whom, when and why" />
       <Tabs<Filter> value={filter} onChange={setFilter} items={[
-        { value: 'ALL', label: 'Sab' }, { value: 'STUDENT', label: 'Students' }, { value: 'STAFF', label: 'Staff' },
+        { value: 'ALL', label: 'All' }, { value: 'STUDENT', label: 'Students' }, { value: 'STAFF', label: 'Staff' },
         { value: 'ADMIN', label: 'Admin IDs' }, { value: 'MANAGEMENT', label: 'Management IDs' },
       ]} />
       {error && <Notice kind="error">{error}</Notice>}
       {rows && (
         <Card className="overflow-hidden">
-          {rows.length === 0 ? <Empty>Abhi koi entry nahi</Empty> : (
-            <ul className="divide-y divide-slate-100">
+          {rows.length === 0 ? <Empty>No entries yet</Empty> : (
+            <ul className="divide-y divide-slate-200">
               {rows.map((r) => (
-                <li key={r.id} className="p-3 sm:px-4 text-sm">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.action === 'INACTIVE' ? 'bg-rose-50 text-rose-700' : r.action === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {ACTION[r.action] ?? r.action}
-                    </span>
-                    <span className="text-xs text-slate-500">{TYPE[r.target_type] ?? r.target_type}</span>
-                    <span className="font-semibold text-slate-900">{r.target_name}</span>
-                    {r.target_ref && <span className="text-xs font-mono text-slate-500">({r.target_ref})</span>}
+                <li key={r.id} className="px-4 py-3.5 text-sm grid md:grid-cols-[11rem_minmax(0,1fr)] gap-x-6 gap-y-1">
+                  <time dateTime={r.created_at} className="text-slate-600 tabular-nums">{fmtDateTime(r.created_at)}</time>
+                  <div>
+                    <div className="text-slate-900">
+                      <b className="font-semibold">{r.target_name}</b>
+                      {r.target_ref && <span className="text-slate-600"> ({r.target_ref})</span>}
+                      <span className={`ml-2 font-semibold ${r.action === 'INACTIVE' ? 'text-rose-700' : r.action === 'ACTIVE' ? 'text-emerald-700' : 'text-slate-700'}`}>{ACTION[r.action] ?? r.action}</span>
+                    </div>
+                    <div className="text-slate-600 mt-0.5">
+                      {TYPE[r.target_type] ?? r.target_type}, changed by {r.user_name || r.user_identifier}
+                      {r.user_name && r.user_identifier ? ` (${r.user_identifier})` : ''}
+                      {r.user_role === 'SUPER_ADMIN' ? ', Super Admin' : ''}
+                    </div>
+                    {r.reason && <div className="text-slate-900 mt-1">Reason: {r.reason}</div>}
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {fmtDateTime(r.created_at)} · by <b className="text-slate-700">{r.user_name || r.user_identifier}</b>
-                    {r.user_identifier ? <span className="font-mono"> ({r.user_identifier})</span> : null}
-                    {r.user_role === 'SUPER_ADMIN' ? ' · Super Admin' : ''}
-                  </div>
-                  {r.reason && <div className="text-xs text-slate-600 mt-1 italic">Reason: {r.reason}</div>}
                 </li>
               ))}
             </ul>

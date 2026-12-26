@@ -100,7 +100,7 @@ export class AdminService {
 
   static async getStudentsList(
     user: TokenPayload,
-    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null }
+    filters: { classId?: string; sectionId?: string; classIds?: string[]; sectionIds?: string[]; search?: string; sessionId?: string; isActive?: boolean | null; exited?: boolean }
   ): Promise<any[]> {
     return AdminRepository.getStudentsList(user.schoolId, filters);
   }
@@ -221,7 +221,7 @@ export class AdminService {
   }
 
   static async updateStaff(user: TokenPayload, staffId: string, data: any): Promise<any> {
-    return AdminRepository.updateStaff(user.schoolId, staffId, data);
+    return AdminRepository.updateStaff(user, staffId, data);
   }
 
   static async resetStaffPassword(user: TokenPayload, staffId: string, customPassword?: string): Promise<any> {
