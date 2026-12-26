@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   UserCog,
   Search,
@@ -39,9 +39,12 @@ import { api } from '@/lib/api';
 import { UserAvatar } from '@/components/UserAvatar';
 import { downloadStaffSampleCsv, parseStaffCsv, type StaffCsvRow } from '@/lib/staffCsv';
 import {
-  StaffExtraFields, StaffExtraView, StaffUploadResult, emptyStaffExtra, staffExtraOf,
+  StaffExtraFields, StaffExtraInputs, StaffExtraView, StaffUploadResult, emptyStaffExtra, staffExtraOf,
   type StaffExtra, type StaffUploadResultData,
 } from '@/components/staff/StaffExtraDetails';
+import {
+  BankDetails, ClassAndSubjects, FormSection, inputCls, labelCls, loadStaffEditDetails, type StaffEditDetails,
+} from '@/components/staff/StaffEditSections';
 
 interface StaffItem extends Partial<Record<Exclude<keyof StaffExtra, 'date_of_birth' | 'emergency_phone'>, string | number | null>> {
   id: string;
@@ -71,6 +74,10 @@ interface StaffItem extends Partial<Record<Exclude<keyof StaffExtra, 'date_of_bi
   avatar_url?: string | null;
 }
 
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
+/** An uploaded value that is not in the list is still shown, so that saving does not change it. */
+const bloodGroupOptions = (current: string) => (current && !BLOOD_GROUPS.includes(current) ? [current, ...BLOOD_GROUPS] : BLOOD_GROUPS);
+
 export default function StaffListPage() {
   const [staffList, setStaffList] = useState<StaffItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,12 +85,12 @@ export default function StaffListPage() {
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusTab, setStatusTab] = useState<'ACTIVE' | 'INACTIVE' | 'ALL'>('ACTIVE');
 
-  // Transient one-time password state after admin reset action (never read from GET)
+  // Passwords set on this page by add, edit or reset, keyed by staff id. Kept in memory only
+  // (never read from GET), so they disappear when the page is refreshed.
   const [resettingStaffId, setResettingStaffId] = useState<string | null>(null);
-  const [lastResetStaffPassword, setLastResetStaffPassword] = useState<{
-    staffId: string;
-    password: string;
-  } | null>(null);
+  const [shownPasswords, setShownPasswords] = useState<Record<string, string>>({});
+  const showPassword = (staffId: string, password: string) =>
+    setShownPasswords((prev) => ({ ...prev, [staffId]: password }));
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Modals state
@@ -124,6 +131,27 @@ export default function StaffListPage() {
     const cls = classesList.find((c) => (c.id || c.class_id) === formData.class_id);
     return cls?.sections || [];
   }, [formData.class_id, classesList]);
+
+  // Edit Staff: bank, class and subjects. null = not loaded, and then they are not sent on save
+  const [editDetails, setEditDetails] = useState<StaffEditDetails | null>(null);
+  const [editDetailsError, setEditDetailsError] = useState<string | null>(null);
+  const [classPending, setClassPending] = useState(false);
+  const editingId = useRef<string | null>(null);
+  const loadEditDetails = async (staffId: string) => {
+    editingId.current = staffId;
+    setEditDetails(null);
+    setEditDetailsError(null);
+    try {
+      const details = await loadStaffEditDetails(staffId);
+      if (editingId.current === staffId) setEditDetails(details);
+    } catch (err: any) {
+      if (editingId.current === staffId) setEditDetailsError(err?.message || 'Failed to load');
+    }
+  };
+  const classOptions = useMemo(
+    () => classesList.map((c) => ({ id: c.id || c.class_id, name: c.name || c.class_name, sections: c.sections || [] })),
+    [classesList]
+  );
 
   const [saving, setSaving] = useState(false);
   const [editPhotoUrl, setEditPhotoUrl] = useState('');
@@ -269,8 +297,8 @@ export default function StaffListPage() {
       setErrorMessage(null);
       const res = await api.admin.resetStaffPassword(staff.id, 'Staff@123');
       const newPw = res?.data?.newPassword || 'Staff@123';
-      setLastResetStaffPassword({ staffId: staff.id, password: newPw });
-      setSuccessMessage(`Password reset for "${staff.staff_name}". Temporary password is shown once for sharing.`);
+      showPassword(staff.id, newPw);
+      setSuccessMessage(`Password reset for "${staff.staff_name}". It stays in the Password column until you refresh the page.`);
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to reset staff password');
     } finally {
@@ -346,6 +374,9 @@ export default function StaffListPage() {
     setIsAddModalOpen(true);
   };
 
+  const patchForm = (patch: Partial<StaffExtra>) => setFormData((prev) => ({ ...prev, ...patch }));
+  const patchEditDetails = (patch: Partial<StaffEditDetails>) => setEditDetails((prev) => (prev ? { ...prev, ...patch } : prev));
+
   // Open Edit Modal
   const handleOpenEditModal = (staff: StaffItem) => {
     setSelectedStaff(staff);
@@ -358,12 +389,12 @@ export default function StaffListPage() {
       phone: staff.phone || '',
       password: '',
       role: staff.role || 'TEACHER',
-      gender: staff.gender || 'MALE',
+      gender: staff.gender || '',
       qualification: staff.qualification || '',
       department: staff.department || '',
       designation: staff.designation || '',
       blood_group: staff.blood_group || '',
-      joining_date: staff.joining_date || new Date().toISOString().split('T')[0],
+      joining_date: staff.joining_date || '',
       class_id: '',
       section_id: '',
       subject_id: '',
@@ -373,7 +404,9 @@ export default function StaffListPage() {
     setEditPhotoUrl(staff.photo_url || staff.avatar_url || '');
     setErrorMessage(null);
     setSuccessMessage(null);
+    setClassPending(false);
     setIsEditModalOpen(true);
+    loadEditDetails(staff.id);
   };
 
   const handleEditStaffPhotoUpload = async (file: File) => {
@@ -446,9 +479,10 @@ export default function StaffListPage() {
       setErrorMessage(null);
       const res = await api.admin.createStaff(formData);
       const tempPw = res?.temporaryPassword || res?.password;
+      if (tempPw && res?.id) showPassword(res.id, tempPw);
       setSuccessMessage(
         tempPw
-          ? `Staff member "${formData.first_name}" created! Temporary password (shown once): ${tempPw}`
+          ? `Staff member "${formData.first_name}" created! Password (visible until you refresh the page): ${tempPw}`
           : `Staff member "${formData.first_name}" created successfully! Login active immediately.`
       );
       setIsAddModalOpen(false);
@@ -464,13 +498,33 @@ export default function StaffListPage() {
   const handleUpdateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStaff) return;
+    if (classPending) {
+      setErrorMessage('A class or subject is selected but not added. Click Add, or clear the selection.');
+      return;
+    }
 
     try {
       setSaving(true);
       setErrorMessage(null);
       // A blank password means "keep the current one", so it is not sent
-      await api.admin.updateStaff(selectedStaff.id, { ...formData, password: formData.password.trim() || undefined });
-      setSuccessMessage(`Staff details for "${formData.first_name}" updated successfully!`);
+      const newPw = formData.password.trim();
+      // The class fields of formData belong to the Add form
+      const { class_id: _c, section_id: _s, subject_id: _j, is_class_teacher: _t, ...fields } = formData;
+      const payload = { ...fields, ...editDetails, password: newPw || undefined };
+      try {
+        await api.admin.updateStaff(selectedStaff.id, payload);
+      } catch (err: any) {
+        const taken: string[] | undefined = err?.details?.taken;
+        if (!taken) throw err;
+        if (!window.confirm(`Already assigned to another teacher:\n\n${taken.join('\n')}\n\nMove to ${formData.first_name}?`)) return;
+        await api.admin.updateStaff(selectedStaff.id, { ...payload, replace_assigned: true });
+      }
+      if (newPw) showPassword(selectedStaff.id, newPw);
+      setSuccessMessage(
+        newPw
+          ? `Staff details for "${formData.first_name}" updated! The new password stays in the Password column until you refresh the page.`
+          : `Staff details for "${formData.first_name}" updated successfully!`
+      );
       setIsEditModalOpen(false);
       fetchStaff();
     } catch (err: any) {
@@ -856,8 +910,7 @@ export default function StaffListPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredStaff.map((staff) => {
                   const username = staff.username || staff.identifier;
-                  const resetEntry =
-                    lastResetStaffPassword?.staffId === staff.id ? lastResetStaffPassword : null;
+                  const shownPassword = shownPasswords[staff.id];
 
                   return (
                     <tr
@@ -931,14 +984,14 @@ export default function StaffListPage() {
 
                       {/* Password Column */}
                       <td className="py-3.5 px-4 bg-indigo-50/20">
-                        {resetEntry ? (
+                        {shownPassword ? (
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-xs text-emerald-900 bg-emerald-50 px-2 py-1 rounded border border-emerald-200 shadow-2xs">
-                              {resetEntry.password}
+                              {shownPassword}
                             </span>
                             <button
-                              onClick={() => handleCopy(resetEntry.password, `pw-${staff.id}`)}
-                              title="Copy New Temporary Password"
+                              onClick={() => handleCopy(shownPassword, `pw-${staff.id}`)}
+                              title="Copy New Password"
                               className="p-1 text-slate-500 hover:text-indigo-600 hover:bg-white rounded transition"
                             >
                               {copiedKey === `pw-${staff.id}` ? (
@@ -1144,20 +1197,20 @@ export default function StaffListPage() {
                   {/* Password Field */}
                   <div className="bg-white p-3 rounded-lg border border-indigo-100 shadow-2xs">
                     <p className="text-[11px] text-slate-500 font-medium mb-1">
-                      {lastResetStaffPassword?.staffId === viewingStaff.id
-                        ? 'New Temporary Password (shown once)'
+                      {shownPasswords[viewingStaff.id]
+                        ? 'New Password (visible until refresh)'
                         : 'Login Password'}
                     </p>
                     <div className="flex items-center justify-between gap-2">
-                      {lastResetStaffPassword?.staffId === viewingStaff.id ? (
+                      {shownPasswords[viewingStaff.id] ? (
                         <>
                           <span className="font-mono text-sm font-bold text-emerald-800">
-                            {lastResetStaffPassword.password}
+                            {shownPasswords[viewingStaff.id]}
                           </span>
                           <button
                             onClick={() =>
                               handleCopy(
-                                lastResetStaffPassword.password,
+                                shownPasswords[viewingStaff.id],
                                 `modal-pw-${viewingStaff.id}`
                               )
                             }
@@ -1868,47 +1921,101 @@ export default function StaffListPage() {
                   />
                 </div>
 
-                {/* Department */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Department
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.department}
-                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                {/* Designation */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Designation
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.designation}
-                    onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
-                    className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                {/* Qualification */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Qualification
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.qualification}
-                    onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
-                    className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
               </div>
 
-              <StaffExtraFields value={formData} onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))} />
+              <FormSection title="Personal Details">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="edit-gender" className={labelCls}>Gender</label>
+                    <select id="edit-gender" value={formData.gender} onChange={(e) => setFormData({ ...formData, gender: e.target.value })} className={inputCls}>
+                      <option value="">-- Select --</option>
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                      <option value="OTHER">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edit-blood-group" className={labelCls}>Blood Group</label>
+                    <select id="edit-blood-group" value={formData.blood_group} onChange={(e) => setFormData({ ...formData, blood_group: e.target.value })} className={inputCls}>
+                      <option value="">-- Select --</option>
+                      {bloodGroupOptions(formData.blood_group).map((g) => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  </div>
+                  <StaffExtraInputs value={formData} onChange={patchForm} only={['father_husband_name', 'date_of_birth', 'marital_status', 'category', 'emergency_phone', 'address']} />
+                </div>
+              </FormSection>
+
+              <FormSection title="Job Details">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Department */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Department
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.department}
+                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                      className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  {/* Designation */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Designation
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.designation}
+                      onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
+                      className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  {/* Qualification */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Qualification
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.qualification}
+                      onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
+                      className="w-full text-sm px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-joining-date" className={labelCls}>Joining Date</label>
+                    <input id="edit-joining-date" type="date" value={formData.joining_date} onChange={(e) => setFormData({ ...formData, joining_date: e.target.value })} className={inputCls} />
+                  </div>
+                  <StaffExtraInputs value={formData} onChange={patchForm} only={['staff_type', 'experience_years']} />
+                </div>
+              </FormSection>
+
+              {editDetails ? (
+                <ClassAndSubjects key={selectedStaff.id} value={editDetails} onChange={patchEditDetails} classes={classOptions} subjects={subjectsList} onPending={setClassPending} />
+              ) : (
+                <FormSection title="Class, Subjects and Bank Details">
+                  {editDetailsError ? (
+                    <p className="text-xs text-rose-700">
+                      Could not load: {editDetailsError}. The other details can still be saved.{' '}
+                      <button type="button" onClick={() => loadEditDetails(selectedStaff.id)} className="font-semibold underline">Try again</button>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-500">Loading...</p>
+                  )}
+                </FormSection>
+              )}
+
+              <FormSection title="ID Numbers">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <StaffExtraInputs value={formData} onChange={patchForm} only={['aadhaar_no', 'pan_no', 'uan_no', 'esi_no']} />
+                </div>
+              </FormSection>
+
+              {editDetails && <BankDetails value={editDetails} onChange={patchEditDetails} />}
 
               {/* Modal Footer */}
               <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
@@ -1921,7 +2028,7 @@ export default function StaffListPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || (!editDetails && !editDetailsError)}
                   className="px-6 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold shadow-lg shadow-indigo-900/30 flex items-center gap-2 transition disabled:opacity-50"
                 >
                   {saving ? (

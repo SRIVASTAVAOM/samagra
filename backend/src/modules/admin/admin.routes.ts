@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { AdminController } from './admin.controller';
+import { getStaffEdit } from './staff_edit';
 import { MaterialsController } from '../materials/materials.controller';
 
 const router = Router();
@@ -68,6 +69,7 @@ router.patch('/staff/:id/photo', AdminController.updateStaffPhoto);
 router.delete('/staff/:id/photo', AdminController.deleteStaffPhoto);
 router.post('/staff/:id/reset-password', AdminController.resetStaffPassword);
 router.delete('/staff/:id', AdminController.deleteStaff);
+router.get('/staff/:id/edit-details', getStaffEdit);
 
 // Academic Class Teacher & Subject Teacher Allocation Hub
 router.get('/academics/allocations', AdminController.getAcademicAllocations);
