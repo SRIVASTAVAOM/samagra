@@ -21,6 +21,7 @@ export type ModuleKey =
   | 'timetable_generation'
   | 'exam_sitting'
   | 'daily_expense'
+  | 'activities'
   | 'notices'
   | 'feedback'
   | 'documents';
@@ -261,6 +262,15 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
     webPaths: ['/academics/exam-sitting'],
   },
   {
+    key: 'activities',
+    label: 'Activity',
+    description: 'Activity calendar and photos, also for the school website (off until turned on here)',
+    category: 'Academics',
+    isCore: false,
+    apiPrefixes: ['/api/v1/activities'],
+    webPaths: ['/academics/activity'],
+  },
+  {
     key: 'notices',
     label: 'Notices & Notifications',
     description: 'School circulars and push notifications',
@@ -299,7 +309,7 @@ export const CORE_MODULE_KEYS: ReadonlySet<ModuleKey> = new Set(
 );
 
 /** Extra modules: OFF for every school until Super Admin turns them on. All other modules stay ON by default. */
-export const OPT_IN_MODULE_KEYS: ReadonlySet<ModuleKey> = new Set<ModuleKey>(['timetable_generation', 'exam_sitting', 'daily_expense']);
+export const OPT_IN_MODULE_KEYS: ReadonlySet<ModuleKey> = new Set<ModuleKey>(['timetable_generation', 'exam_sitting', 'daily_expense', 'activities']);
 
 /** Returns a fresh Record with every module enabled (`true`), except the opt-in ones. */
 export function getDefaultEnabledModules(): Record<ModuleKey, boolean> {

@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Topbar } from '@/components/Topbar';
 import { HeaderNav } from '@/components/HeaderNav';
-import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, normalizePathname, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
+import { readNavLayout, saveNavLayout, schoolNav, isTeacherOnly, normalizePathname, TEACHER_ACTIVITY, TEACHER_HOME, type NavLayout } from '@/lib/navConfig';
 import { canOpenPath, loadMenuAccess } from '@/lib/menuAccess';
 import {
   getStoredSchoolEnabledModules,
@@ -17,6 +17,9 @@ import {
 } from '@/lib/schoolModules';
 import { api, clearSession, getCurrentUser } from '@/lib/api';
 import { TenantProvider } from '@/context/TenantContext';
+
+/** Pages a teacher can open on the web panel. */
+const TEACHER_PAGES = [TEACHER_HOME, TEACHER_ACTIVITY, '/profile'];
 
 /**
  * Client-side admin shell. The auth check and the layout are unchanged; this lives in a
@@ -77,12 +80,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Teachers on the web panel use Marks Entry and their own profile.
+    // Teachers on the web panel use Marks Entry, Activity and their own profile.
     if (isTeacherOnly(user.roles)) {
       let live = true;
       syncSchoolEnabledModules().then((mods) => {
         if (!live) return;
-        if (pathname !== TEACHER_HOME && pathname !== '/profile' && isSchoolModuleEnabledForPath(TEACHER_HOME, mods)) {
+        if (!TEACHER_PAGES.includes(pathname) && isSchoolModuleEnabledForPath(TEACHER_HOME, mods)) {
           router.replace(TEACHER_HOME);
         }
         setAuthorized(true);
@@ -113,7 +116,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const schoolModules = getStoredSchoolEnabledModules();
   const teacherModuleAllowed = isSchoolModuleEnabledForPath(pathname, schoolModules);
   const blocked = authorized && (teacher
-    ? (!teacherModuleAllowed || (pathname !== TEACHER_HOME && pathname !== '/profile'))
+    ? (!teacherModuleAllowed || !TEACHER_PAGES.includes(pathname))
     : !canOpenPath(pathname, schoolNav, undefined, schoolModules) && !pathname.startsWith('/super-admin'));
   // A teacher on another page (while exams is enabled) is being sent to Marks Entry: show nothing meanwhile;
   // if the module itself is disabled for the school, show NoAccess cleanly.
