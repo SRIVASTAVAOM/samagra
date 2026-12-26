@@ -40,6 +40,8 @@ const RULES: Rule[] = [
   { prefix: '/api/v1/fees/my-', methods: 'ALL', keys: null },
   { prefix: '/api/v1/fees/public', methods: 'ALL', keys: null },
   { prefix: '/api/v1/fees', methods: 'ALL', keys: FEE_KEYS },
+  // Store routes enforce fine-grained action permissions inside store.routes.ts via requireStorePermission()
+  { prefix: '/api/v1/store', methods: 'ALL', keys: null },
 
   { prefix: '/api/v1/documents/types', methods: 'READ', keys: null },
   { prefix: '/api/v1/documents/assets/', methods: 'READ', keys: null },

@@ -59,6 +59,19 @@ export function canOpenHref(
   schoolModules: Record<string, boolean> | null | undefined = getStoredSchoolEnabledModules(),
   section?: string
 ): boolean {
+  if (href === '/fees/books') {
+    if (!isSchoolModuleEnabled('book_store', schoolModules)) return false;
+    return a.fullAccess || a.menuAccess.includes('store:book:menu') || a.menuAccess.some((k) => k.startsWith('store:book:'));
+  }
+  if (href === '/fees/uniforms') {
+    if (!isSchoolModuleEnabled('uniform_store', schoolModules)) return false;
+    return a.fullAccess || a.menuAccess.includes('store:uniform:menu') || a.menuAccess.some((k) => k.startsWith('store:uniform:'));
+  }
+  if (href === '/fees/store-reports') {
+    const bookOk = isSchoolModuleEnabled('book_store', schoolModules) && (a.fullAccess || a.menuAccess.includes('store:book:reports'));
+    const uniformOk = isSchoolModuleEnabled('uniform_store', schoolModules) && (a.fullAccess || a.menuAccess.includes('store:uniform:reports'));
+    return bookOk || uniformOk;
+  }
   if (href && !isSchoolModuleEnabledForPath(href, schoolModules)) return false;
   if (!href && section === 'Exams' && !isSchoolModuleEnabled('exams', schoolModules)) return false;
   if (a.fullAccess) return true;
@@ -98,6 +111,15 @@ export function canOpenPath(
   schoolModules: Record<string, boolean> | null | undefined = getStoredSchoolEnabledModules()
 ): boolean {
   if (pathname === '/dashboard' || pathname === '/profile') return true;
+  if (pathname === '/fees/books' || pathname.startsWith('/fees/books/')) {
+    return canOpenHref('/fees/books', a, schoolModules);
+  }
+  if (pathname === '/fees/uniforms' || pathname.startsWith('/fees/uniforms/')) {
+    return canOpenHref('/fees/uniforms', a, schoolModules);
+  }
+  if (pathname === '/fees/store-reports' || pathname.startsWith('/fees/store-reports/')) {
+    return canOpenHref('/fees/store-reports', a, schoolModules);
+  }
   if (!isSchoolModuleEnabledForPath(pathname, schoolModules)) return false;
   if (a.fullAccess) return true;
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);

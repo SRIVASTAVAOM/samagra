@@ -14,6 +14,7 @@ import materialsRoutes from './modules/materials/materials.routes';
 import testRbacRoutes from './modules/test_rbac/test_rbac.routes';
 import noticeRoutes from './modules/notices/notice.routes';
 import feeRoutes, { feeWebhookRouter } from './modules/fees/fee.routes';
+import storeRoutes from './modules/store/store.routes';
 import supportRoutes from './modules/support/support.routes';
 import scheduleRoutes from './modules/schedule/schedule.routes';
 import adminRoutes from './modules/admin/admin.routes';
@@ -64,7 +65,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Client-Platform'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Client-Platform', 'Idempotency-Key'],
   })
 );
 // Every API answer is live data: browsers and proxies must not keep a copy, so opening or
@@ -100,6 +101,7 @@ app.use('/api/v1/log-diary', logDiaryRoutes);
 app.use('/api/v1/materials', materialsRoutes);
 app.use('/api/v1/notices', noticeRoutes);
 app.use('/api/v1/fees', feeRoutes);
+app.use('/api/v1/store', storeRoutes);
 app.use('/api/v1/support', supportRoutes);
 app.use('/api/v1/schedule', scheduleRoutes);
 app.use('/api/v1/admin', adminRoutes);
