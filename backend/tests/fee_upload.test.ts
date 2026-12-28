@@ -94,6 +94,13 @@ describe('Payments Received', () => {
     expect(r[0].lines[0].amounts).toEqual([{ headId: 1, code: 'TUITION', paise: 200000 }, { headId: 2, code: 'OLD_DUE', paise: 350000 }]);
   });
 
+  test('up to 300 filled rows; students with nothing filled in do not count', async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => row({ 'Old Receipt No': `B${i}`, TUITION: 1, Total: 1 }));
+    const empty = Array.from({ length: 400 }, () => ['ADM102', 'Demo Student 2', '6 B']);
+    expect(await read([...empty, ...rows(300)])).toHaveLength(300);
+    await expect(read(rows(301))).rejects.toThrow('Up to 300 filled rows per file');
+  });
+
   test('a column that is not a fee head stops the whole file', async () => {
     await expect(read([], [...H, 'SWIMMING'])).rejects.toThrow('Not in the Fee Head master: SWIMMING');
     await expect(read([], [...H, 'Tuition Fee'])).rejects.toThrow('in the file twice');

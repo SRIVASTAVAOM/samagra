@@ -195,6 +195,8 @@ export async function sampleFile(db: Db, schoolId: string, sessionId: string, o:
      WHERE e.school_id = $1 AND e.session_id = $2 AND e.exit_status IS NULL AND st.is_active
      ORDER BY ${CLASS_ORDER}, s.name NULLS FIRST, st.name`, [schoolId, sessionId]);
 
+  // Every student is listed, so the dropdowns must reach past the last one
+  const lastRow = students.length + o.maxRows + 1;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Samagra ERP';
   const ws = wb.addWorksheet(o.sheet, { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
@@ -206,7 +208,7 @@ export async function sampleFile(db: Db, schoolId: string, sessionId: string, o:
     const col = ws.getColumn(i + 1);
     col.width = c.width;
     col.numFmt = c.kind === 'amount' ? '0.00' : c.kind === 'date' ? 'dd-mm-yyyy' : '@';
-    const range = `${col.letter}2:${col.letter}${o.maxRows + 1}`;
+    const range = `${col.letter}2:${col.letter}${lastRow}`;
     if (c.list?.length) {
       const l = lists.getColumn(++listNo).letter;
       c.list.forEach((v, n) => { lists.getCell(`${l}${n + 1}`).value = v; });
@@ -224,7 +226,7 @@ export async function sampleFile(db: Db, schoolId: string, sessionId: string, o:
   ws.getRow(1).height = 32;
   if (o.total) {
     const [t, a, b] = [o.total.title, o.total.from, o.total.to].map((x) => ws.getColumn(o.columns.findIndex((c) => c.title === x) + 1).letter);
-    ws.addConditionalFormatting({ ref: `${t}2:${t}${o.maxRows + 1}`, rules: [{
+    ws.addConditionalFormatting({ ref: `${t}2:${t}${lastRow}`, rules: [{
       type: 'expression', priority: 1, formulae: [`ROUND(SUM($${a}2:$${b}2)-$${t}2,2)<>0`],
       style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFCA5A5' } }, font: { bold: true, color: { argb: 'FF991B1B' } } },
     }] });

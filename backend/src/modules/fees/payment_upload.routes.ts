@@ -24,7 +24,7 @@ import {
 
 export const paymentUploadRouter = Router();
 
-const MAX_ROWS = 1000;
+const MAX_ROWS = 300; // each receipt takes many queries, and the counter waits for the receipt number meanwhile
 const SHEET = 'Payments';
 const MODES = ['CASH', 'UPI', 'NEFT', 'CARD', 'CHEQUE', 'DD'] as const;
 type Mode = (typeof MODES)[number];
@@ -73,7 +73,7 @@ paymentUploadRouter.get('/upload/payments/template', allow('ACCOUNTANT'), h(asyn
       'UPI, NEFT and CARD need a Reference No. CHEQUE and DD need the number and the Bank.',
       'Status blank means PAID. CANCELLED and BOUNCED receipts are not counted as paid and need a Cancel Date and Cancel Reason.',
       'Dates are DD-MM-YYYY.',
-      `Up to ${MAX_ROWS} rows per file. Keep all rows of one receipt in the same file.`,
+      `Up to ${MAX_ROWS} filled rows per file. Keep all rows of one receipt in the same file.`,
     ],
     tables: [{ titles: ['Fee Head', 'Name'], rows: allowed.map((x) => [x.code, x.name]) }],
   });
@@ -121,7 +121,7 @@ export function readPayments(ws: ExcelJS.Worksheet, m: {
     const cell = (k: ColKey) => (colOf[k] ? r.getCell(colOf[k]!).value : null);
     const t = (k: ColKey) => text(cell(k));
     if (!KEYS.some((k) => !REFERENCE_ONLY.includes(k) && t(k)) && !headCols.some((x) => text(r.getCell(x.col).value))) return;
-    if (++count > MAX_ROWS) throw badRequest('TOO_MANY', `Too many rows. Up to ${MAX_ROWS} rows per file.`);
+    if (++count > MAX_ROWS) throw badRequest('TOO_MANY', `Too many rows. Up to ${MAX_ROWS} filled rows per file. Split the file, keeping all rows of one receipt together.`);
 
     const mode = t('mode').toUpperCase() as Mode;
     const status = (t('status').toUpperCase() || 'PAID') as Status;
