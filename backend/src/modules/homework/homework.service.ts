@@ -23,7 +23,11 @@ export class HomeworkService {
        UNION
        SELECT 1 FROM staff_assignments sa
        JOIN classes c ON sa.class_id = c.id
-       WHERE sa.staff_id = $1 AND sa.class_id = $2 AND sa.section_id = $3 AND c.school_id = $5;`,
+       WHERE sa.staff_id = $1 AND sa.class_id = $2 AND sa.section_id = $3 AND c.school_id = $5
+       UNION
+       SELECT 1 FROM timetable_slots ts
+       JOIN classes c ON ts.class_id = c.id
+       WHERE ts.teacher_id = $1 AND ts.class_id = $2 AND ts.section_id = $3 AND ts.subject_id = $4 AND ts.subject_id IS NOT NULL AND ts.school_id = c.school_id AND c.school_id = $5;`,
       [staffId, classId, sectionId, subjectId, schoolId]
     );
 
@@ -56,7 +60,11 @@ export class HomeworkService {
        UNION
        SELECT 1 FROM teacher_subject_allocations tsa
        JOIN classes c ON tsa.class_id = c.id
-       WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4;`,
+       WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4
+       UNION
+       SELECT 1 FROM timetable_slots ts
+       JOIN classes c ON ts.class_id = c.id
+       WHERE ts.teacher_id = $1 AND ts.class_id = $2 AND ts.section_id = $3 AND ts.school_id = c.school_id AND c.school_id = $4;`,
       [user.profileId, homework.class_id, homework.section_id, user.schoolId]
     );
 
@@ -288,7 +296,11 @@ export class HomeworkService {
          UNION
          SELECT 1 FROM teacher_subject_allocations tsa
          JOIN classes c ON tsa.class_id = c.id
-         WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4;`,
+         WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4
+         UNION
+         SELECT 1 FROM timetable_slots ts
+         JOIN classes c ON ts.class_id = c.id
+         WHERE ts.teacher_id = $1 AND ts.class_id = $2 AND ts.section_id = $3 AND ts.school_id = c.school_id AND c.school_id = $4;`,
         [user.profileId, classId, sectionId, user.schoolId]
       );
       if (rows.length === 0) {
