@@ -404,6 +404,7 @@ class _TeacherHomeworkManageViewState extends State<TeacherHomeworkManageView> {
             child: _CreateHomeworkSheet(
               classId: widget.classId,
               sectionId: widget.sectionId,
+              subjectId: widget.subjectId,
               onSubmitted: (event) {
                 context.read<HomeworkBloc>().add(event);
                 Navigator.pop(bottomSheetContext);
@@ -721,11 +722,13 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
 class _CreateHomeworkSheet extends StatefulWidget {
   final String? classId;
   final String? sectionId;
+  final String? subjectId;
   final void Function(CreateHomeworkEvent) onSubmitted;
 
   const _CreateHomeworkSheet({
     this.classId,
     this.sectionId,
+    this.subjectId,
     required this.onSubmitted,
   });
 
@@ -743,6 +746,12 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
   String? _attachedDocumentKey;
 
   @override
+  void initState() {
+    super.initState();
+    _selectedSubjectId = widget.subjectId;
+  }
+
+  @override
   void dispose() {
     _titleController.dispose();
     _descController.dispose();
@@ -756,8 +765,13 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
         List<SubjectModel> subjects = [];
         if (state is SubjectsLoaded) {
           subjects = state.subjects;
-          if (_selectedSubjectId == null && subjects.isNotEmpty) {
-            _selectedSubjectId = subjects.first.id;
+          final hasSelected = _selectedSubjectId != null &&
+              subjects.any((s) => s.id == _selectedSubjectId);
+          if (!hasSelected && subjects.isNotEmpty) {
+            final matchesWidgetSubject = widget.subjectId != null &&
+                subjects.any((s) => s.id == widget.subjectId);
+            _selectedSubjectId =
+                matchesWidgetSubject ? widget.subjectId : subjects.first.id;
           }
         }
 
@@ -786,7 +800,9 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
                   const SizedBox(height: 16),
                   if (subjects.isNotEmpty)
                     DropdownButtonFormField<String>(
-                      initialValue: _selectedSubjectId,
+                      initialValue: subjects.any((s) => s.id == _selectedSubjectId)
+                          ? _selectedSubjectId
+                          : null,
                       decoration: const InputDecoration(
                         labelText: 'Subject',
                         border: OutlineInputBorder(),
