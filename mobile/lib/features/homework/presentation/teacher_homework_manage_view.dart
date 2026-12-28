@@ -460,6 +460,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
   late DateTime _dueDate;
   String? _attachedDocumentName;
   String? _attachedDocumentKey;
+  bool _clearAttachment = false;
 
   @override
   void initState() {
@@ -574,6 +575,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
                               setState(() {
                                 _attachedDocumentName = null;
                                 _attachedDocumentKey = null;
+                                _clearAttachment = true;
                               });
                             },
                             child: const Text(
@@ -608,6 +610,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
                             setState(() {
                               _attachedDocumentName = doc.name;
                               _attachedDocumentKey = doc.url;
+                              _clearAttachment = false;
                             });
                           }
                         },
@@ -657,6 +660,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
                                 setState(() {
                                   _attachedDocumentName = doc.name;
                                   _attachedDocumentKey = doc.url;
+                                  _clearAttachment = false;
                                 });
                               }
                             },
@@ -671,6 +675,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
                               setState(() {
                                 _attachedDocumentName = null;
                                 _attachedDocumentKey = null;
+                                _clearAttachment = true;
                               });
                             },
                           ),
@@ -693,6 +698,7 @@ class _EditHomeworkSheetState extends State<_EditHomeworkSheet> {
                         dueDate: _dueDate.toLocal().toString().split(' ')[0],
                         s3AttachmentKey: _attachedDocumentKey,
                         attachmentName: _attachedDocumentName,
+                        clearAttachment: _clearAttachment,
                       ),
                     );
                   }

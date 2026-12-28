@@ -1,6 +1,8 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import app from '../src/app';
 import { pool } from '../src/config/db.config';
+import { env } from '../src/config/env.config';
 import { ensureTeacher1Maths } from './support/seedTeacher';
 import { mockCloudinary } from './support/mockCloudinary';
 
@@ -318,5 +320,145 @@ describe('Homework Management API Tests', () => {
       expect(res.body.data).toHaveProperty('attachmentUrl');
       expect(res.body.data.attachmentName).toBe('assignment_diagram.png');
     }, 15000);
+  });
+
+  describe('Scope, PROFILE_NOT_FOUND & Submission Download Regression Tests', () => {
+    it('should allow teacher to download a student submission attachment via ?kind=submission&studentId=...', async () => {
+      const sRow = await pool.query(
+        `SELECT sp.id AS student_id
+         FROM users u
+         JOIN student_profiles sp ON sp.user_id = u.id
+         WHERE u.identifier = 'student1'
+         LIMIT 1`
+      );
+      const student1ProfileId = sRow.rows[0].student_id as string;
+
+      const res = await request(app)
+        .get(
+          `/api/v1/homework/${createdHomeworkId}/attachment-download?kind=submission&studentId=${student1ProfileId}`
+        )
+        .set('Authorization', `Bearer ${teacherToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.downloadUrl).toContain('hw_solution.jpg');
+      expect(res.body.data.attachmentName).toBe('hw_solution.jpg');
+    });
+
+    it('should ignore studentId query param for STUDENT role and always return their own submission', async () => {
+      const fakeOtherStudentId = '00000000-0000-4000-8000-000000000099';
+      const res = await request(app)
+        .get(
+          `/api/v1/homework/${createdHomeworkId}/attachment-download?kind=submission&studentId=${fakeOtherStudentId}`
+        )
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.downloadUrl).toContain('hw_solution.jpg');
+      expect(res.body.data.attachmentName).toBe('hw_solution.jpg');
+    });
+
+    it('should return 403 FORBIDDEN_SCOPE when an unallocated teacher accesses another teacher homework detail or submissions', async () => {
+      const tRow = await pool.query(
+        `SELECT u.id AS user_id, u.school_id
+         FROM users u
+         WHERE u.identifier = 'teacher1'
+         LIMIT 1`
+      );
+      const schoolId = tRow.rows[0].school_id as string;
+
+      const tmpUser = await pool.query(
+        `INSERT INTO users (school_id, identifier, password_hash, is_active)
+         VALUES ($1, $2, 'unused', TRUE)
+         RETURNING id`,
+        [schoolId, `tmp_hw_teacher_${Date.now()}`]
+      );
+      const tmpUserId = tmpUser.rows[0].id as string;
+
+      const roleRow = await pool.query(`SELECT id FROM roles WHERE name = 'TEACHER' LIMIT 1`);
+      await pool.query(
+        `INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)`,
+        [tmpUserId, roleRow.rows[0].id]
+      );
+
+      const tmpStaff = await pool.query(
+        `INSERT INTO staff_profiles (user_id, employee_code, first_name, last_name)
+         VALUES ($1, $2, 'Temp', 'Teacher')
+         RETURNING id`,
+        [tmpUserId, `TMP-HW-${Date.now()}`]
+      );
+      const tmpStaffId = tmpStaff.rows[0].id as string;
+
+      const otherTeacherToken = jwt.sign(
+        {
+          userId: tmpUserId,
+          schoolId,
+          identifier: 'tmp_hw_teacher',
+          email: null,
+          roles: ['TEACHER'],
+          profileId: tmpStaffId,
+          wingId: null,
+          classId: null,
+          sectionId: null,
+          tokenVersion: 1,
+        },
+        env.JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h' }
+      );
+
+      try {
+        const detailRes = await request(app)
+          .get(`/api/v1/homework/${createdHomeworkId}`)
+          .set('Authorization', `Bearer ${otherTeacherToken}`);
+        expect(detailRes.status).toBe(403);
+        expect(detailRes.body.success).toBe(false);
+
+        const subsRes = await request(app)
+          .get(`/api/v1/homework/${createdHomeworkId}/submissions`)
+          .set('Authorization', `Bearer ${otherTeacherToken}`);
+        expect(subsRes.status).toBe(403);
+        expect(subsRes.body.success).toBe(false);
+      } finally {
+        await pool.query(`DELETE FROM staff_profiles WHERE id = $1`, [tmpStaffId]);
+        await pool.query(`DELETE FROM user_roles WHERE user_id = $1`, [tmpUserId]);
+        await pool.query(`DELETE FROM users WHERE id = $1`, [tmpUserId]);
+      }
+    });
+
+    it('should return 404 PROFILE_NOT_FOUND when a teacher token has null profileId', async () => {
+      const tRow = await pool.query(
+        `SELECT id, school_id, COALESCE(token_version, 1) AS token_version
+         FROM users
+         WHERE identifier = 'teacher1'
+         LIMIT 1`
+      );
+      const { id: userId, school_id: schoolId, token_version: tokenVersion } = tRow.rows[0];
+
+      const nullProfileToken = jwt.sign(
+        {
+          userId,
+          schoolId,
+          identifier: 'teacher1',
+          email: null,
+          roles: ['TEACHER'],
+          profileId: null,
+          wingId: null,
+          classId: null,
+          sectionId: null,
+          tokenVersion: Number(tokenVersion),
+        },
+        env.JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h' }
+      );
+
+      const res = await request(app)
+        .get('/api/v1/homework/teacher/my-assigned')
+        .set('Authorization', `Bearer ${nullProfileToken}`);
+
+      expect(res.status).toBe(404);
+      expect(res.body.success).toBe(false);
+      expect(res.body.code).toBe('PROFILE_NOT_FOUND');
+    });
   });
 });

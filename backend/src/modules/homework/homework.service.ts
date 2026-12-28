@@ -7,27 +7,64 @@ const homeworkIdempotencyCache = new Map<string, { result: HomeworkAssignment; e
 
 export class HomeworkService {
   /**
-   * Verifies teacher is allocated to class, section, and subject.
+   * Verifies teacher is allocated to class, section, and subject within their school.
    */
   static async verifyTeacherAllocation(
     staffId: string,
+    schoolId: string,
     classId: string,
     sectionId: string,
     subjectId: string
   ): Promise<void> {
     const { rows } = await pool.query(
-      `SELECT 1 FROM teacher_subject_allocations 
-       WHERE staff_id = $1 AND class_id = $2 AND section_id = $3 AND subject_id = $4
+      `SELECT 1 FROM teacher_subject_allocations tsa
+       JOIN classes c ON tsa.class_id = c.id
+       WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND tsa.subject_id = $4 AND c.school_id = $5
        UNION
-       SELECT 1 FROM staff_assignments
-       WHERE staff_id = $1 AND class_id = $2 AND section_id = $3;`,
-      [staffId, classId, sectionId, subjectId]
+       SELECT 1 FROM staff_assignments sa
+       JOIN classes c ON sa.class_id = c.id
+       WHERE sa.staff_id = $1 AND sa.class_id = $2 AND sa.section_id = $3 AND c.school_id = $5;`,
+      [staffId, classId, sectionId, subjectId, schoolId]
     );
 
     if (rows.length === 0) {
       throw {
         statusCode: 403,
         message: 'Teachers can only assign homework for their allocated classes, sections, and subjects.',
+      };
+    }
+  }
+
+  private static async assertTeacherHomeworkScope(
+    user: TokenPayload,
+    homework: HomeworkAssignment
+  ): Promise<void> {
+    const isAdmin = user.roles.includes('ADMIN') || user.roles.includes('SUPER_ADMIN');
+    if (isAdmin) return;
+    if (!user.roles.includes('TEACHER')) return;
+
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
+
+    if (homework.assigned_by_staff_id === user.profileId) return;
+
+    const { rows } = await pool.query(
+      `SELECT 1 FROM staff_assignments sa
+       JOIN classes c ON sa.class_id = c.id
+       WHERE sa.staff_id = $1 AND sa.class_id = $2 AND sa.section_id = $3 AND c.school_id = $4
+       UNION
+       SELECT 1 FROM teacher_subject_allocations tsa
+       JOIN classes c ON tsa.class_id = c.id
+       WHERE tsa.staff_id = $1 AND tsa.class_id = $2 AND tsa.section_id = $3 AND c.school_id = $4;`,
+      [user.profileId, homework.class_id, homework.section_id, user.schoolId]
+    );
+
+    if (rows.length === 0) {
+      throw {
+        statusCode: 403,
+        code: 'FORBIDDEN_SCOPE',
+        message: 'Forbidden: Teachers can only access homework for their own or allocated classes and sections.',
       };
     }
   }
@@ -50,6 +87,10 @@ export class HomeworkService {
     if (!user.roles.includes('TEACHER')) {
       throw { statusCode: 403, message: 'Only teachers can create homework assignments.' };
     }
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
+    const staffId = user.profileId;
 
     // 1. In-memory idempotency check for fast network double-taps
     const now = Date.now();
@@ -67,7 +108,7 @@ export class HomeworkService {
       throw { statusCode: 400, message: 'Homework due date cannot be earlier than assigned date.' };
     }
 
-    await this.verifyTeacherAllocation(user.profileId!, data.classId, data.sectionId, data.subjectId);
+    await this.verifyTeacherAllocation(staffId, user.schoolId, data.classId, data.sectionId, data.subjectId);
 
     // 2. Database level idempotency check: check if identical homework was submitted within last 60 seconds
     const existingRecent = await pool.query(
@@ -87,7 +128,7 @@ export class HomeworkService {
         data.classId,
         data.sectionId,
         data.subjectId,
-        user.profileId!,
+        staffId,
         data.title,
         data.dueDate,
       ]
@@ -114,7 +155,7 @@ export class HomeworkService {
           classId: data.classId,
           sectionId: data.sectionId,
           subjectId: data.subjectId,
-          assignedByStaffId: user.profileId!,
+          assignedByStaffId: staffId,
           title: data.title,
           description: data.description,
           assignedDate: data.assignedDate,
@@ -168,6 +209,9 @@ export class HomeworkService {
     if (!user.roles.includes('STUDENT')) {
       throw { statusCode: 403, message: 'Only students can access my-class homework.' };
     }
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
 
     const { rows } = await pool.query(
       `SELECT sp.current_class_id, sp.current_section_id, u.school_id
@@ -185,7 +229,7 @@ export class HomeworkService {
       rows[0].school_id,
       rows[0].current_class_id,
       rows[0].current_section_id,
-      user.profileId || undefined
+      user.profileId
     );
   }
 
@@ -193,8 +237,11 @@ export class HomeworkService {
     if (!user.roles.includes('TEACHER')) {
       throw { statusCode: 403, message: 'Only teachers can access my-assigned homework.' };
     }
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
 
-    return await HomeworkRepository.getTeacherAssignedHomework(user.profileId!);
+    return await HomeworkRepository.getTeacherAssignedHomework(user.profileId, user.schoolId);
   }
 
   static async getClassSectionHomework(
@@ -208,6 +255,9 @@ export class HomeworkService {
 
     // If student, check class, section, and school match
     if (user.roles.includes('STUDENT')) {
+      if (!user.profileId) {
+        throw new Error('PROFILE_NOT_FOUND');
+      }
       const { rows } = await pool.query(
         `SELECT sp.current_class_id, sp.current_section_id
          FROM student_profiles sp
@@ -222,12 +272,15 @@ export class HomeworkService {
         user.schoolId,
         classId,
         sectionId,
-        user.profileId || undefined
+        user.profileId
       );
     }
 
     // If teacher, check assignment within school
     if (user.roles.includes('TEACHER') && !user.roles.includes('ADMIN') && !user.roles.includes('SUPER_ADMIN')) {
+      if (!user.profileId) {
+        throw new Error('PROFILE_NOT_FOUND');
+      }
       const { rows } = await pool.query(
         `SELECT 1 FROM staff_assignments sa
          JOIN classes c ON sa.class_id = c.id
@@ -246,8 +299,23 @@ export class HomeworkService {
     return await HomeworkRepository.getClassSectionHomework(user.schoolId, classId, sectionId);
   }
 
-  static async getHomeworkDetail(user: TokenPayload, id: string): Promise<HomeworkAssignment> {
-    const studentId = user.roles.includes('STUDENT') ? (user.profileId || undefined) : undefined;
+  static async getHomeworkDetail(
+    user: TokenPayload,
+    id: string,
+    targetStudentId?: string
+  ): Promise<HomeworkAssignment> {
+    const isStudent = user.roles.includes('STUDENT');
+    const isPrivileged = user.roles.some((r) => ['TEACHER', 'ADMIN', 'SUPER_ADMIN'].includes(r));
+
+    if (isStudent && !user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
+
+    // Security: STUDENT role always uses its own profileId, ignoring any targetStudentId query param
+    const studentId = isStudent && !isPrivileged
+      ? user.profileId!
+      : (isPrivileged ? targetStudentId : user.profileId || undefined);
+
     const homework = await HomeworkRepository.getHomeworkById(id, studentId);
     if (!homework) {
       throw { statusCode: 404, message: 'Homework assignment not found.' };
@@ -259,7 +327,7 @@ export class HomeworkService {
     }
 
     // Scope check
-    if (user.roles.includes('STUDENT')) {
+    if (isStudent && !isPrivileged) {
       const { rows } = await pool.query(
         `SELECT current_class_id, current_section_id FROM student_profiles WHERE id = $1;`,
         [user.profileId]
@@ -267,6 +335,8 @@ export class HomeworkService {
       if (rows.length === 0 || rows[0].current_class_id !== homework.class_id || rows[0].current_section_id !== homework.section_id) {
         throw { statusCode: 403, message: 'Unauthorized to view this homework assignment.' };
       }
+    } else {
+      await this.assertTeacherHomeworkScope(user, homework);
     }
 
     return homework;
@@ -292,6 +362,9 @@ export class HomeworkService {
     if (!user.roles.includes('STUDENT')) {
       throw { statusCode: 403, message: 'Only students can track or submit homework.' };
     }
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
 
     const homework = await HomeworkRepository.getHomeworkById(homeworkId);
     if (!homework) {
@@ -312,15 +385,21 @@ export class HomeworkService {
       throw { statusCode: 403, message: 'Student is not enrolled in this homework class and section.' };
     }
 
-    return await HomeworkRepository.setCompletionStatus(homeworkId, user.profileId!, status, submission);
+    return await HomeworkRepository.setCompletionStatus(homeworkId, user.profileId, status, submission);
   }
 
   static async getAttachmentDownloadUrl(
     user: TokenPayload,
     homeworkId: string,
-    kind: 'assignment' | 'submission' = 'assignment'
+    kind: 'assignment' | 'submission' = 'assignment',
+    studentIdParam?: string
   ): Promise<{ downloadUrl: string; attachmentName: string; isMock: boolean }> {
-    const homework = await this.getHomeworkDetail(user, homeworkId);
+    const isPrivileged = user.roles.some((r) => ['TEACHER', 'ADMIN', 'SUPER_ADMIN'].includes(r));
+    // Security: STUDENT role ignores any studentId query param and always uses user.profileId
+    const effectiveStudentId =
+      kind === 'submission' && isPrivileged ? studentIdParam : undefined;
+
+    const homework = await this.getHomeworkDetail(user, homeworkId, effectiveStudentId);
     const key =
       kind === 'submission' ? homework.submission_attachment_key : homework.s3_attachment_key;
     const name =
@@ -354,6 +433,9 @@ export class HomeworkService {
     if (!user.roles.includes('TEACHER')) {
       throw { statusCode: 403, message: 'Only teachers can update homework assignments.' };
     }
+    if (!user.profileId) {
+      throw new Error('PROFILE_NOT_FOUND');
+    }
 
     const homework = await HomeworkRepository.getHomeworkById(id);
     if (!homework) {
@@ -377,7 +459,7 @@ export class HomeworkService {
       }
     }
 
-    const updated = await HomeworkRepository.updateHomework(id, user.schoolId, user.profileId!, data);
+    const updated = await HomeworkRepository.updateHomework(id, user.schoolId, user.profileId, data);
     if (!updated) {
       throw { statusCode: 500, message: 'Failed to update homework assignment.' };
     }
@@ -395,6 +477,7 @@ export class HomeworkService {
     if (!user.roles.includes('SUPER_ADMIN') && homework.school_id !== user.schoolId) {
       throw { statusCode: 403, message: 'Forbidden: Access denied to homework from another school.' };
     }
+    await this.assertTeacherHomeworkScope(user, homework);
     const result = await HomeworkRepository.getHomeworkSubmissions(
       homeworkId,
       homework.school_id,

@@ -52,6 +52,7 @@ class UpdateHomeworkEvent extends HomeworkEvent {
   final String? dueDate;
   final String? s3AttachmentKey;
   final String? attachmentName;
+  final bool clearAttachment;
 
   const UpdateHomeworkEvent({
     required this.id,
@@ -60,6 +61,7 @@ class UpdateHomeworkEvent extends HomeworkEvent {
     this.dueDate,
     this.s3AttachmentKey,
     this.attachmentName,
+    this.clearAttachment = false,
   });
 }
 
@@ -223,6 +225,7 @@ class HomeworkBloc extends Bloc<HomeworkEvent, HomeworkState> {
         dueDate: event.dueDate,
         s3AttachmentKey: event.s3AttachmentKey,
         attachmentName: event.attachmentName,
+        clearAttachment: event.clearAttachment,
       );
       final list = await _repository.getTeacherMyAssignedHomework();
       emit(TeacherHomeworkLoaded(list));

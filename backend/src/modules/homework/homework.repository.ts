@@ -113,7 +113,7 @@ export class HomeworkRepository {
     return rows;
   }
 
-  static async getTeacherAssignedHomework(staffId: string): Promise<HomeworkAssignment[]> {
+  static async getTeacherAssignedHomework(staffId: string, schoolId: string): Promise<HomeworkAssignment[]> {
     const query = `
       SELECT 
         h.id, h.school_id, h.class_id, c.name AS class_name,
@@ -133,10 +133,10 @@ export class HomeworkRepository {
       JOIN sections sec ON h.section_id = sec.id
       JOIN subjects sub ON h.subject_id = sub.id
       JOIN staff_profiles sp ON h.assigned_by_staff_id = sp.id
-      WHERE h.assigned_by_staff_id = $1
+      WHERE h.assigned_by_staff_id = $1 AND h.school_id = $2
       ORDER BY h.created_at DESC, h.due_date DESC;
     `;
-    const { rows } = await pool.query(query, [staffId]);
+    const { rows } = await pool.query(query, [staffId, schoolId]);
     return rows;
   }
 

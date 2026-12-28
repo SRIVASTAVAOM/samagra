@@ -102,6 +102,23 @@ const updateHomeworkSchema = z.object({
   attachmentName: data.attachmentName !== undefined ? data.attachmentName : data.attachment_name,
 }));
 
+const attachmentDownloadQuerySchema = z.object({
+  kind: z.enum(['assignment', 'submission']).optional(),
+  studentId: z.string().uuid('Invalid studentId format').optional(),
+});
+
+function handleHomeworkError(res: Response, error: any, fallbackMessage: string, context: string): void {
+  if (error?.message === 'PROFILE_NOT_FOUND') {
+    res.status(404).json({
+      success: false,
+      code: 'PROFILE_NOT_FOUND',
+      error: 'Profile not found for authenticated user.',
+    });
+    return;
+  }
+  sendErrorResponse(res, error, fallbackMessage, { context });
+}
+
 export class HomeworkController {
   static async updateHomework(req: Request, res: Response): Promise<void> {
     try {
@@ -110,7 +127,7 @@ export class HomeworkController {
       const homework = await HomeworkService.updateHomework((req as any).user, id, parsed);
       res.status(200).json({ success: true, data: homework });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to update homework assignment', { context: 'HomeworkController.updateHomework' });
+      handleHomeworkError(res, error, 'Failed to update homework assignment', 'HomeworkController.updateHomework');
     }
   }
   static async createHomework(req: Request, res: Response): Promise<void> {
@@ -127,7 +144,7 @@ export class HomeworkController {
       });
       res.status(201).json({ success: true, data: homework });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to create homework assignment', { context: 'HomeworkController.createHomework' });
+      handleHomeworkError(res, error, 'Failed to create homework assignment', 'HomeworkController.createHomework');
     }
   }
 
@@ -136,7 +153,7 @@ export class HomeworkController {
       const list = await HomeworkService.getStudentMyClassHomework((req as any).user);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to fetch student homework', { context: 'HomeworkController.getStudentMyClassHomework' });
+      handleHomeworkError(res, error, 'Failed to fetch student homework', 'HomeworkController.getStudentMyClassHomework');
     }
   }
 
@@ -145,7 +162,7 @@ export class HomeworkController {
       const list = await HomeworkService.getTeacherMyAssignedHomework((req as any).user);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to fetch teacher assigned homework', { context: 'HomeworkController.getTeacherMyAssignedHomework' });
+      handleHomeworkError(res, error, 'Failed to fetch teacher assigned homework', 'HomeworkController.getTeacherMyAssignedHomework');
     }
   }
 
@@ -155,7 +172,7 @@ export class HomeworkController {
       const list = await HomeworkService.getClassSectionHomework((req as any).user, classId, sectionId);
       res.status(200).json({ success: true, data: list });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to fetch class homework', { context: 'HomeworkController.getClassSectionHomework' });
+      handleHomeworkError(res, error, 'Failed to fetch class homework', 'HomeworkController.getClassSectionHomework');
     }
   }
 
@@ -165,7 +182,7 @@ export class HomeworkController {
       const homework = await HomeworkService.getHomeworkDetail((req as any).user, id);
       res.status(200).json({ success: true, data: homework });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to fetch homework detail', { context: 'HomeworkController.getHomeworkDetail' });
+      handleHomeworkError(res, error, 'Failed to fetch homework detail', 'HomeworkController.getHomeworkDetail');
     }
   }
 
@@ -191,7 +208,7 @@ export class HomeworkController {
       );
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to update homework completion status', { context: 'HomeworkController.setCompletionStatus' });
+      handleHomeworkError(res, error, 'Failed to update homework completion status', 'HomeworkController.setCompletionStatus');
     }
   }
 
@@ -211,18 +228,26 @@ export class HomeworkController {
         data: result,
       });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to submit homework', { context: 'HomeworkController.submitHomework' });
+      handleHomeworkError(res, error, 'Failed to submit homework', 'HomeworkController.submitHomework');
     }
   }
 
   static async getAttachmentDownloadUrl(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
-      const kind = req.query.kind === 'submission' ? 'submission' : 'assignment';
-      const result = await HomeworkService.getAttachmentDownloadUrl((req as any).user, id, kind);
+      const parsedQuery = attachmentDownloadQuerySchema.parse({
+        kind: req.query.kind === 'submission' ? 'submission' : 'assignment',
+        studentId: typeof req.query.studentId === 'string' ? req.query.studentId : undefined,
+      });
+      const result = await HomeworkService.getAttachmentDownloadUrl(
+        (req as any).user,
+        id,
+        parsedQuery.kind || 'assignment',
+        parsedQuery.studentId
+      );
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to generate attachment download URL', { context: 'HomeworkController.getAttachmentDownloadUrl' });
+      handleHomeworkError(res, error, 'Failed to generate attachment download URL', 'HomeworkController.getAttachmentDownloadUrl');
     }
   }
 
@@ -327,7 +352,7 @@ export class HomeworkController {
       const data = await HomeworkService.getHomeworkSubmissions((req as any).user!, req.params.id as string);
       res.status(200).json({ success: true, data });
     } catch (error: any) {
-      sendErrorResponse(res, error, 'Failed to fetch homework submissions', { context: 'HomeworkController.getHomeworkSubmissions' });
+      handleHomeworkError(res, error, 'Failed to fetch homework submissions', 'HomeworkController.getHomeworkSubmissions');
     }
   }
 }

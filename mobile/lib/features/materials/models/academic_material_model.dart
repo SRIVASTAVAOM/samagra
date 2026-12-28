@@ -157,8 +157,11 @@ class PresignedDownloadResponse {
 
   factory PresignedDownloadResponse.fromJson(Map<String, dynamic> json) {
     return PresignedDownloadResponse(
-      downloadUrl: json['downloadUrl'] as String,
-      fileName: json['fileName'] as String? ?? 'document',
+      downloadUrl: json['downloadUrl']?.toString() ?? '',
+      fileName:
+          json['fileName']?.toString() ??
+          json['attachmentName']?.toString() ??
+          'document',
       contentType: json['contentType'] as String? ?? 'application/pdf',
       expiresInSeconds: _parseInt(json['expiresInSeconds']) ?? 900,
       isMock: json['isMock'] as bool? ?? false,
