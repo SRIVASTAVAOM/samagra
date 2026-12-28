@@ -22,6 +22,8 @@ import { remindersRouter } from './reminders.routes';
 import { reportsRouter } from './reports.routes';
 import { promotionRouter } from './promotion.routes';
 import { sessionsRouter } from './sessions.routes';
+import { feeDetailsUploadRouter } from './fee_details_upload.routes';
+import { paymentUploadRouter } from './payment_upload.routes';
 
 const router = Router();
 
@@ -31,7 +33,7 @@ router.use(studentFeeRouter);
 
 const office = Router();
 office.use(authenticateToken, requireRole(['ADMIN']));
-office.use(mastersRouter, enrollmentRouter, duesRouter, collectionRouter, onlineRouter, remindersRouter, reportsRouter, promotionRouter, sessionsRouter);
+office.use(mastersRouter, enrollmentRouter, duesRouter, collectionRouter, onlineRouter, remindersRouter, reportsRouter, promotionRouter, sessionsRouter, feeDetailsUploadRouter, paymentUploadRouter);
 router.use(office);
 
 router.use(feeErrorHandler);

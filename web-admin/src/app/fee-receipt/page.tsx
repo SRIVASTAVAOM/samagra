@@ -59,6 +59,7 @@ function ReceiptView() {
           <div className="flex gap-2"><dt className="text-slate-500 w-24">Adm. no.</dt><dd>{r.adm_no}</dd></div>
           <div className="flex gap-2"><dt className="text-slate-500 w-24">Class</dt><dd>{r.class_name}{r.section ? ` ${r.section}` : ''}</dd></div>
           <div className="flex gap-2"><dt className="text-slate-500 w-24">Session</dt><dd>{r.session_name}</dd></div>
+          {r.old_receipt_no && <div className="flex gap-2 col-span-2"><dt className="text-slate-500 w-24">Old receipt no.</dt><dd>{r.old_receipt_no}</dd></div>}
           {r.father_name && <div className="flex gap-2 col-span-2"><dt className="text-slate-500 w-24">Father</dt><dd>{r.father_name}</dd></div>}
         </dl>
 

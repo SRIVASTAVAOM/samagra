@@ -69,12 +69,12 @@ collectionRouter.get('/receipts', h(async (req, res) => {
   const q = z.object({ from: date.default(() => today()), to: date.default(() => today()), status: z.enum(['ACTIVE', 'CANCELLED', 'BOUNCED']).optional(),
     code: z.string().trim().max(40).optional() }).parse(req.query);
   ok(res, await many(pool, `
-    SELECT r.id, r.receipt_code, r.receipt_date, r.total_amount, r.fine_amount, r.status, r.channel, r.enrollment_id,
+    SELECT r.id, r.receipt_code, r.old_receipt_no, r.receipt_date, r.total_amount, r.fine_amount, r.status, r.channel, r.enrollment_id,
            st.adm_no, st.name AS student_name, c.name AS class_name, s.name AS section, us.full_name AS collected_by,
            (SELECT string_agg(DISTINCT p.mode, '+') FROM receipt_payments p WHERE p.receipt_id = r.id) AS modes
       FROM receipts r JOIN fee_enrollments e ON e.id = r.enrollment_id JOIN v_fee_students st ON st.id = e.student_id
       JOIN classes c ON c.id = e.class_id LEFT JOIN sections s ON s.id = e.section_id LEFT JOIN v_fee_users us ON us.id = r.collected_by
-     WHERE r.school_id = $1 AND (($5::text IS NOT NULL AND r.receipt_code ILIKE '%' || $5) OR ($5::text IS NULL AND r.receipt_date BETWEEN $2 AND $3))
+     WHERE r.school_id = $1 AND (($5::text IS NOT NULL AND (r.receipt_code ILIKE '%' || $5 OR lower(r.old_receipt_no) = lower($5))) OR ($5::text IS NULL AND r.receipt_date BETWEEN $2 AND $3))
        AND ($4::text IS NULL OR r.status = $4)
      ORDER BY r.receipt_date DESC, r.receipt_no DESC LIMIT 1000`, [u.schoolId, q.from, q.to, q.status ?? null, q.code || null]));
 }));

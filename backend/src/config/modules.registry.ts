@@ -153,7 +153,7 @@ export const MODULES_REGISTRY: readonly ModuleDefinition[] = [
     category: 'Finance',
     isCore: false,
     apiPrefixes: ['/api/v1/fees'],
-    webPaths: ['/fees', '/fees/receipts', '/fees/setup', '/fees/reports'],
+    webPaths: ['/fees', '/fees/receipts', '/fees/setup', '/fees/upload', '/fees/reports'],
   },
   {
     key: 'book_store',

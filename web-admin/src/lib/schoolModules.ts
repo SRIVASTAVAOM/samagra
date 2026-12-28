@@ -91,6 +91,7 @@ const WEB_PREFIX_PAIRS: Array<[string, SchoolModuleKey]> = [
   ['/fees/receipts', 'fees'],
   ['/fees/reports', 'fees'],
   ['/fees/setup', 'fees'],
+  ['/fees/upload', 'fees'],
   ['/fees', 'fees'],
 
   ['/attendance/students', 'attendance'],
