@@ -630,12 +630,90 @@ export class LeavesRepository {
   }
 
   /**
-   * Get homeroom assignment for a staff member if assigned as CLASS_TEACHER.
+   * Get student leaves across one or more class & section pairs (for Class Teacher with multiple homerooms).
    */
-  static async getTeacherHomeroom(
+  static async getHomeroomsStudentLeaves(
+    schoolId: string,
+    homerooms: Array<{ class_id: string; section_id: string }>,
+    filterParam?: StudentLeaveFilters | string
+  ): Promise<StudentLeaveRecord[]> {
+    if (homerooms.length === 0) return [];
+
+    const filters: StudentLeaveFilters =
+      typeof filterParam === 'string' ? { status: filterParam } : filterParam || {};
+
+    const params: any[] = [schoolId];
+    let idx = 2;
+
+    const pairClauses = homerooms.map((h) => {
+      const clause = `(sl.class_id = $${idx} AND sl.section_id = $${idx + 1})`;
+      params.push(h.class_id, h.section_id);
+      idx += 2;
+      return clause;
+    });
+
+    let extraClauses = ` AND (${pairClauses.join(' OR ')})`;
+
+    if (filters.status && filters.status.toUpperCase() !== 'ALL') {
+      extraClauses += ` AND sl.status = $${idx++}`;
+      params.push(filters.status.toUpperCase());
+    }
+
+    if (filters.timeframe === 'this_week') {
+      extraClauses += ` AND sl.start_date >= DATE_TRUNC('week', CURRENT_DATE) AND sl.start_date < DATE_TRUNC('week', CURRENT_DATE) + INTERVAL '7 days'`;
+    } else if (filters.timeframe === 'this_month') {
+      extraClauses += ` AND sl.start_date >= DATE_TRUNC('month', CURRENT_DATE) AND sl.start_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'`;
+    }
+
+    if (filters.startDate) {
+      extraClauses += ` AND sl.start_date >= $${idx++}`;
+      params.push(filters.startDate);
+    }
+    if (filters.endDate) {
+      extraClauses += ` AND sl.end_date <= $${idx++}`;
+      params.push(filters.endDate);
+    }
+
+    if (filters.search && filters.search.trim()) {
+      const term = `%${filters.search.trim()}%`;
+      extraClauses += ` AND (CONCAT(stp.first_name, ' ', stp.last_name) ILIKE $${idx} OR stp.admission_number ILIKE $${idx} OR stp.roll_number ILIKE $${idx})`;
+      params.push(term);
+      idx++;
+    }
+
+    const query = `
+      SELECT 
+        sl.*,
+        stp.admission_number,
+        stp.roll_number,
+        CONCAT(stp.first_name, ' ', stp.last_name) AS student_name,
+        c.name AS class_name,
+        s.name AS section_name,
+        COALESCE(
+          CONCAT(stf.first_name, ' ', stf.last_name),
+          CONCAT(u.identifier, ' (Management)'),
+          'Management'
+        ) AS reviewed_by_name
+      FROM student_leaves sl
+      JOIN student_profiles stp ON sl.student_id = stp.id
+      JOIN classes c ON sl.class_id = c.id
+      JOIN sections s ON sl.section_id = s.id
+      LEFT JOIN staff_profiles stf ON sl.reviewed_by_staff_id = stf.id
+      LEFT JOIN users u ON sl.reviewed_by_user_id = u.id
+      WHERE sl.school_id = $1 AND c.school_id = $1 ${extraClauses}
+      ORDER BY sl.created_at DESC;
+    `;
+    const { rows } = await pool.query(query, params);
+    return rows;
+  }
+
+  /**
+   * Get all homeroom assignments for a staff member assigned as CLASS_TEACHER.
+   */
+  static async getTeacherHomerooms(
     staffId: string,
     schoolId?: string
-  ): Promise<{ class_id: string; section_id: string; class_name: string; section_name: string } | null> {
+  ): Promise<Array<{ class_id: string; section_id: string; class_name: string; section_name: string }>> {
     const params: any[] = [staffId];
     let schoolFilter = '';
     if (schoolId) {
@@ -651,11 +729,26 @@ export class LeavesRepository {
       FROM staff_assignments sa
       JOIN classes c ON sa.class_id = c.id
       JOIN sections s ON sa.section_id = s.id
-      WHERE sa.staff_id = $1 AND sa.assignment_type = 'CLASS_TEACHER' AND sa.class_id IS NOT NULL AND sa.section_id IS NOT NULL ${schoolFilter}
-      LIMIT 1;
+      WHERE sa.staff_id = $1
+        AND sa.assignment_type = 'CLASS_TEACHER'
+        AND sa.class_id IS NOT NULL
+        AND sa.section_id IS NOT NULL
+        ${schoolFilter}
+      ORDER BY sa.created_at DESC;
     `;
     const { rows } = await pool.query(query, params);
-    return rows[0] || null;
+    return rows;
+  }
+
+  /**
+   * Get homeroom assignment for a staff member if assigned as CLASS_TEACHER.
+   */
+  static async getTeacherHomeroom(
+    staffId: string,
+    schoolId?: string
+  ): Promise<{ class_id: string; section_id: string; class_name: string; section_name: string } | null> {
+    const homerooms = await this.getTeacherHomerooms(staffId, schoolId);
+    return homerooms[0] || null;
   }
 }
 

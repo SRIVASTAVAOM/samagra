@@ -298,14 +298,13 @@ export class LeavesService {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
-    if (!homeroom) {
+    const homerooms = await LeavesRepository.getTeacherHomerooms(user.profileId, user.schoolId);
+    if (homerooms.length === 0) {
       throw new Error('NOT_CLASS_TEACHER');
     }
-    return await LeavesRepository.getClassStudentLeaves(
+    return await LeavesRepository.getHomeroomsStudentLeaves(
       user.schoolId,
-      homeroom.class_id,
-      homeroom.section_id,
+      homerooms,
       combinedFilters
     );
   }
@@ -334,14 +333,13 @@ export class LeavesService {
     if (!user.profileId) {
       throw new Error('PROFILE_NOT_FOUND');
     }
-    const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
-    if (!homeroom) {
+    const homerooms = await LeavesRepository.getTeacherHomerooms(user.profileId, user.schoolId);
+    if (homerooms.length === 0) {
       throw new Error('NOT_CLASS_TEACHER');
     }
-    return await LeavesRepository.getClassStudentLeaves(
+    return await LeavesRepository.getHomeroomsStudentLeaves(
       user.schoolId,
-      homeroom.class_id,
-      homeroom.section_id,
+      homerooms,
       filters
     );
   }
@@ -383,13 +381,16 @@ export class LeavesService {
         throw new Error('PROFILE_NOT_FOUND');
       }
 
-      const homeroom = await LeavesRepository.getTeacherHomeroom(user.profileId, user.schoolId);
-      if (!homeroom) {
+      const homerooms = await LeavesRepository.getTeacherHomerooms(user.profileId, user.schoolId);
+      if (homerooms.length === 0) {
         throw new Error('NOT_CLASS_TEACHER');
       }
 
-      // Class Teacher must be in the same school and assigned to the same class & section
-      if (leave.class_id !== homeroom.class_id || leave.section_id !== homeroom.section_id) {
+      // Class Teacher must be in the same school and assigned to the leave's class & section
+      const isAssignedToLeaveScope = homerooms.some(
+        (h) => h.class_id === leave.class_id && h.section_id === leave.section_id
+      );
+      if (!isAssignedToLeaveScope) {
         throw new Error('FORBIDDEN_SCOPE');
       }
 

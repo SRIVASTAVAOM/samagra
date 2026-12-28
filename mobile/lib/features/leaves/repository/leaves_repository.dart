@@ -299,12 +299,15 @@ class LeavesRepository {
     String? remarks,
   }) async {
     try {
+      final data = <String, dynamic>{
+        'status': status,
+      };
+      if (remarks != null && remarks.isNotEmpty) {
+        data['remarks'] = remarks;
+      }
       await dioClient.patch(
         ApiEndpoints.updateStudentLeaveStatus(leaveId),
-        data: {
-          'status': status,
-          'remarks': remarks,
-        },
+        data: data,
       );
     } on DioException catch (e) {
       final message = e.response?.data?['error']?.toString() ??

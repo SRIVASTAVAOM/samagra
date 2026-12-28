@@ -71,9 +71,9 @@ const createStudentLeaveSchema = z.object({
 
 const updateStudentLeaveStatusSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED']),
-  remarks: z.string().optional(),
-  comment: z.string().optional(),
-  note: z.string().optional(),
+  remarks: z.string().nullable().optional(),
+  comment: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
 }).transform((data) => ({
   status: data.status,
   remarks: data.remarks || data.comment || data.note || null,
@@ -414,6 +414,10 @@ export class LeavesController {
       });
       res.status(200).json({ success: true, data: leaves });
     } catch (err: any) {
+      if (err.message === 'PROFILE_NOT_FOUND') {
+        res.status(404).json({ success: false, error: 'Staff profile not found.' });
+        return;
+      }
       if (err.message === 'NOT_CLASS_TEACHER') {
         res.status(403).json({ success: false, error: 'Forbidden: You are not assigned as a Class Teacher.' });
         return;
@@ -446,6 +450,10 @@ export class LeavesController {
       });
       res.status(200).json({ success: true, data: leaves });
     } catch (err: any) {
+      if (err.message === 'PROFILE_NOT_FOUND') {
+        res.status(404).json({ success: false, error: 'Staff profile not found.' });
+        return;
+      }
       if (err.message === 'NOT_CLASS_TEACHER') {
         res.status(403).json({ success: false, error: 'Forbidden: You are not assigned as a Class Teacher.' });
         return;
@@ -472,6 +480,10 @@ export class LeavesController {
     } catch (err: any) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ success: false, error: err.errors[0].message });
+        return;
+      }
+      if (err.message === 'PROFILE_NOT_FOUND') {
+        res.status(404).json({ success: false, error: 'Staff profile not found.' });
         return;
       }
       if (err.message === 'NOT_CLASS_TEACHER') {

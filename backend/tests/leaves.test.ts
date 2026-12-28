@@ -349,5 +349,148 @@ describe('Leave Management API Tests', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body.data.every((l: any) => l.status === 'APPROVED')).toBe(true);
     });
+
+    it('should allow assigned Class Teacher to approve student leave with remarks: null', async () => {
+      const createRes = await request(app)
+        .post('/api/v1/leaves/student')
+        .set('Authorization', `Bearer ${studentToken}`)
+        .send({
+          startDate: '2026-11-18',
+          endDate: '2026-11-18',
+          reason: 'Doctor appointment null remarks test',
+        });
+
+      expect(createRes.status).toBe(201);
+      const leaveId = createRes.body.data.id;
+
+      const res = await request(app)
+        .patch(`/api/v1/leaves/student/${leaveId}/status`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({
+          status: 'APPROVED',
+          remarks: null,
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.status).toBe('APPROVED');
+      expect(res.body.data.remarks).toBeNull();
+    });
+
+    it('should allow a teacher assigned to multiple homerooms to approve a leave from their second section', async () => {
+      const teacherRow = await pool.query(
+        `SELECT sp.id AS staff_id, u.school_id, sa.class_id, sa.section_id
+         FROM users u
+         JOIN staff_profiles sp ON sp.user_id = u.id
+         JOIN staff_assignments sa ON sa.staff_id = sp.id AND sa.assignment_type = 'CLASS_TEACHER'
+         WHERE u.identifier = 'teacher1'
+         LIMIT 1`
+      );
+      expect(teacherRow.rows.length).toBe(1);
+      const { staff_id: staffId, school_id: schoolId, class_id: primaryClassId, section_id: primarySectionId } =
+        teacherRow.rows[0];
+
+      const studentRow = await pool.query(
+        `SELECT sp.id AS student_id
+         FROM users u
+         JOIN student_profiles sp ON sp.user_id = u.id
+         WHERE u.identifier = 'student1'
+         LIMIT 1`
+      );
+      const studentId = studentRow.rows[0].student_id;
+
+      const secRes = await pool.query(
+        `INSERT INTO sections (class_id, name) VALUES ($1, $2) RETURNING id`,
+        [primaryClassId, `TMP-MULTI-${Date.now()}`]
+      );
+      const secondSectionId = secRes.rows[0].id;
+
+      const assignRes = await pool.query(
+        `INSERT INTO staff_assignments (staff_id, class_id, section_id, assignment_type)
+         VALUES ($1, $2, $3, 'CLASS_TEACHER')
+         RETURNING id`,
+        [staffId, primaryClassId, secondSectionId]
+      );
+      const secondAssignId = assignRes.rows[0].id;
+
+      const leaveRes = await pool.query(
+        `INSERT INTO student_leaves (school_id, student_id, class_id, section_id, start_date, end_date, reason, status)
+         VALUES ($1, $2, $3, $4, '2026-11-22', '2026-11-22', 'Multi-homeroom second section leave test', 'PENDING')
+         RETURNING id`,
+        [schoolId, studentId, primaryClassId, secondSectionId]
+      );
+      const secondLeaveId = leaveRes.rows[0].id;
+
+      try {
+        expect(secondSectionId).not.toBe(primarySectionId);
+        const res = await request(app)
+          .patch(`/api/v1/leaves/student/${secondLeaveId}/status`)
+          .set('Authorization', `Bearer ${teacherToken}`)
+          .send({
+            status: 'APPROVED',
+            remarks: null,
+          });
+
+        expect(res.status).toBe(200);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.status).toBe('APPROVED');
+      } finally {
+        await pool.query(`DELETE FROM student_leaves WHERE id = $1`, [secondLeaveId]);
+        await pool.query(`DELETE FROM staff_assignments WHERE id = $1`, [secondAssignId]);
+        await pool.query(`DELETE FROM sections WHERE id = $1`, [secondSectionId]);
+      }
+    });
+
+    it('should reject teacher trying to approve a leave outside their assigned class/section with 403', async () => {
+      const teacherRow = await pool.query(
+        `SELECT u.school_id, sa.class_id
+         FROM users u
+         JOIN staff_profiles sp ON sp.user_id = u.id
+         JOIN staff_assignments sa ON sa.staff_id = sp.id AND sa.assignment_type = 'CLASS_TEACHER'
+         WHERE u.identifier = 'teacher1'
+         LIMIT 1`
+      );
+      const { school_id: schoolId, class_id: primaryClassId } = teacherRow.rows[0];
+
+      const studentRow = await pool.query(
+        `SELECT sp.id AS student_id
+         FROM users u
+         JOIN student_profiles sp ON sp.user_id = u.id
+         WHERE u.identifier = 'student1'
+         LIMIT 1`
+      );
+      const studentId = studentRow.rows[0].student_id;
+
+      const secRes = await pool.query(
+        `INSERT INTO sections (class_id, name) VALUES ($1, $2) RETURNING id`,
+        [primaryClassId, `TMP-OUT-${Date.now()}`]
+      );
+      const otherSectionId = secRes.rows[0].id;
+
+      const leaveRes = await pool.query(
+        `INSERT INTO student_leaves (school_id, student_id, class_id, section_id, start_date, end_date, reason, status)
+         VALUES ($1, $2, $3, $4, '2026-11-23', '2026-11-23', 'Outside homeroom scope leave test', 'PENDING')
+         RETURNING id`,
+        [schoolId, studentId, primaryClassId, otherSectionId]
+      );
+      const otherLeaveId = leaveRes.rows[0].id;
+
+      try {
+        const res = await request(app)
+          .patch(`/api/v1/leaves/student/${otherLeaveId}/status`)
+          .set('Authorization', `Bearer ${teacherToken}`)
+          .send({
+            status: 'APPROVED',
+            remarks: null,
+          });
+
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error).toContain('assigned class and section');
+      } finally {
+        await pool.query(`DELETE FROM student_leaves WHERE id = $1`, [otherLeaveId]);
+        await pool.query(`DELETE FROM sections WHERE id = $1`, [otherSectionId]);
+      }
+    });
   });
 });
