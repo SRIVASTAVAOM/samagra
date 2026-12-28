@@ -770,10 +770,16 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
           if (!hasSelected && subjects.isNotEmpty) {
             final matchesWidgetSubject = widget.subjectId != null &&
                 subjects.any((s) => s.id == widget.subjectId);
-            _selectedSubjectId =
-                matchesWidgetSubject ? widget.subjectId : subjects.first.id;
+            if (matchesWidgetSubject) {
+              _selectedSubjectId = widget.subjectId;
+            } else if (_selectedSubjectId == null) {
+              _selectedSubjectId = subjects.first.id;
+            }
           }
         }
+        final dropdownValue = subjects.any((s) => s.id == _selectedSubjectId)
+            ? _selectedSubjectId
+            : null;
 
         return Container(
           padding: const EdgeInsets.all(20),
@@ -800,9 +806,8 @@ class _CreateHomeworkSheetState extends State<_CreateHomeworkSheet> {
                   const SizedBox(height: 16),
                   if (subjects.isNotEmpty)
                     DropdownButtonFormField<String>(
-                      initialValue: subjects.any((s) => s.id == _selectedSubjectId)
-                          ? _selectedSubjectId
-                          : null,
+                      key: ValueKey(dropdownValue),
+                      initialValue: dropdownValue,
                       decoration: const InputDecoration(
                         labelText: 'Subject',
                         border: OutlineInputBorder(),
