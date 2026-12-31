@@ -11,8 +11,10 @@
 - `backend/`: Express + TypeScript + PostgreSQL. Domain code: `src/modules/`; migrations: `src/db/migrations/`; tests: `tests/`.
 - `web-admin/`: Next.js + React. Follow its nested `AGENTS.md` and installed Next.js documentation.
 - `mobile/`: Flutter application. `web-mobile/` contains generated Flutter web output; change source in `mobile/` first.
-- `render.yaml`: backend deployment configuration. Web deployment uses Vercel according to the handoff; verify remote state before changing it.
-- `PROJECT_HANDOFF.md`: historical architecture reference. Search relevant sections only; verify claims against current code and connected services.
+- `docs/brain/`: **primary architecture, API, database, web, mobile, and debugging knowledge base** (`01`–`06`). Verify details against current code when editing.
+- `render.yaml` / `render.samagra.yaml`: backend deployment blueprints. Web deployment uses Vercel; verify remote state before changing it.
+- `.agent/rules/samagra-guardrails.md`: strict execution and safety guardrails.
+- `docs/BRAND_GUIDELINES.md` & `docs/SAMAGRA_CHATGPT_CONTEXT.md`: canonical brand identity and marketing context.
 
 ## Efficient workflow
 - Keep user-facing updates and final answers concise; use Hinglish when the user does.
