@@ -128,6 +128,7 @@ export class SuperAdminService {
         s.contact_email,
         s.contact_phone,
         s.address,
+        s.website_url,
         s.branding_config,
         s.menu_config,
         s.enabled_modules,
@@ -427,6 +428,8 @@ export class SuperAdminService {
       contactEmail?: string;
       contactPhone?: string;
       address?: string;
+      websiteUrl?: string | null;
+      website_url?: string | null;
       branding?: any;
       features?: any;
       menuConfig?: any;
@@ -444,6 +447,31 @@ export class SuperAdminService {
     const nextEmail = cleanOrNull(data.contactEmail ?? data.branding?.email);
     const nextPhone = cleanOrNull(data.contactPhone ?? data.branding?.phone);
     const nextAddress = cleanOrNull(data.address ?? data.branding?.address);
+    const hasWebsiteUrlUpdate = data.websiteUrl !== undefined || data.website_url !== undefined;
+    const rawWebsiteUrl = data.websiteUrl !== undefined ? data.websiteUrl : data.website_url;
+    let nextWebsiteUrl: string | null | undefined = undefined;
+    if (hasWebsiteUrlUpdate) {
+      if (rawWebsiteUrl === null) {
+        nextWebsiteUrl = null;
+      } else if (typeof rawWebsiteUrl === 'string') {
+        const trimmed = rawWebsiteUrl.trim();
+        if (!trimmed) {
+          nextWebsiteUrl = null;
+        } else {
+          try {
+            const parsed = new URL(trimmed);
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+              throw new Error('INVALID_PROTOCOL');
+            }
+            nextWebsiteUrl = trimmed;
+          } catch {
+            const err: any = new Error('Website URL must be a valid http:// or https:// URL');
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      }
+    }
 
     if (nextCode !== undefined && !/^[a-zA-Z0-9]{4,32}$/.test(nextCode)) {
       const err: any = new Error('School code must be at least 4 alphanumeric characters.');
@@ -468,7 +496,7 @@ export class SuperAdminService {
     }
 
     const current = await pool.query(
-      'SELECT name, code, contact_email, contact_phone, address, menu_config, branding_config, enabled_modules FROM schools WHERE id = $1',
+      'SELECT name, code, contact_email, contact_phone, address, website_url, menu_config, branding_config, enabled_modules FROM schools WHERE id = $1',
       [id]
     );
     if (current.rows.length === 0) {
@@ -506,6 +534,7 @@ export class SuperAdminService {
     const resolvedEmail = nextEmail ?? existing.contact_email;
     const resolvedPhone = nextPhone ?? existing.contact_phone;
     const resolvedAddress = nextAddress ?? existing.address;
+    const resolvedWebsiteUrl = hasWebsiteUrlUpdate ? (nextWebsiteUrl ?? null) : (existing.website_url ?? null);
 
     const mergedBranding = {
       ...currentBranding,
@@ -541,12 +570,13 @@ export class SuperAdminService {
           contact_email = $3,
           contact_phone = $4,
           address = $5,
-          branding_config = $6,
-          menu_config = $7,
-          enabled_modules = $8,
+          website_url = $6,
+          branding_config = $7,
+          menu_config = $8,
+          enabled_modules = $9,
           updated_at = NOW()
-      WHERE id = $9
-      RETURNING id, name, code, contact_email, contact_phone, address, branding_config, menu_config, enabled_modules;
+      WHERE id = $10
+      RETURNING id, name, code, contact_email, contact_phone, address, website_url, branding_config, menu_config, enabled_modules;
     `;
     const { rows } = await pool.query(query, [
       resolvedName,
@@ -554,6 +584,7 @@ export class SuperAdminService {
       resolvedEmail,
       resolvedPhone,
       resolvedAddress,
+      resolvedWebsiteUrl,
       JSON.stringify(mergedBranding),
       JSON.stringify(mergedMenu),
       nextEnabledModules === null ? null : JSON.stringify(nextEnabledModules),

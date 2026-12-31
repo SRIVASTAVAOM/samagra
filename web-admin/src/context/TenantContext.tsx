@@ -51,6 +51,8 @@ export interface TenantData {
   id: string;
   name: string;
   code: string;
+  website_url?: string | null;
+  websiteUrl?: string | null;
   branding: TenantBranding;
   features: TenantFeatures;
 }
@@ -108,6 +110,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         id: user.school.id,
         name: user.school.name || '',
         code: user.school.code || '',
+        website_url: user.school.website_url || user.school.websiteUrl || user.school.branding?.websiteUrl || null,
+        websiteUrl: user.school.websiteUrl || user.school.website_url || user.school.branding?.websiteUrl || null,
         branding: { ...defaultBranding, ...(user.school.branding || {}), name: user.school.branding?.name || user.school.name || '' },
         features: { ...defaultFeatures, ...(user.school.features || {}) },
       };
@@ -182,10 +186,14 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         const nextBranding = { ...defaultBranding, ...(tenantPayload.branding || {}) };
+        const nextWebsiteUrl =
+          tenantPayload.websiteUrl || tenantPayload.website_url || nextBranding.websiteUrl || null;
         setTenant({
           id: tenantPayload.id,
           name: tenantPayload.name || defaultBranding.name,
           code: tenantPayload.code || defaultBranding.code,
+          website_url: nextWebsiteUrl,
+          websiteUrl: nextWebsiteUrl,
           branding: nextBranding,
           features: { ...defaultFeatures, ...(tenantPayload.features || {}) },
         });
@@ -220,6 +228,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           id: user.school.id,
           name: user.school.name || defaultBranding.name,
           code: user.school.code || defaultBranding.code,
+          website_url: user.school.website_url || user.school.websiteUrl || user.school.branding?.websiteUrl || null,
+          websiteUrl: user.school.websiteUrl || user.school.website_url || user.school.branding?.websiteUrl || null,
           branding: { ...defaultBranding, ...(user.school.branding || {}) },
           features: { ...defaultFeatures, ...(user.school.features || {}) },
         });

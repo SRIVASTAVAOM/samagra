@@ -77,6 +77,7 @@ const WEB_PREFIX_PAIRS: Array<[string, SchoolModuleKey]> = [
   ['/academics/exam-sitting', 'exam_sitting'],
   ['/expenses', 'daily_expense'],
   ['/academics/activity', 'activities'],
+  ['/website', 'activities'],
   ['/academics/allocations', 'academics'],
   ['/academics/exam-setup', 'exams'],
   ['/academics/marks-entry', 'exams'],

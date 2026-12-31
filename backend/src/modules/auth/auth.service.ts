@@ -131,6 +131,7 @@ export class AuthService {
       address: user.school_address || user.branding_config?.address || '',
       phone: user.school_phone || user.branding_config?.phone || '',
       email: user.school_email || user.branding_config?.email || '',
+      websiteUrl: user.school_website_url || '',
     };
 
     return {
@@ -153,6 +154,8 @@ export class AuthService {
           id: user.school_id,
           name: user.school_name || 'SAMAGRA Partner School',
           code: user.school_code || 'SCHOOL',
+          website_url: user.school_website_url || null,
+          websiteUrl: user.school_website_url || null,
           branding: schoolBranding,
           features: schoolFeatures,
           enabledModules: normalizeEnabledModules(user.enabled_modules),
@@ -189,6 +192,7 @@ export class AuthService {
       address: user.school_address || user.branding_config?.address || '',
       phone: user.school_phone || user.branding_config?.phone || '',
       email: user.school_email || user.branding_config?.email || '',
+      websiteUrl: user.school_website_url || '',
     };
 
     return {
@@ -209,6 +213,8 @@ export class AuthService {
         id: user.school_id,
         name: user.school_name || 'SAMAGRA Partner School',
         code: user.school_code || 'SCHOOL',
+        website_url: user.school_website_url || null,
+        websiteUrl: user.school_website_url || null,
         branding: schoolBranding,
         features: schoolFeatures,
         enabledModules: normalizeEnabledModules(user.enabled_modules),

@@ -58,12 +58,31 @@ const onboardSchoolSchema = z.object({
   enabledModules: z.record(z.unknown()).optional(),
 });
 
+const websiteUrlSchema = z
+  .union([z.string(), z.null()])
+  .transform((value) => {
+    if (value === null) return null;
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  })
+  .refine((value) => {
+    if (value === null) return true;
+    try {
+      const url = new URL(value);
+      return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+    } catch {
+      return false;
+    }
+  }, 'Website URL must be a valid http:// or https:// URL');
+
 const updateSchoolConfigSchema = z.object({
   name: z.string().optional(),
   code: schoolCodeSchema.optional(),
   contactEmail: z.string().optional(),
   contactPhone: z.string().optional(),
   address: z.string().optional(),
+  websiteUrl: websiteUrlSchema.optional(),
+  website_url: websiteUrlSchema.optional(),
   branding: brandingConfigSchema.optional(),
   features: z.record(z.unknown()).optional(),
   menuConfig: z.record(z.unknown()).optional(),

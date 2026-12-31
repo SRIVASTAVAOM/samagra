@@ -810,6 +810,7 @@ export class AdminController {
           COALESCE(NULLIF(TRIM(contact_email), ''), NULLIF(TRIM(branding_config->>'email'), ''), NULLIF(TRIM(admin_email), '')) AS contact_email,
           COALESCE(NULLIF(TRIM(contact_phone), ''), NULLIF(TRIM(branding_config->>'phone'), ''), NULLIF(TRIM(admin_phone), '')) AS contact_phone,
           COALESCE(NULLIF(TRIM(address), ''), NULLIF(TRIM(branding_config->>'address'), '')) AS address,
+          website_url,
           menu_config,
           branding_config
          FROM schools
@@ -830,6 +831,8 @@ export class AdminController {
           contactEmail: s.contact_email,
           contactPhone: s.contact_phone,
           address: s.address,
+          website_url: s.website_url || null,
+          websiteUrl: s.website_url || null,
           branding: {
             ...s.branding_config,
             name: s.name,
@@ -841,6 +844,7 @@ export class AdminController {
             address: s.address || s.branding_config?.address || '',
             phone: s.contact_phone || s.branding_config?.phone || '',
             email: s.contact_email || s.branding_config?.email || '',
+            websiteUrl: s.website_url || '',
             officeHours: s.branding_config?.officeHours || s.branding_config?.office_hours || '',
           },
           features: s.menu_config?.features || {

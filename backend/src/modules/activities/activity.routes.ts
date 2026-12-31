@@ -15,6 +15,7 @@ import { NextFunction, Request, Response, Router } from 'express';
 import multer from 'multer';
 import { authenticateToken } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/rbac.middleware';
+import { enforceTenantScope } from '../../middlewares/scope.middleware';
 import type { AuthenticatedRequest } from '../../types/auth.types';
 import { CloudinaryService } from '../../services/cloudinary.service';
 import { validateUploadedFile } from '../../utils/fileValidation';
@@ -51,6 +52,19 @@ const photoView = (u: User, { uploaded_by, ...p }: PhotoRow) => ({ ...p, can_del
 router.get('/context', h(async (req, res) => {
   const u = userOf(req);
   ok(res, { role: u.role, types: ACTIVITY_TYPES, max_photos: MAX_PHOTOS, classes: u.role === 'STUDENT' ? [] : await many(pool, CLASSES, [u.schoolId]) });
+}));
+
+/** Admin gallery overview: all activity photos for the authenticated school (with on_website status). */
+router.get('/photos', adminOnly, enforceTenantScope(), h(async (req, res) => {
+  const schoolId = req.user!.schoolId;
+  const rows = await many(pool, `
+    SELECT p.id, p.activity_id, a.name AS activity_name, a.type AS activity_type,
+           a.start_date, a.end_date, p.url, p.caption, p.on_website, p.uploaded_by_name, p.created_at
+      FROM activity_photos p
+      JOIN school_activities a ON a.id = p.activity_id
+     WHERE a.school_id = $1
+     ORDER BY a.start_date DESC, p.id DESC`, [schoolId]);
+  ok(res, rows);
 }));
 
 router.get('/', h(async (req, res) => {
@@ -172,7 +186,7 @@ router.post('/:id/photos', mayUpload, photoFile, h(async (req, res) => {
   }
 }));
 
-router.patch('/photos/:photoId', adminOnly, h(async (req, res) => {
+router.patch('/photos/:photoId', adminOnly, enforceTenantScope(), h(async (req, res) => {
   const u = userOf(req), id = idParam.parse(req.params.photoId), b = photoBody.parse(req.body);
   const row = await one<PhotoRow>(pool, `
     UPDATE activity_photos p SET caption = CASE WHEN $3 THEN $4 ELSE caption END, on_website = COALESCE($5, on_website)
@@ -183,7 +197,7 @@ router.patch('/photos/:photoId', adminOnly, h(async (req, res) => {
   ok(res, photoView(u, row));
 }));
 
-router.delete('/photos/:photoId', h(async (req, res) => {
+router.delete('/photos/:photoId', enforceTenantScope(), h(async (req, res) => {
   const u = userOf(req), id = idParam.parse(req.params.photoId);
   const p = await one<{ public_id: string; uploaded_by: string | null }>(pool, `
     SELECT p.public_id, p.uploaded_by FROM activity_photos p JOIN school_activities a ON a.id = p.activity_id

@@ -10,6 +10,7 @@ export interface UserAuthRecord {
   school_phone?: string | null;
   school_email?: string | null;
   school_address?: string | null;
+  school_website_url?: string | null;
   menu_config?: any;
   branding_config?: any;
   enabled_modules?: Record<string, boolean> | null;
@@ -135,6 +136,7 @@ export class AuthRepository {
         s.menu_config,
         s.branding_config,
         s.enabled_modules,
+        s.website_url AS school_website_url,
         u.identifier,
         u.display_name,
         u.email,
@@ -175,7 +177,7 @@ export class AuthRepository {
         OR (stp.emergency_phone IS NOT NULL AND TRIM(stp.emergency_phone) = $1)
       )
       ${schoolScopeClause}
-      GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules
+      GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules, s.website_url
       LIMIT 2;
     `;
 
@@ -200,6 +202,7 @@ export class AuthRepository {
       school_phone: r.school_phone,
       school_email: r.school_email,
       school_address: r.school_address,
+      school_website_url: r.school_website_url || null,
       menu_config: r.menu_config,
       branding_config: r.branding_config,
       enabled_modules: r.enabled_modules,
@@ -246,6 +249,7 @@ export class AuthRepository {
         s.menu_config,
         s.branding_config,
         s.enabled_modules,
+        s.website_url AS school_website_url,
         u.identifier,
         u.display_name,
         u.email,
@@ -276,7 +280,7 @@ export class AuthRepository {
       LEFT JOIN staff_assignments sa ON sp.id = sa.staff_id
       LEFT JOIN student_profiles stp ON u.id = stp.user_id
       WHERE u.id = $1
-      GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules
+      GROUP BY u.id, s.id, s.status, s.name, s.code, s.contact_phone, s.contact_email, s.address, s.admin_phone, s.admin_email, s.menu_config, s.branding_config, s.enabled_modules, s.website_url
       LIMIT 1;
     `;
 
@@ -293,6 +297,7 @@ export class AuthRepository {
       school_phone: r.school_phone,
       school_email: r.school_email,
       school_address: r.school_address,
+      school_website_url: r.school_website_url || null,
       menu_config: r.menu_config,
       branding_config: r.branding_config,
       enabled_modules: r.enabled_modules,

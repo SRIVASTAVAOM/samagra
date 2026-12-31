@@ -43,6 +43,7 @@ import {
   DoorOpen,
   NotebookPen,
   ReceiptIndianRupee,
+  Globe,
   type LucideIcon,
 } from 'lucide-react';
 import { isSchoolModuleEnabledForPath } from './schoolModules';
@@ -151,6 +152,11 @@ export const schoolNav: NavGroup[] = [
       { name: 'Teacher Allocations', href: '/academics/allocations', icon: UserCog },
       { name: 'Document Templates', href: '/masters/document-templates', icon: FileCog },
     ],
+  },
+  {
+    title: 'Website',
+    icon: Globe,
+    items: [{ name: 'Website Manager', href: '/website', icon: Globe }],
   },
   {
     title: 'Settings',
