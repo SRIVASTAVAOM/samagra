@@ -119,6 +119,8 @@ export interface CollectInput {
   fineWaiver?: { amount: number; reason: string };
   channel?: 'COUNTER' | 'ONLINE'; remarks?: string;
   skipFine?: boolean; fixedFine?: FineLine[]; replacesReceiptId?: number;
+  /** Money taken earlier (old receipts upload): keep it out of the user's open cash shift */
+  noShift?: boolean;
 }
 
 /** Issues a receipt. Must be called inside a transaction (withTx). */
@@ -157,7 +159,7 @@ export async function collect(c: PoolClient, inp: CollectInput) {
   const school = await one(c, 'SELECT receipt_prefix FROM schools WHERE id = $1', [inp.schoolId]);
   const shortYear = `${startDate.slice(0, 4)}-${String(en.end_date).slice(2, 4)}`;
   const code = `${school.receipt_prefix}/${shortYear}/${String(cnt.last_no).padStart(6, '0')}`;
-  const shift = inp.userId ? await one(c, `SELECT id FROM cashier_shifts WHERE user_id = $1 AND status = 'OPEN'`, [inp.userId]) : null;
+  const shift = inp.userId && !inp.noShift ? await one(c, `SELECT id FROM cashier_shifts WHERE user_id = $1 AND status = 'OPEN'`, [inp.userId]) : null;
 
   const rc = await one(c, `
     INSERT INTO receipts (school_id, session_id, receipt_no, receipt_code, receipt_date, enrollment_id, total_amount,

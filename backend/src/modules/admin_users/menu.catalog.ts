@@ -24,6 +24,7 @@ export const MENU: MenuGroup[] = [
     { key: '/fees', label: 'Collect Fee' },
     { key: '/fees/receipts', label: 'Receipts & Cheques' },
     { key: '/fees/setup', label: 'Fee Structure' },
+    { key: '/fees/upload', label: 'Upload Fees' },
     { key: '/fees/reports', label: 'Fee Reports & Due List' },
   ] },
   { title: 'Book & Stationery Store', items: [
@@ -86,4 +87,4 @@ export const MENU: MenuGroup[] = [
 ];
 
 export const MENU_KEYS = new Set(MENU.flatMap((g) => g.items.map((i) => i.key)));
-export const FEE_KEYS = ['/fees', '/fees/receipts', '/fees/setup', '/fees/reports'];
+export const FEE_KEYS = ['/fees', '/fees/receipts', '/fees/setup', '/fees/upload', '/fees/reports'];

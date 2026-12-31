@@ -87,7 +87,7 @@ function ReceiptsTab({ initialDate, initialMode }: { initialDate: string | null;
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                  <td className="px-4 py-2 font-medium">{r.receipt_code}</td>
+                  <td className="px-4 py-2 font-medium">{r.receipt_code}{r.old_receipt_no && <div className="text-xs font-normal text-slate-500">Old no. {r.old_receipt_no}</div>}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.receipt_date)}</td>
                   <td className="px-3 py-2">{r.student_name} <span className="text-slate-500">({r.adm_no})</span></td>
                   <td className="px-3 py-2">{r.class_name}{r.section ? ` ${r.section}` : ''}</td>

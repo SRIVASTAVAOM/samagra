@@ -92,6 +92,7 @@ export const schoolNav: NavGroup[] = [
       { name: 'Collect Fee', href: '/fees', icon: Receipt },
       { name: 'Receipts & Cheques', href: '/fees/receipts', icon: Wallet },
       { name: 'Fee Structure', href: '/fees/setup', icon: SlidersHorizontal },
+      { name: 'Upload Fees', href: '/fees/upload', icon: FileSpreadsheet },
       { name: 'Fee Reports & Due List', href: '/fees/reports', icon: BarChart3, section: 'Reports' },
       { name: 'Book & Stationery', href: '/fees/books', icon: ShoppingBag, section: 'Store' },
       { name: 'School Uniform', href: '/fees/uniforms', icon: Shirt, section: 'Store' },
