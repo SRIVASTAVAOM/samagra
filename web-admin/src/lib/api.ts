@@ -967,6 +967,7 @@ export const api = {
         contactEmail?: string;
         contactPhone?: string;
         address?: string;
+        websiteUrl?: string | null;
         branding?: any;
         features?: any;
         menuConfig?: any;

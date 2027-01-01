@@ -366,6 +366,7 @@ export interface SchoolRecord {
   admin_email: string;
   admin_phone?: string;
   address?: string;
+  website_url?: string | null;
   created_at: string;
   student_count: number;
   staff_count: number;

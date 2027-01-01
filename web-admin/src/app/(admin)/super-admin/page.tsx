@@ -194,6 +194,8 @@ export default function SuperAdminPage() {
     email: '',
     officeHours: '',
   });
+  const [configWebsiteUrl, setConfigWebsiteUrl] = useState('');
+  const [configWebsiteUrlError, setConfigWebsiteUrlError] = useState<string | null>(null);
 
   const handleOpenOnboardModal = () => {
     setFormError(null);
@@ -235,10 +237,34 @@ export default function SuperAdminPage() {
       email: school.contact_email || existingBranding.email || school.admin_email || '',
       officeHours: existingBranding.officeHours || existingBranding.office_hours || '',
     });
+    const existingWebsiteUrl =
+      typeof school.website_url === 'string'
+        ? school.website_url
+        : typeof school.websiteUrl === 'string'
+          ? school.websiteUrl
+          : '';
+    setConfigWebsiteUrl(existingWebsiteUrl);
+    setConfigWebsiteUrlError(null);
   };
 
   const handleSaveConfig = async () => {
     if (!configModalSchool) return;
+    const trimmedWebsiteUrl = configWebsiteUrl.trim();
+    if (trimmedWebsiteUrl) {
+      let isValidWebsiteUrl = false;
+      try {
+        const parsed = new URL(trimmedWebsiteUrl);
+        isValidWebsiteUrl =
+          (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+      } catch {
+        isValidWebsiteUrl = false;
+      }
+      if (!isValidWebsiteUrl) {
+        setConfigWebsiteUrlError('Enter a valid http:// or https:// URL, or leave blank to clear.');
+        return;
+      }
+    }
+    setConfigWebsiteUrlError(null);
     setSavingConfig(true);
     try {
       const campusImageUrl = configBranding.campusImageUrl.trim();
@@ -252,6 +278,7 @@ export default function SuperAdminPage() {
         contactEmail: configBranding.email,
         contactPhone: configBranding.phone,
         address: configBranding.address,
+        websiteUrl: trimmedWebsiteUrl,
         branding: {
           ...configBranding,
           logoUrl: configBranding.logoUrl.trim(),
@@ -267,6 +294,7 @@ export default function SuperAdminPage() {
               ...s,
               name: configBranding.name || s.name,
               address: configBranding.address || s.address,
+              website_url: trimmedWebsiteUrl || null,
               ...(updatedSchool || {}),
               enabledModules: (updatedSchool as { enabledModules?: Record<string, boolean> } | undefined)?.enabledModules || configEnabledModules,
             } as SchoolRecord & { enabledModules?: Record<string, boolean> })
@@ -1532,6 +1560,25 @@ export default function SuperAdminPage() {
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 outline-none focus:border-teal-500"
                     placeholder="e.g. info@school.edu"
                   />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="school-config-website-url" className="text-xs font-semibold text-slate-700">
+                    Website URL <span className="font-normal text-slate-400">(Optional)</span>
+                  </label>
+                  <input
+                    id="school-config-website-url"
+                    type="url"
+                    value={configWebsiteUrl}
+                    onChange={(e) => {
+                      setConfigWebsiteUrl(e.target.value);
+                      if (configWebsiteUrlError) setConfigWebsiteUrlError(null);
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg border text-xs text-slate-800 outline-none focus:border-teal-500 ${configWebsiteUrlError ? 'border-rose-400' : 'border-slate-200'}`}
+                    placeholder="https://example.in"
+                  />
+                  {configWebsiteUrlError && (
+                    <p role="alert" className="text-[11px] text-rose-600">{configWebsiteUrlError}</p>
+                  )}
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-xs font-semibold text-slate-700">Office Working Hours</label>
