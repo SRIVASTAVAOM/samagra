@@ -15,14 +15,78 @@ import { createRateLimiter } from '../../middlewares/rateLimit.middleware';
 import { TokenPayload } from '../../types/auth.types';
 import { EnquiryService, createEnquirySchema } from './enquiry.service';
 
-/** Website address -> school code */
+/** Website address -> school code fallback */
 const WEBSITE_SCHOOLS: Record<string, string> = {
   'https://www.dlintschool.info': 'DLSC',
   'https://dlintschool.info': 'DLSC',
 };
 
-const schoolCodeFor = (origin: string | undefined): string | null =>
-  origin && Object.prototype.hasOwnProperty.call(WEBSITE_SCHOOLS, origin) ? WEBSITE_SCHOOLS[origin] : null;
+const WEBSITE_CACHE_TTL_MS = 60 * 1000;
+let websiteCache: { expiresAt: number; hosts: Map<string, string | null> } | null = null;
+
+/** Parse an HTTPS URL and return lowercased hostname with a single leading `www.` stripped. */
+const normalizeHttpsHostname = (raw: string | undefined | null): string | null => {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
+    return parsed.hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+};
+
+const loadWebsiteHostMap = async (): Promise<Map<string, string | null> | null> => {
+  const now = Date.now();
+  if (websiteCache && websiteCache.expiresAt > now) {
+    return websiteCache.hosts;
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT code, website_url FROM schools
+        WHERE status = 'ACTIVE' AND website_url IS NOT NULL`
+    );
+    const hosts = new Map<string, string | null>();
+    for (const row of rows) {
+      const host = normalizeHttpsHostname(row.website_url);
+      const code = typeof row.code === 'string' ? row.code.trim().toUpperCase() : '';
+      if (!host || !code) continue;
+      if (hosts.has(host)) {
+        // Ambiguous: two or more active schools normalize to the same hostname.
+        hosts.set(host, null);
+      } else {
+        hosts.set(host, code);
+      }
+    }
+    websiteCache = { expiresAt: now + WEBSITE_CACHE_TTL_MS, hosts };
+    return hosts;
+  } catch {
+    console.error('[public_enquiry] Failed to load active school websites');
+    return null;
+  }
+};
+
+export const resolveSchoolCodeFromOrigin = async (origin: string | undefined): Promise<string | null> => {
+  if (!origin) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
+
+  if (Object.prototype.hasOwnProperty.call(WEBSITE_SCHOOLS, parsed.origin)) {
+    return WEBSITE_SCHOOLS[parsed.origin];
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const hostMap = await loadWebsiteHostMap();
+  if (!hostMap) return null;
+  return hostMap.get(host) ?? null;
+};
 
 /** "+91 98765 43210" and "098765 43210" become "9876543210". */
 const tenDigits = (v: string) => {
@@ -58,7 +122,11 @@ const router = Router();
 
 router.use(
   cors({
-    origin: (origin, callback) => callback(null, schoolCodeFor(origin) !== null),
+    origin: (origin, callback) => {
+      resolveSchoolCodeFromOrigin(origin)
+        .then((code) => callback(null, code !== null))
+        .catch(() => callback(null, false));
+    },
     credentials: false,
     methods: ['POST'],
     allowedHeaders: ['Content-Type'],
@@ -68,7 +136,7 @@ router.use(
 /** POST /public/enquiries — admission enquiry from the school website. */
 router.post('/', websiteEnquiryLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const code = schoolCodeFor(req.get('origin'));
+    const code = await resolveSchoolCodeFromOrigin(req.get('origin'));
     if (!code) {
       res.status(403).json({ success: false, error: 'This website cannot send enquiries' });
       return;
