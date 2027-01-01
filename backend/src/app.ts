@@ -32,6 +32,7 @@ import managementExpenseRoutes from './modules/expenses/management_expense.route
 import activityRoutes from './modules/activities/activity.routes';
 import publicActivityRoutes from './modules/activities/public_activity.routes';
 import publicGalleryRoutes from './modules/activities/public_gallery.routes';
+import publicPopupRoutes from './modules/activities/public_popup.routes';
 import hrmRoutes from './modules/hrm/hrm.routes';
 import admissionRoutes from './modules/admissions/admission.routes';
 import documentRoutes from './modules/documents/doc.routes';
@@ -125,6 +126,7 @@ app.use('/api/v1/management-expenses', managementExpenseRoutes);
 app.use('/api/v1/activities', activityRoutes);
 app.use('/api/v1/public/activities', publicActivityRoutes);
 app.use('/api/v1/public/gallery', publicGalleryRoutes);
+app.use('/api/v1/public/popup', publicPopupRoutes);
 app.use('/api/v1/hrm', hrmRoutes);
 app.use('/api/v1/admissions', admissionRoutes);
 app.use('/api/v1/documents', documentRoutes);

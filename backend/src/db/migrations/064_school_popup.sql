@@ -1,0 +1,1 @@
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS popup_config JSONB;

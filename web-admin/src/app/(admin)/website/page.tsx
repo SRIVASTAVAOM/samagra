@@ -7,7 +7,14 @@
 import React from 'react';
 import Link from 'next/link';
 import { ExternalLink, Globe, Info, Trash2, Upload } from 'lucide-react';
-import { apiRequest } from '@/lib/api';
+import {
+  apiRequest,
+  deletePopupImage,
+  getPopup,
+  PopupConfig,
+  updatePopup,
+  uploadPopupImage,
+} from '@/lib/api';
 import { useTenant } from '@/context/TenantContext';
 import {
   Activity,
@@ -55,6 +62,18 @@ function safeHttpUrl(raw?: string | null): string | null {
   }
 }
 
+function todayInIndia(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function isPopupExpiredIst(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt || !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) return false;
+  return todayInIndia() > expiresAt;
+}
+
+const POPUP_MAX_BYTES = 5 * 1024 * 1024;
+const POPUP_ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 export default function WebsiteManagerPage() {
   const { tenant } = useTenant();
   const websiteUrl = safeHttpUrl(
@@ -74,6 +93,110 @@ export default function WebsiteManagerPage() {
   const [onWebsiteDefault, setOnWebsiteDefault] = React.useState(true);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  // Popup banner state
+  const [popup, setPopup] = React.useState<PopupConfig | null>(null);
+  const [popupEnabled, setPopupEnabled] = React.useState(false);
+  const [popupTitle, setPopupTitle] = React.useState('');
+  const [popupSessionLabel, setPopupSessionLabel] = React.useState('');
+  const [popupPhone, setPopupPhone] = React.useState('');
+  const [popupCtaText, setPopupCtaText] = React.useState('');
+  const [popupCtaHref, setPopupCtaHref] = React.useState('');
+  const [popupExpiresAt, setPopupExpiresAt] = React.useState('');
+  const [popupMsg, setPopupMsg] = React.useState<Msg>(null);
+  const [popupSaving, setPopupSaving] = React.useState(false);
+  const [popupImgBusy, setPopupImgBusy] = React.useState(false);
+
+  const applyPopupState = React.useCallback((cfg: PopupConfig) => {
+    setPopup(cfg);
+    setPopupEnabled(Boolean(cfg.enabled));
+    setPopupTitle(cfg.title ?? '');
+    setPopupSessionLabel(cfg.session_label ?? '');
+    setPopupPhone(cfg.phone ?? '');
+    setPopupCtaText(cfg.cta_text ?? '');
+    setPopupCtaHref(cfg.cta_href ?? '');
+    setPopupExpiresAt(cfg.expires_at ?? '');
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    getPopup()
+      .then((cfg) => {
+        if (active) applyPopupState(cfg);
+      })
+      .catch((e) => {
+        if (active) setPopupMsg({ type: 'err', text: errText(e, 'Could not load popup settings') });
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyPopupState]);
+
+  const handleSavePopup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPopupSaving(true);
+    setPopupMsg(null);
+    try {
+      const updated = await updatePopup({
+        enabled: popupEnabled,
+        title: popupTitle.trim() || null,
+        session_label: popupSessionLabel.trim() || null,
+        phone: popupPhone.trim() || null,
+        cta_text: popupCtaText.trim() || null,
+        cta_href: popupCtaHref.trim() || null,
+        expires_at: popupExpiresAt.trim() || null,
+      });
+      applyPopupState(updated);
+      setPopupMsg({ type: 'ok', text: 'Popup banner settings saved.' });
+    } catch (err) {
+      setPopupMsg({ type: 'err', text: errText(err, 'Could not save popup settings') });
+    } finally {
+      setPopupSaving(false);
+    }
+  };
+
+  const handlePopupImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!POPUP_ALLOWED_TYPES.has(file.type)) {
+      setPopupMsg({ type: 'err', text: 'Please select a JPG, PNG, or WebP image.' });
+      return;
+    }
+    if (file.size > POPUP_MAX_BYTES) {
+      setPopupMsg({ type: 'err', text: 'Image must be 5 MB or less.' });
+      return;
+    }
+
+    setPopupImgBusy(true);
+    setPopupMsg(null);
+    try {
+      const updated = await uploadPopupImage(file);
+      setPopup(updated);
+      setPopupMsg({ type: 'ok', text: 'Popup poster image updated.' });
+    } catch (err) {
+      setPopupMsg({ type: 'err', text: errText(err, 'Could not upload popup image') });
+    } finally {
+      setPopupImgBusy(false);
+    }
+  };
+
+  const handlePopupImageRemove = async () => {
+    if (!popup?.image_url) return;
+    if (!window.confirm('Remove the popup poster image?')) return;
+    setPopupImgBusy(true);
+    setPopupMsg(null);
+    try {
+      const updated = await deletePopupImage();
+      setPopup(updated);
+      setPopupMsg({ type: 'ok', text: 'Popup poster image removed.' });
+    } catch (err) {
+      setPopupMsg({ type: 'err', text: errText(err, 'Could not remove popup image') });
+    } finally {
+      setPopupImgBusy(false);
+    }
+  };
 
   const loadData = React.useCallback(async () => {
     try {
@@ -246,6 +369,215 @@ export default function WebsiteManagerPage() {
       )}
 
       <Notice msg={msg} />
+
+      {/* Website Popup Banner Card */}
+      <section className={`${card} space-y-5 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-[#0f1d3a]">Website Popup Banner</h2>
+              {(() => {
+                const expired = popupEnabled && isPopupExpiredIst(popupExpiresAt.trim() || null);
+                if (expired) {
+                  return (
+                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                      Expired
+                    </span>
+                  );
+                }
+                if (popupEnabled) {
+                  return (
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                      Live
+                    </span>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                    Hidden
+                  </span>
+                );
+              })()}
+            </div>
+            <p className="text-xs text-slate-600">
+              Show an announcement or admission popup when visitors open your school website.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={popupEnabled}
+            disabled={popupSaving}
+            onClick={() => setPopupEnabled((prev) => !prev)}
+            className={`inline-flex items-center gap-2 text-sm font-semibold cursor-pointer ${
+              popupSaving ? 'opacity-50 pointer-events-none' : ''
+            } ${popupEnabled ? 'text-emerald-700' : 'text-slate-600'}`}
+          >
+            <span
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${
+                popupEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`mt-0.5 inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  popupEnabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+            <span>{popupEnabled ? 'Enabled' : 'Disabled'}</span>
+          </button>
+        </div>
+
+        <Notice msg={popupMsg} />
+
+        {/* Poster image upload / preview */}
+        <div className="flex flex-wrap items-start gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+          <div className="h-28 w-44 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
+            {popup?.image_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element -- popup poster from Cloudinary */
+              <img
+                src={popup.image_url}
+                alt={popupTitle || 'Popup poster preview'}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-slate-400">
+                No poster image
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-sm font-semibold text-[#0f1d3a]">Poster Image</p>
+            <p className="text-xs text-slate-600">
+              JPG, PNG, or WebP (max 5 MB). For fast loading on mobile, ~100–200 KB WebP is recommended.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <label
+                className={`${btnSecondary} inline-flex cursor-pointer items-center gap-1.5 ${
+                  popupImgBusy ? 'pointer-events-none opacity-60' : ''
+                }`}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>
+                  {popupImgBusy
+                    ? 'Uploading...'
+                    : popup?.image_url
+                    ? 'Replace Image'
+                    : 'Upload Image'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={popupImgBusy}
+                  onChange={handlePopupImageUpload}
+                />
+              </label>
+              {popup?.image_url && (
+                <button
+                  type="button"
+                  disabled={popupImgBusy}
+                  onClick={() => void handlePopupImageRemove()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove Image
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Popup text fields */}
+        <form onSubmit={(e) => void handleSavePopup(e)} className="grid gap-4 md:grid-cols-2">
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>Title</span>
+            <input
+              type="text"
+              maxLength={120}
+              placeholder="e.g., Admissions Open"
+              className={`${inputCls} w-full`}
+              value={popupTitle}
+              onChange={(e) => setPopupTitle(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>Session Label</span>
+            <input
+              type="text"
+              maxLength={80}
+              placeholder="e.g., Session 2027-28"
+              className={`${inputCls} w-full`}
+              value={popupSessionLabel}
+              onChange={(e) => setPopupSessionLabel(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>Phone</span>
+            <input
+              type="text"
+              maxLength={20}
+              placeholder="e.g., +91 98765 43210"
+              className={`${inputCls} w-full`}
+              value={popupPhone}
+              onChange={(e) => setPopupPhone(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>CTA Button Text</span>
+            <input
+              type="text"
+              maxLength={40}
+              placeholder="e.g., Enquire Now"
+              className={`${inputCls} w-full`}
+              value={popupCtaText}
+              onChange={(e) => setPopupCtaText(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>CTA Link</span>
+            <input
+              type="text"
+              maxLength={300}
+              placeholder="admissions.html#enquiry"
+              className={`${inputCls} w-full`}
+              value={popupCtaHref}
+              onChange={(e) => setPopupCtaHref(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            <span>Expiry Date</span>
+            <input
+              type="date"
+              className={`${inputCls} w-full`}
+              value={popupExpiresAt}
+              onChange={(e) => setPopupExpiresAt(e.target.value)}
+              disabled={popupSaving}
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1 md:col-span-2">
+            <button
+              type="submit"
+              disabled={popupSaving}
+              className={btnPrimary}
+            >
+              {popupSaving ? 'Saving...' : 'Save Popup Settings'}
+            </button>
+          </div>
+        </form>
+      </section>
 
       {/* Quick Upload Panel */}
       {showUpload && (

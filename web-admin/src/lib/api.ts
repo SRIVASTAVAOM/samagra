@@ -1045,3 +1045,66 @@ export const api = {
 
 /** Low-level JSON request with the session token; for screens that do not have a helper in `api` yet. */
 export { request as apiRequest };
+
+export interface PopupConfig {
+  enabled: boolean;
+  title: string | null;
+  session_label: string | null;
+  phone: string | null;
+  cta_text: string | null;
+  cta_href: string | null;
+  image_url: string | null;
+  expires_at: string | null;
+  updated_at: string | null;
+}
+
+export interface PopupUpdateInput {
+  enabled: boolean;
+  title: string | null;
+  session_label: string | null;
+  phone: string | null;
+  cta_text: string | null;
+  cta_href: string | null;
+  expires_at: string | null;
+}
+
+export async function getPopup(): Promise<PopupConfig> {
+  return request<PopupConfig>('/activities/popup');
+}
+
+export async function updatePopup(payload: PopupUpdateInput): Promise<PopupConfig> {
+  return request<PopupConfig>('/activities/popup', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadPopupImage(file: File): Promise<PopupConfig> {
+  const formData = new FormData();
+  formData.append('photo', file);
+  const response = await authFetch(`${API_BASE_URL}/activities/popup/image`, {
+    method: 'POST',
+    body: formData,
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearSession();
+      if (!window.location.pathname.includes('/login')) {
+        window.location.href = '/login';
+      }
+    }
+    throw new ApiError(
+      json.error || json.message || `Request failed with status ${response.status}`,
+      response.status,
+      json.details
+    );
+  }
+  return (json.data ?? json) as PopupConfig;
+}
+
+export async function deletePopupImage(): Promise<PopupConfig> {
+  return request<PopupConfig>('/activities/popup/image', {
+    method: 'DELETE',
+  });
+}

@@ -24,10 +24,18 @@ import {
   Activity, activityBody, ActivityInput, ACTIVITY_TYPES, bulkBody, canDeletePhoto, canUpload, findActivity, idParam, listActivities,
   MAX_PHOTOS, photoBody, rangeQuery, readBulk, User, userOf,
 } from './activity.lib';
+import { popupUpdateBody, toAdminPopup } from './popup.helpers';
 
 const router = Router();
 router.use(authenticateToken, requireRole(['ADMIN', 'TEACHER', 'STUDENT']));
 const adminOnly = requireRole(['ADMIN']);
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const readPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('photo');
+const photoFile = (req: Request, res: Response, next: NextFunction) => readPhoto(req, res, (err: unknown) => {
+  if (!err) return next();
+  next(badRequest('BAD_PHOTO', (err as { code?: string }).code === 'LIMIT_FILE_SIZE' ? 'The photo must be 5 MB or less' : 'Could not read the photo'));
+});
 
 const CLASSES = 'SELECT id, name FROM classes WHERE school_id = $1 AND is_active ORDER BY sort_order NULLS LAST, name';
 const PHOTO = 'id, url, caption, on_website, uploaded_by, uploaded_by_name, created_at';
@@ -65,6 +73,152 @@ router.get('/photos', adminOnly, enforceTenantScope(), h(async (req, res) => {
      WHERE a.school_id = $1
      ORDER BY a.start_date DESC, p.id DESC`, [schoolId]);
   ok(res, rows);
+}));
+
+// ---------------------------------------------------------------------------
+// Website popup banner (admin, scoped to authenticated school)
+// ---------------------------------------------------------------------------
+router.get('/popup', adminOnly, enforceTenantScope(), h(async (req, res) => {
+  const schoolId = req.user!.schoolId;
+  const row = await one<{ popup_config: Record<string, unknown> | null }>(
+    pool,
+    'SELECT popup_config FROM schools WHERE id = $1 LIMIT 1',
+    [schoolId]
+  );
+  ok(res, toAdminPopup(row?.popup_config));
+}));
+
+router.put('/popup', adminOnly, enforceTenantScope(), h(async (req, res) => {
+  const schoolId = req.user!.schoolId;
+  const b = popupUpdateBody.parse(req.body ?? {});
+  const patch = {
+    enabled: b.enabled,
+    title: b.title,
+    session_label: b.session_label,
+    phone: b.phone,
+    cta_text: b.cta_text,
+    cta_href: b.cta_href,
+    expires_at: b.expires_at,
+    updated_at: new Date().toISOString(),
+  };
+  // Atomically merge text/toggle fields so concurrent image uploads are never wiped.
+  const row = await one<{ popup_config: Record<string, unknown> | null }>(
+    pool,
+    `UPDATE schools
+        SET popup_config = COALESCE(popup_config, '{}'::jsonb) || $2::jsonb
+      WHERE id = $1
+      RETURNING popup_config`,
+    [schoolId, JSON.stringify(patch)]
+  );
+  if (!row) throw notFound('School');
+  ok(res, toAdminPopup(row.popup_config));
+}));
+
+router.post('/popup/image', adminOnly, enforceTenantScope(), photoFile, h(async (req, res) => {
+  const u = userOf(req);
+  const file = (req as unknown as { file?: { buffer: Buffer; originalname: string; mimetype: string } }).file;
+  if (!file) throw badRequest('NO_PHOTO', 'Choose an image');
+  const v = validateUploadedFile({
+    buffer: file.buffer,
+    fileName: file.originalname,
+    allowedMimes: PHOTO_TYPES,
+    declaredMime: file.mimetype,
+  });
+  if (!v.valid) throw badRequest('BAD_PHOTO', v.error);
+
+  const up = await CloudinaryService.uploadPhoto(file.buffer, {
+    fileName: file.originalname,
+    mimeType: v.verifiedMime,
+    userId: u.userId,
+    subfolder: 'popups',
+  });
+
+  const patch = {
+    image_url: up.secureUrl || up.url,
+    image_public_id: up.publicId,
+    updated_at: new Date().toISOString(),
+  };
+
+  let result: { updated: Record<string, unknown> | null; oldPublicId: string | null };
+  try {
+    result = await withTx(async (c) => {
+      const existing = await one<{ popup_config: Record<string, unknown> | null }>(
+        c,
+        'SELECT popup_config FROM schools WHERE id = $1 FOR UPDATE',
+        [u.schoolId]
+      );
+      if (!existing) throw notFound('School');
+      const oldPublicId = typeof existing.popup_config?.image_public_id === 'string'
+        ? existing.popup_config.image_public_id
+        : null;
+      const updated = await one<{ popup_config: Record<string, unknown> | null }>(
+        c,
+        `UPDATE schools
+            SET popup_config = COALESCE(popup_config, '{}'::jsonb) || $2::jsonb
+          WHERE id = $1
+          RETURNING popup_config`,
+        [u.schoolId, JSON.stringify(patch)]
+      );
+      return { updated: updated?.popup_config ?? null, oldPublicId };
+    });
+  } catch (e) {
+    try {
+      await CloudinaryService.deletePhoto(up.publicId);
+    } catch (cleanupErr) {
+      console.warn('[popup/image] Failed to clean up new Cloudinary asset:', (cleanupErr as Error)?.message);
+    }
+    throw e;
+  }
+
+  if (result.oldPublicId && result.oldPublicId !== up.publicId) {
+    try {
+      await CloudinaryService.deletePhoto(result.oldPublicId);
+    } catch (cleanupErr) {
+      console.warn('[popup/image] Failed to delete previous Cloudinary asset:', (cleanupErr as Error)?.message);
+    }
+  }
+
+  ok(res, toAdminPopup(result.updated));
+}));
+
+router.delete('/popup/image', adminOnly, enforceTenantScope(), h(async (req, res) => {
+  const schoolId = req.user!.schoolId;
+  const patch = {
+    image_url: null,
+    image_public_id: null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const result = await withTx(async (c) => {
+    const existing = await one<{ popup_config: Record<string, unknown> | null }>(
+      c,
+      'SELECT popup_config FROM schools WHERE id = $1 FOR UPDATE',
+      [schoolId]
+    );
+    if (!existing) throw notFound('School');
+    const oldPublicId = typeof existing.popup_config?.image_public_id === 'string'
+      ? existing.popup_config.image_public_id
+      : null;
+    const updated = await one<{ popup_config: Record<string, unknown> | null }>(
+      c,
+      `UPDATE schools
+          SET popup_config = COALESCE(popup_config, '{}'::jsonb) || $2::jsonb
+        WHERE id = $1
+        RETURNING popup_config`,
+      [schoolId, JSON.stringify(patch)]
+    );
+    return { updated: updated?.popup_config ?? null, oldPublicId };
+  });
+
+  if (result.oldPublicId) {
+    try {
+      await CloudinaryService.deletePhoto(result.oldPublicId);
+    } catch (cleanupErr) {
+      console.warn('[popup/image] Failed to delete removed Cloudinary asset:', (cleanupErr as Error)?.message);
+    }
+  }
+
+  ok(res, toAdminPopup(result.updated));
 }));
 
 router.get('/', h(async (req, res) => {
@@ -144,12 +298,6 @@ router.delete('/:id', adminOnly, h(async (req, res) => {
 // ---------------------------------------------------------------------------
 // Photos
 // ---------------------------------------------------------------------------
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const readPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('photo');
-const photoFile = (req: Request, res: Response, next: NextFunction) => readPhoto(req, res, (err: unknown) => {
-  if (!err) return next();
-  next(badRequest('BAD_PHOTO', (err as { code?: string }).code === 'LIMIT_FILE_SIZE' ? 'The photo must be 5 MB or less' : 'Could not read the photo'));
-});
 const full = () => conflict('PHOTO_LIMIT', `An activity can have up to ${MAX_PHOTOS} photos`);
 
 /** Checked before the file is read, so a person without permission cannot send files. */
